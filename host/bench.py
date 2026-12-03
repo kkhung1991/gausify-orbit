@@ -54,7 +54,12 @@ CONFIGS = {
     "brush": dict(kind="brush", args=[]),
     "gsplat-mcmc": dict(kind="gsplat", args=["--strategy", "mcmc"]),
     "gsplat-classic": dict(kind="gsplat", args=["--strategy", "default"]),
+    # Not run unless named in --only: MCMC with a fixed budget.
+    "gsplat-mcmc-100k": dict(kind="gsplat", args=["--strategy", "mcmc", "--mcmc-cap", "100000"]),
+    "gsplat-mcmc-200k": dict(kind="gsplat", args=["--strategy", "mcmc", "--mcmc-cap", "200000"]),
+    "gsplat-mcmc-400k": dict(kind="gsplat", args=["--strategy", "mcmc", "--mcmc-cap", "400000"]),
 }
+DEFAULT = ["brush", "gsplat-mcmc", "gsplat-classic"]
 
 # The background the app's Brush trains cutouts over (train-config.ts).
 MASKED_BRUSH = ["--background-color", "0.5", "0.5", "0.5", "--background-noise-strength", "0.5"]
@@ -297,7 +302,7 @@ def main(argv=None, rasterize=None, device="cuda"):
     p.add_argument("--only")
     p.add_argument("--brush", default=os.path.join(HERE, "bin", "brush"))
     a = p.parse_args(argv)
-    names = a.only.split(",") if a.only else list(CONFIGS)
+    names = a.only.split(",") if a.only else DEFAULT
     unknown = [n for n in names if n not in CONFIGS]
     if unknown:
         raise SystemExit(f"unknown trainer {unknown[0]} (there are: {', '.join(CONFIGS)})")
