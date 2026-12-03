@@ -11,7 +11,7 @@ const BRUSH_RESERVED = /^(export-|eval-save-to-disk$|rerun|with-viewer$|start-it
 /**
  * `brush-cli` arguments for a config in Brush's own keys (kebab-case, what
  * `trainConfig` in web/src/pipeline/train-config.ts produces): `null` keeps
- * Brush's default, arrays become comma lists.
+ * Brush's default, a list becomes that many values.
  * @param {Record<string, unknown>} config
  */
 export function brushArgs(dataset, outDir, config, exportEvery) {
@@ -25,7 +25,9 @@ export function brushArgs(dataset, outDir, config, exportEvery) {
       if (typeof v === "boolean") return String(v);
       throw new Error(`invalid value for Brush option "${key}"`);
     };
-    args.push(`--${key}`, Array.isArray(value) ? value.map(scalar).join(",") : scalar(value));
+    // A list is that many values after the option (clap's num_args), not
+    // one comma-joined value: Brush refuses "--background-color 0.5,0.5,0.5".
+    args.push(`--${key}`, ...(Array.isArray(value) ? value.map(scalar) : [scalar(value)]));
   }
   args.push("--export-every", String(Math.max(1, Math.round(exportEvery))), "--export-path", outDir, "--export-name", "splat_{iter}.ply");
   return args;

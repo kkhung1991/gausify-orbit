@@ -48,10 +48,13 @@ def fake_rasterization(means, quats, scales, opacities, colors, viewmats, Ks, wi
     return image.reshape(1, height, width, 3), alpha.reshape(1, height, width, 1), info
 
 
-def compute_relocation(opacities, scales, ratios, binoms):
-    """gsplat's relocation kernel (equation 9 of the MCMC paper) in PyTorch."""
+def compute_relocation(opacities, scales, ratios, binoms, min_opacity=None):
+    """gsplat's relocation kernel (equation 9 of the MCMC paper) in PyTorch.
+    `min_opacity` came with gsplat 1.6."""
     ratios = ratios.clamp(1, binoms.shape[0]).long()
     new_opacities = 1 - (1 - opacities) ** (1.0 / ratios)
+    if min_opacity is not None:
+        new_opacities = new_opacities.clamp_min(min_opacity)
     denom = torch.zeros_like(opacities)
     for i in range(1, int(ratios.max()) + 1):
         for k in range(i):

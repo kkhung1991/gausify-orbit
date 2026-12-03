@@ -140,9 +140,46 @@ the experimental opacity, volume and contribution options are ignored, and
 the log says so. The pose check, mesh export and retouch fine-tuning keep
 using Brush in the browser whatever this setting says.
 
+`GSPLAT_SOURCE=main pnpm host:setup --gsplat` installs gsplat's development
+branch (1.6) instead of the PyPI release (1.5.3), for its faster kernels. The
+trainer's logic is checked against both; neither has been run on a GPU here.
+
 `python host/smoke_gsplat.py <dataset>` runs the trainer on a machine without
 a GPU, with gsplat's CUDA parts replaced by stand-ins: it checks the logic
 (loading, normalization, both strategies, export), not image quality.
+
+## Comparing the trainers on your GPU
+
+Which trainer and which settings give the best splat for your videos is a
+measurement, and `host/bench.py` makes it one command. It holds out one image
+in every eight, trains each trainer on the rest with the same settings, then
+renders the held-out views from every result with one renderer and scores
+them:
+
+```bash
+# a dataset to test on: frames and poses of one video, without training
+WEB_FS_ANY=1 pnpm web:dev &
+node scripts/web-bench/headless.mjs video "http://localhost:1440/?video=/@fs$HOME/orbits/a.mp4" --no-train --out ~/bench/a
+
+pnpm host:bench ~/bench/a/dataset --out ~/bench/a-results --steps 7000
+```
+
+```
+trainer         time   VRAM    Gaussians  file    PSNR      SSIM    LPIPS
+brush           …      …       …          …       …         …       …
+gsplat-mcmc     …      …       …          …       …         …       …
+gsplat-classic  …      …       …          …       …         …       …
+```
+
+Time is the trainer's whole process; VRAM is the GPU's peak above what was
+in use before; the splats stay in `<out>/<trainer>/` to be opened and looked
+at, which matters as much as the scores. `--masks ~/bench/a/masks` trains and
+scores the cutout (run the video with `--mask sam2` to have masks). `--only`
+picks trainers, `--gpu` the card, and the `CONFIGS` table at the top of the
+script takes more variants (another budget, more steps). LPIPS appears when
+`pip install lpips` was done in `host/.venv`. Every splat is scored as
+gsplat's standard rasterizer shows it, the way a viewer would, which can cost
+a trainer whose own renderer differs slightly.
 
 ## Without a display: one Chrome per GPU
 
@@ -189,7 +226,12 @@ Chrome's SwiftShader):
   settings). That training path is unchanged and had only ever run on Metal,
   so whether it is the software renderer or Linux Vulkan in general is open.
 - **The host itself:** API, queue, cancellation and abandoned jobs, with a
-  stand-in trainer (`pnpm test:web`, `host/host.test.ts`).
+  stand-in trainer (`pnpm test:web`, `host/host.test.ts`). Every training
+  option the app sends, cutouts and Reduce haze included, was passed through
+  the host into the real Brush binary.
+- **The benchmark:** `host/bench.py` ran with native Brush, unmasked and
+  masked, scoring with a stand-in renderer; its gsplat runs and its real
+  scores need a GPU.
 - **Not run at all:** anything on an NVIDIA GPU. GPU selection on a real
   two-GPU machine (all three mechanisms) and every speed figure are
   untested.

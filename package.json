@@ -13,6 +13,7 @@
     "host": "node host/server.mjs",
     "host:setup": "bash host/setup.sh",
     "host:brush": "node scripts/build-brush-web.mjs --native",
+    "host:bench": "host/.venv/bin/python host/bench.py",
     "test:web": "node --test web/src/*/*.test.ts src/lib/*.test.ts src/lib/*/*.test.ts worker/*.test.ts host/*.test.ts"
   },
   "dependencies": {

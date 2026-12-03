@@ -86,7 +86,7 @@ test("a job waiting for a busy GPU doesn't hold back one that fits a free GPU", 
 test("the app's training options become a Brush command line", () => {
   const masked = brushArgs("/data", "/out", trainConfig({ ...OPTIONS, depthDistortionWeight: 10 }, true), 100).join(" ");
   assert.ok(masked.startsWith("/data --total-train-iters 200 --sh-degree 1 --max-splats 500000 --max-resolution 960 --ssim-weight 0"));
-  assert.ok(masked.includes("--background-color 0.5,0.5,0.5 --background-noise-strength 0.5"));
+  assert.ok(masked.includes("--background-color 0.5 0.5 0.5 --background-noise-strength 0.5"));
   assert.ok(masked.includes("--depth-distortion-weight 10") && masked.includes("--geom-reg-crop true"));
   assert.ok(masked.endsWith("--export-every 100 --export-path /out --export-name splat_{iter}.ply"));
   // Evaluation off: Brush crashes on eval-every 0, so neither option is sent.

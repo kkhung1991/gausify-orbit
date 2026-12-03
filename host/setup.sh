@@ -15,7 +15,8 @@
 # Brush builds fetch into ~/.cargo and ~/.rustup: for system packages it
 # prints the command to run. TORCH_INDEX_URL overrides where PyTorch comes
 # from (default: the build for this machine's CUDA toolkit,
-# https://download.pytorch.org/whl/cuXYZ).
+# https://download.pytorch.org/whl/cuXYZ). GSPLAT_SOURCE=main installs gsplat's
+# development branch instead of the PyPI release.
 
 set -u
 cd "$(dirname "$0")/.."
@@ -217,6 +218,12 @@ if [ $want_gsplat = 1 ]; then
         $py -m pip install -q torch || failed+=("gsplat")
       fi
       $py -m pip install -q -r host/requirements.txt || failed+=("gsplat")
+      # GSPLAT_SOURCE=main: gsplat's development branch (1.6, with faster
+      # kernels) instead of the release on PyPI. It compiles at install time.
+      if [ "${GSPLAT_SOURCE:-}" = "main" ]; then
+        echo "  gsplat from its main branch (compiling takes a few minutes)…"
+        $py -m pip install -q --upgrade "git+https://github.com/nerfstudio-project/gsplat@main" || { miss "gsplat main didn't install; the PyPI release stays"; }
+      fi
       # Optional: the fused SSIM kernel, several times faster than SSIM in
       # PyTorch. It compiles with nvcc; training works without it.
       if $py -c 'import fused_ssim' 2>/dev/null || $py -m pip install -q "git+https://github.com/rahul-goel/fused-ssim" >/dev/null 2>&1; then
