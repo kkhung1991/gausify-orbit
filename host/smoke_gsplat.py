@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Checks host/train_gsplat.py on a machine without a GPU.
+
+gsplat only rasterizes on CUDA, so this replaces its rasterizer (and the two
+CUDA helpers of the MCMC strategy) with small PyTorch stand-ins and runs the
+real trainer around them: dataset loading, scene normalization, both
+strategies, the losses, evaluation and the .ply export. It says nothing about
+image quality or speed; `python host/train_gsplat.py --self-test` and a real
+run cover the CUDA side.
+
+  python host/smoke_gsplat.py <COLMAP dataset> [--masked]
+
+The dataset is images/ + sparse/0, e.g. from scripts/web-bench/synth-orbit.py
+at a small size (12 frames of 96×72 run in under a minute).
+"""
+
+import json
+import math
+import os
+import sys
+import tempfile
+
+import numpy as np
+import torch
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import train_gsplat as tg  # noqa: E402
+
+
+def fake_rasterization(means, quats, scales, opacities, colors, viewmats, Ks, width, height, sh_degree=None, backgrounds=None, packed=False, **_):
+    """A differentiable splatter with gsplat's inputs and the outputs the
+    trainer and the strategies read. Isotropic blobs, no sorting."""
+    C, N = viewmats.shape[0], means.shape[0]
+    cam = torch.einsum("cij,nj->cni", viewmats[:, :3, :3], means) + viewmats[:, :3, 3][:, None]
+    z = cam[..., 2:3].clamp_min(0.05)
+    means2d = torch.stack([cam[..., 0] / z[..., 0] * Ks[:, None, 0, 0] + Ks[:, None, 0, 2], cam[..., 1] / z[..., 0] * Ks[:, None, 1, 1] + Ks[:, None, 1, 2]], -1) + 0.0
+    ys, xs = torch.meshgrid(torch.arange(height, dtype=torch.float32), torch.arange(width, dtype=torch.float32), indexing="ij")
+    pixels = torch.stack([xs, ys], -1).reshape(-1, 2)
+    sigma = (scales.mean(-1) * Ks[0, 0, 0] / z[0, :, 0]).clamp(1.0, 30.0)
+    weight = torch.exp(-((pixels[:, None, :] - means2d[0][None]) ** 2).sum(-1) / (2 * sigma[None] ** 2)) * opacities[None] * (quats.norm(dim=-1)[None] * 0 + 1)
+    rgb = (colors[:, 0, :] * tg.SH_C0 + 0.5).clamp(0, 1) + 0 * colors[:, 1:, :].sum(1)
+    total = weight.sum(-1, keepdim=True)
+    alpha = 1 - torch.exp(-total)
+    image = (weight @ rgb) / total.clamp_min(1e-6) * alpha
+    if backgrounds is not None:
+        image = image + (1 - alpha) * backgrounds[0][None]
+    info = {"means2d": means2d, "radii": torch.ones(C, N, 2, dtype=torch.int32), "width": width, "height": height, "n_cameras": C, "gaussian_ids": None}
+    return image.reshape(1, height, width, 3), alpha.reshape(1, height, width, 1), info
+
+
+def compute_relocation(opacities, scales, ratios, binoms):
+    """gsplat's relocation kernel (equation 9 of the MCMC paper) in PyTorch."""
+    ratios = ratios.clamp(1, binoms.shape[0]).long()
+    new_opacities = 1 - (1 - opacities) ** (1.0 / ratios)
+    denom = torch.zeros_like(opacities)
+    for i in range(1, int(ratios.max()) + 1):
+        for k in range(i):
+            term = binoms[i - 1, k] * (-1) ** k / math.sqrt(k + 1) * new_opacities ** (k + 1)
+            denom = denom + torch.where(ratios >= i, term, torch.zeros_like(term))
+    return new_opacities, (opacities / denom)[:, None] * scales
+
+
+def quat_scale_to_covar_preci(quats, scales, compute_covar=True, compute_preci=True, triu=False):
+    w, x, y, z = torch.nn.functional.normalize(quats, dim=-1).unbind(-1)
+    R = torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1).reshape(-1, 3, 3)
+    M = R * scales[:, None, :]
+    return M @ M.transpose(1, 2), None
+
+
+def read_ply(path):
+    with open(path, "rb") as f:
+        data = f.read()
+    end = data.index(b"end_header\n") + len(b"end_header\n")
+    header = data[:end].decode().split("\n")
+    count = int(next(line for line in header if line.startswith("element vertex")).split()[-1])
+    names = [line.split()[-1] for line in header if line.startswith("property")]
+    return names, np.frombuffer(data[end:], "<f4").reshape(count, len(names))
+
+
+def sparse_copy(data, tmp, points=1500):
+    """The dataset with only `points` of its sparse points, so the stand-in
+    rasterizer stays fast and the strategies have room to grow."""
+    import struct
+
+    out = os.path.join(tmp, "dataset")
+    os.makedirs(os.path.join(out, "sparse", "0"))
+    os.symlink(os.path.abspath(os.path.join(data, "images")), os.path.join(out, "images"))
+    for name in ("cameras.bin", "images.bin"):
+        os.symlink(os.path.abspath(os.path.join(data, "sparse", "0", name)), os.path.join(out, "sparse", "0", name))
+    xyz, rgb = tg.read_points(os.path.join(data, "sparse", "0", "points3D.bin"))
+    keep = np.random.default_rng(0).permutation(len(xyz))[:points]
+    with open(os.path.join(out, "sparse", "0", "points3D.bin"), "wb") as f:
+        f.write(struct.pack("<Q", len(keep)))
+        for i, k in enumerate(keep):
+            f.write(struct.pack("<Q3d3BdQ", i + 1, *xyz[k].astype(float), *rgb[k].tolist(), 0.0, 0))
+    return out
+
+
+def check(condition, message):
+    if not condition:
+        print(f"FAILED: {message}")
+        sys.exit(1)
+    print(f"  ok  {message}")
+
+
+def main():
+    import gsplat.strategy.ops as ops
+
+    ops.compute_relocation = compute_relocation
+    ops.quat_scale_to_covar_preci = quat_scale_to_covar_preci
+    masked = "--masked" in sys.argv[2:]
+    scratch = tempfile.TemporaryDirectory()
+    data = sparse_copy(sys.argv[1], scratch.name)
+    model = os.path.join(data, "sparse", "0")
+
+    print("scene normalization")
+    views = tg.load_dataset(data, 64, masked)
+    originals = [(v["w2c"].copy(), v["K"]) for v in views]
+    xyz, rgb = tg.read_points(os.path.join(model, "points3D.bin"))
+    normalized, centre, scale = tg.normalize_scene(views, xyz)
+    _, centres = tg.camera_extent(views)
+    check(abs(float(np.linalg.norm(centres - centres.mean(0), axis=1).max()) - 1) < 1e-4 and float(np.abs(centres.mean(0)).max()) < 1e-4, "cameras centred, spread 1")
+
+    def project(w2c, K, points):
+        cam = points @ w2c[:3, :3].T + w2c[:3, 3]
+        return (cam[:, :2] / cam[:, 2:3]) * [K[0, 0], K[1, 1]] + [K[0, 2], K[1, 2]]
+
+    drift = max(float(np.abs(project(w, K, xyz[:500]) - project(v["w2c"], v["K"], normalized[:500])).max()) for (w, K), v in zip(originals, views))
+    check(drift < 0.05, f"every point lands on the same pixel in the normalized frame (max {drift:.4f} px)")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        params = tg.create_splats(normalized, rgb, 1, "cpu", 0)
+        path = os.path.join(tmp, "roundtrip.ply")
+        tg.write_ply(path, params, centre, scale)
+        names, rows = read_ply(path)
+        check(rows.shape[0] == len(xyz) and float(np.abs(rows[:, :3] - xyz).max()) < 1e-3 * (1 / scale), "the .ply is back in the dataset's units")
+        spacing = tg.knn_scale(torch.from_numpy(xyz)).clamp_min(1e-7).log().numpy()
+        check(float(np.abs(rows[:, names.index("scale_0")] - spacing).max()) < 1e-2, "scales too")
+
+        for strategy in ("mcmc", "default"):
+            print(f"training, strategy {strategy}{', masked' if masked else ''}")
+            out = os.path.join(tmp, strategy)
+            argv = ["--data", data, "--out", out, "--steps", "60", "--export-every", "30", "--eval-split-every", "6", "--sh-degree", "1", "--max-resolution", "48", "--max-splats", "4000", "--mcmc-cap", "1800", "--growth-stop-iter", "50", "--strategy", strategy]
+            events = []
+            say = tg.say
+            tg.say = lambda **e: events.append(e)
+            try:
+                tg.train(tg.parse_args(argv + (["--masked"] if masked else [])), rasterize=fake_rasterization, device="cpu")
+            finally:
+                tg.say = say
+            kinds = [e["t"] for e in events]
+            steps = [e for e in events if e["t"] == "step"]
+            check(kinds[0] == "dataset" and kinds[-1] == "done" and kinds.count("snapshot") == 2 and kinds.count("eval") == 2, "dataset, two evaluations, two exports, done")
+            check(steps[-1]["iter"] == 60 and steps[-1]["splats"] > steps[0]["splats"], f"Gaussians grew from {steps[0]['splats']} to {steps[-1]['splats']}")
+            check(max(e["splats"] for e in steps) <= 4000, "never above --max-splats")
+            if strategy == "mcmc":
+                check(steps[-1]["splats"] == 1800 and max(e["splats"] for e in steps) == 1800, "MCMC filled its budget of 1800 and stopped there")
+            names, rows = read_ply(os.path.join(out, "splat_60.ply"))
+            check(np.isfinite(rows).all() and len(names) == 3 + 3 + 9 + 1 + 3 + 4, f"final .ply: {rows.shape[0]} Gaussians, SH degree 1, all finite")
+            opacity = 1 / (1 + np.exp(-rows[:, names.index("opacity")]))
+            check(float(opacity.min()) > 0.005, "no transparent Gaussians in it")
+            middle = float(np.linalg.norm(np.median(rows[:, :3], axis=0) - np.median(xyz, axis=0)) * scale)
+            check(middle < 0.5, f"it sits where the dataset's points are ({middle:.3f} of the cameras' spread apart)")
+            print("  " + next(json.dumps(e) for e in events if e["t"] == "log" and "strategy" in e["line"]))
+    print("all checks passed")
+
+
+if __name__ == "__main__":
+    main()

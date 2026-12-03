@@ -239,7 +239,14 @@ export interface TrainHost {
   token: string;
   /** GPU index on the host, or "auto": the first free one. */
   gpu: number | "auto";
+  /** How gsplat adds Gaussians (backend "gsplat" only): "mcmc" keeps a fixed
+   *  budget and moves the ones that died, "classic" grows by gradient and
+   *  prunes. Missing = "mcmc". */
+  gsplatStrategy?: GsplatStrategy;
 }
+
+export type GsplatStrategy = "mcmc" | "classic";
+export const GSPLAT_STRATEGIES: GsplatStrategy[] = ["mcmc", "classic"];
 
 export interface Settings {
   frames: Omit<FrameOptions, "trimStart" | "trimEnd">;

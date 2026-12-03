@@ -102,7 +102,7 @@ export async function createHost(o = {}) {
       case "gsplat":
         return {
           cmd: opts.python,
-          args: ["-u", ...gsplatArgs(join(here, "train_gsplat.py"), join(job.dir, "dataset"), out, job.options, job.masked)],
+          args: ["-u", ...gsplatArgs(join(here, "train_gsplat.py"), join(job.dir, "dataset"), out, job.options, job.masked, job.gsplatStrategy)],
           env: { ...pinEnv("cuda", gpu), PYTHONUNBUFFERED: "1" },
           parse: parseGsplatLine,
         };
@@ -358,7 +358,7 @@ export async function createHost(o = {}) {
       const dir = join(opts.work, id);
       await mkdir(join(dir, "dataset"), { recursive: true });
       const job = {
-        id, dir, backend: b.backend, gpuWanted, masked: !!b.masked, options: b.options, brushConfig: b.brushConfig && typeof b.brushConfig === "object" ? b.brushConfig : {},
+        id, dir, backend: b.backend, gpuWanted, masked: !!b.masked, options: b.options, brushConfig: b.brushConfig && typeof b.brushConfig === "object" ? b.brushConfig : {}, gsplatStrategy: b.gsplatStrategy === "classic" ? "classic" : "mcmc",
         state: "created", events: [], waiters: [], seenAt: Date.now(), endedAt: null, startedAt: null, gpu: null, proc: null, iter: 0, splats: 0, lastSnapshot: 0, pendingSnapshot: null, result: null,
       };
       // Bad options fail here, not after the upload.

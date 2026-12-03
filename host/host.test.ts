@@ -110,7 +110,10 @@ test("Brush's log lines become events", () => {
 
 test("gsplat gets the options it has, and says which it lacks", () => {
   const args = gsplatArgs("train.py", "/data", "/out", { ...OPTIONS, lrMean: 2e-5 }, true).join(" ");
-  assert.equal(args, "train.py --data /data --out /out --steps 200 --sh-degree 1 --max-splats 500000 --max-resolution 960 --ssim-weight 0 --export-every 100 --eval-split-every 0 --lr-mean 0.00002 --masked");
+  assert.equal(args, "train.py --data /data --out /out --steps 200 --sh-degree 1 --max-splats 500000 --max-resolution 960 --ssim-weight 0 --export-every 100 --eval-split-every 0 --lr-mean 0.00002 --strategy mcmc --masked");
+  // The classic strategy is gsplat's "default"; anything else is MCMC.
+  assert.ok(gsplatArgs("train.py", "/data", "/out", OPTIONS, false, "classic").join(" ").endsWith("--strategy default"));
+  assert.ok(gsplatArgs("train.py", "/data", "/out", OPTIONS, false, "--oops" as never).join(" ").endsWith("--strategy mcmc"));
   assert.deepEqual(gsplatIgnored({ ...OPTIONS, depthDistortionWeight: 10, opacBinaryWeight: 0.01 }), ["Reduce haze (depth distortion)", "opacity (binary) regularization"]);
   assert.deepEqual(gsplatIgnored(OPTIONS), []);
   assert.deepEqual(parseGsplatLine('{"t": "step", "iter": 10, "splats": 5}'), { t: "step", iter: 10, splats: 5 });
@@ -118,8 +121,9 @@ test("gsplat gets the options it has, and says which it lacks", () => {
 });
 
 test("the stored setting survives bad data", () => {
-  assert.deepEqual(parseTrainHost(null), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto" });
-  assert.deepEqual(parseTrainHost({ backend: "gsplat", url: "gpu-box:1441", gpu: 1, token: "s3" }), { backend: "gsplat", url: "gpu-box:1441", token: "s3", gpu: 1 });
+  assert.deepEqual(parseTrainHost(null), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc" });
+  assert.deepEqual(parseTrainHost({ backend: "gsplat", url: "gpu-box:1441", gpu: 1, token: "s3", gsplatStrategy: "classic" }), { backend: "gsplat", url: "gpu-box:1441", token: "s3", gpu: 1, gsplatStrategy: "classic" });
+  assert.equal(parseTrainHost({ gsplatStrategy: "fastest" }).gsplatStrategy, "mcmc");
   assert.equal(parseTrainHost({ backend: "metal", gpu: -1 }).backend, "browser");
   assert.equal(parseTrainHost({ gpu: 1.5 }).gpu, "auto");
 });

@@ -217,6 +217,13 @@ if [ $want_gsplat = 1 ]; then
         $py -m pip install -q torch || failed+=("gsplat")
       fi
       $py -m pip install -q -r host/requirements.txt || failed+=("gsplat")
+      # Optional: the fused SSIM kernel, several times faster than SSIM in
+      # PyTorch. It compiles with nvcc; training works without it.
+      if $py -c 'import fused_ssim' 2>/dev/null || $py -m pip install -q "git+https://github.com/rahul-goel/fused-ssim" >/dev/null 2>&1; then
+        ok "fused-ssim"
+      else
+        note "fused-ssim didn't build; training will use the slower SSIM in PyTorch"
+      fi
       torch_cuda=$($py -c 'import torch; print(torch.version.cuda or "")' 2>/dev/null)
       if [ -n "$torch_cuda" ] && [ "${torch_cuda%%.*}" != "${cuda_ver%%.*}" ]; then
         note "PyTorch is built for CUDA $torch_cuda and the toolkit is $cuda_ver: if the test below fails,"

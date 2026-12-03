@@ -2,11 +2,11 @@
 // where training runs, stored in this browser only, and the HTTP client the
 // app talks to the host with.
 
-import { TRAIN_BACKENDS, type TrainHost } from "./api.ts";
+import { GSPLAT_STRATEGIES, TRAIN_BACKENDS, type GsplatStrategy, type TrainHost } from "./api.ts";
 
 const STORE_KEY = "splatforge.trainHost.v1";
 
-export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto" };
+export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc" };
 
 export function parseTrainHost(raw: unknown): TrainHost {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<TrainHost>;
@@ -15,6 +15,7 @@ export function parseTrainHost(raw: unknown): TrainHost {
     url: typeof r.url === "string" ? r.url : DEFAULT_TRAIN_HOST.url,
     token: typeof r.token === "string" ? r.token : "",
     gpu: typeof r.gpu === "number" && Number.isInteger(r.gpu) && r.gpu >= 0 ? r.gpu : "auto",
+    gsplatStrategy: GSPLAT_STRATEGIES.includes(r.gsplatStrategy!) ? r.gsplatStrategy! : "mcmc",
   };
 }
 
@@ -99,6 +100,8 @@ export interface NewHostJob {
   options: object;
   /** The same options in Brush's own keys (trainConfig). */
   brushConfig: Record<string, unknown>;
+  /** gsplat only; missing = "mcmc". */
+  gsplatStrategy?: GsplatStrategy;
 }
 
 export class TrainHostClient {

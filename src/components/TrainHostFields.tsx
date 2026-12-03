@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n";
 import type { Messages } from "../i18n/pt-BR";
-import type { TrainBackend, TrainHost } from "../lib/api";
+import type { GsplatStrategy, TrainBackend, TrainHost } from "../lib/api";
 import { TrainHostClient, TrainHostError, type HostInfo } from "../lib/trainhost";
-import { Field, Select } from "./fields";
+import { Field, Segmented, Select } from "./fields";
 
 function errorText(t: Messages, e: unknown): string {
   const te = t.sidebar.hostErrors;
@@ -78,6 +78,18 @@ export function TrainHostFields({ value, onChange }: { value: TrainHost; onChang
           onChange={(backend) => onChange({ ...value, backend })}
         />
       </Field>
+      {value.backend === "gsplat" && (
+        <Field label={ts.gsplatStrategy} hint={(value.gsplatStrategy ?? "mcmc") === "mcmc" ? ts.gsplatMcmcHint : ts.gsplatClassicHint}>
+          <Segmented<GsplatStrategy>
+            value={value.gsplatStrategy ?? "mcmc"}
+            options={[
+              { value: "mcmc", label: ts.gsplatMcmc },
+              { value: "classic", label: ts.gsplatClassic },
+            ]}
+            onChange={(gsplatStrategy) => onChange({ ...value, gsplatStrategy })}
+          />
+        </Field>
+      )}
       {remote && (
         <>
           <Field label={ts.hostUrl} hint={ts.hostUrlHint}>

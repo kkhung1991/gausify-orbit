@@ -108,15 +108,41 @@ trains.
 
 ### With gsplat
 
-`host/train_gsplat.py` follows gsplat's reference trainer (3DGS defaults, the
-default densification strategy) with the schedule scaled to the number of
-steps. It takes the app's steps, SH degree, maximum splats, maximum
-resolution, SSIM, preview interval and PSNR evaluation, and trains cutouts
-over a background colour drawn every step, like the app's Brush. The options
-that are patches to Brush don't exist there: **Reduce haze** and the
-experimental opacity, volume and contribution options are ignored, and the
-log says so. The pose check, mesh export and retouch fine-tuning keep using
-Brush in the browser whatever this setting says.
+`host/train_gsplat.py` follows gsplat's reference trainer. It takes the app's
+steps, SH degree, maximum splats, maximum resolution, SSIM, preview interval
+and PSNR evaluation, and trains cutouts over a background colour drawn every
+step, like the app's Brush. What it does for the result:
+
+- **Splat growth: MCMC** (the default, chosen under **Train on**). gsplat's
+  MCMC strategy keeps a fixed budget of Gaussians and moves the ones that
+  die to where they are needed. In gsplat's own Mip-NeRF 360 table it reaches
+  29.18 dB with 1M Gaussians where the classic strategy reaches 29.00 dB with
+  3.2M, in less time and a third of the memory. The budget is the app's
+  maximum splats, at most 1M (`--mcmc-cap`), since MCMC always fills it; short
+  runs refine more often so that the budget fills early. **Classic** is 3DGS's
+  densification (grow by gradient, prune, reset opacity), held to the maximum
+  splats.
+- **A normalized frame.** Training happens with the cameras centred and their
+  spread scaled to 1, and the splat is written back in the dataset's units.
+  gsplat's learning rates, regularizers and near plane assume a scene of
+  about that size, and an SfM model can come out at any scale.
+- **Transparent Gaussians are left out** of the `.ply` (opacity at or below
+  0.005, the ones a strategy treats as dead).
+- **Fused SSIM** when the `fused-ssim` package is installed (`pnpm host:setup`
+  tries; it is optional), several times faster than SSIM in PyTorch.
+
+Those figures are gsplat's, measured on full scenes; nothing here has been
+measured on an orbit capture, or on a GPU at all. Compare the two strategies
+on one of your videos with **Measure quality** on before settling.
+
+The options that are patches to Brush don't exist there: **Reduce haze** and
+the experimental opacity, volume and contribution options are ignored, and
+the log says so. The pose check, mesh export and retouch fine-tuning keep
+using Brush in the browser whatever this setting says.
+
+`python host/smoke_gsplat.py <dataset>` runs the trainer on a machine without
+a GPU, with gsplat's CUDA parts replaced by stand-ins: it checks the logic
+(loading, normalization, both strategies, export), not image quality.
 
 ## Without a display: one Chrome per GPU
 
@@ -151,9 +177,11 @@ Chrome's SwiftShader):
   dataset, native Brush trained it and the splat came back with its previews
   and PSNR. Native Brush builds from the pinned commit with every patch.
 - **Host: gsplat.** `train_gsplat.py` ran end to end on CPU with gsplat's
-  rasterizer replaced by a stand-in (data loading, cutouts, densification,
-  evaluation, `.ply` export, and the app's reader loading the result). The
-  CUDA rasterizer in the training loop has never run.
+  CUDA parts replaced by stand-ins (`host/smoke_gsplat.py`: data loading,
+  cutouts, scene normalization, both growth strategies, evaluation, `.ply`
+  export, and the app's reader loading the result). The CUDA rasterizer in
+  the training loop has never run, so neither strategy's image quality has
+  been seen.
 - **This browser, on Linux.** Headless Chrome with the Vulkan flags gets a
   WebGPU adapter and the pipeline runs to the end, `host-batch.mjs` included.
   On SwiftShader the in-browser training ends with a wrong result, though

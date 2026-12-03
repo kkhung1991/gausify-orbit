@@ -10,13 +10,24 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--sh-degree 1] [--max-splats 2000000] [--max-resolution 1920]
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
+      [--strategy mcmc|default] [--mcmc-cap 1000000]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
-Follows gsplat's examples/simple_trainer.py (3DGS defaults, DefaultStrategy),
-with the schedule scaled to the run's length. Masked runs train over a
-background colour drawn every step, like the app's Brush (see
-MASKED_BACKGROUND in web/src/pipeline/train-config.ts): on a fixed colour,
-semi-transparent layers outside the silhouette cost nothing.
+Follows gsplat's examples/simple_trainer.py. What it does for the result:
+
+- Trains in a normalized frame (cameras centred, their spread scaled to 1)
+  and writes the splat back in the dataset's own units: gsplat's learning
+  rates, regularizers and near plane assume a scene of about that size, and
+  an SfM model can come out at any scale.
+- Strategy "mcmc" (default): gsplat's MCMCStrategy with a fixed budget of
+  Gaussians. In gsplat's Mip-NeRF 360 table it reaches a higher PSNR with 1M
+  Gaussians than the classic strategy with 3.2M, in less time and memory.
+  "default" keeps the classic densification (grow by gradient, prune, reset).
+- Gaussians that end up transparent are left out of the .ply.
+- Uses the fused-ssim CUDA kernel when that package is installed.
+- Masked runs train over a background colour drawn every step, like the
+  app's Brush (MASKED_BACKGROUND in web/src/pipeline/train-config.ts): on a
+  fixed colour, semi-transparent layers outside the silhouette cost nothing.
 """
 
 import argparse
@@ -139,16 +150,18 @@ def read_points(path):
 
 def load_dataset(data, max_resolution, masked):
     """Views of the dataset: name, uint8 image [H,W,3 or 4], K [3,3], world→camera."""
+    from concurrent.futures import ThreadPoolExecutor
+
     from PIL import Image
 
     model = os.path.join(data, "sparse", "0")
     cameras = read_cameras(os.path.join(model, "cameras.bin"))
-    views = []
-    for name, cam_id, w2c in read_images(os.path.join(model, "images.bin")):
+
+    def load(entry):
+        name, cam_id, w2c = entry
         path = os.path.join(data, "images", name)
         if not os.path.exists(path):
-            say(t="log", line=f"{name} is in the model but not in images/: skipped")
-            continue
+            return name
         cam = cameras[cam_id]
         with Image.open(path) as im:
             im.load()
@@ -162,7 +175,18 @@ def load_dataset(data, max_resolution, masked):
         # The images may be smaller than the model's camera (downscaled datasets).
         sx, sy = width / cam["width"], height / cam["height"]
         K = np.array([[cam["fx"] * sx, 0, cam["cx"] * sx], [0, cam["fy"] * sy, cam["cy"] * sy], [0, 0, 1]], np.float32)
-        views.append(dict(name=name, image=pixels, K=K, w2c=w2c.astype(np.float32)))
+        return dict(name=name, image=pixels, K=K, w2c=w2c.astype(np.float32))
+
+    # Decoding and resizing release the GIL: a few threads cut the wait
+    # before the first step at 1920 px.
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        loaded = list(pool.map(load, read_images(os.path.join(model, "images.bin"))))
+    views = []
+    for v in loaded:
+        if isinstance(v, str):
+            say(t="log", line=f"{v} is in the model but not in images/: skipped")
+        else:
+            views.append(v)
     if len(views) < 3:
         raise ValueError(f"only {len(views)} posed images found in {data}")
     return views
@@ -183,6 +207,21 @@ def camera_extent(views):
     return float(np.linalg.norm(centres - centres.mean(0), axis=1).max()), centres
 
 
+def normalize_scene(views, xyz):
+    """Moves the cameras' centre to the origin and scales their spread to 1,
+    in place for the views; returns (points in that frame, centre, scale).
+    A point x of the dataset is (x - centre) * scale there."""
+    extent, centres = camera_extent(views)
+    centre = centres.mean(0).astype(np.float32)
+    scale = 1.0 / max(extent, 1e-6)
+    for v in views:
+        R, t = v["w2c"][:3, :3], v["w2c"][:3, 3]
+        # Camera space is scaled along with the world, which leaves the
+        # projection (and so the intrinsics) unchanged.
+        v["w2c"][:3, 3] = scale * (R @ centre + t)
+    return ((xyz - centre) * scale).astype(np.float32), centre, scale
+
+
 # ---------- model ----------
 
 SH_C0 = 0.28209479177387814
@@ -199,25 +238,28 @@ def knn_scale(points, k=3, chunk=4096):
     return out
 
 
-def create_splats(xyz, rgb, sh_degree, extent, centres, device, seed):
+def create_splats(xyz, rgb, sh_degree, device, seed, init_opacity=0.1, init_scale=1.0, max_points=None):
+    """Gaussians from the sparse points, in the normalized frame."""
     import torch
 
     g = torch.Generator().manual_seed(seed)
     if len(xyz) < 16:
         # No sparse points: a cloud inside the cameras' orbit.
         n = 20_000
-        centre = torch.from_numpy(centres.mean(0)).float()
-        xyz_t = centre + (torch.rand(n, 3, generator=g) - 0.5) * extent
+        xyz_t = torch.rand(n, 3, generator=g) - 0.5
         rgb_t = torch.rand(n, 3, generator=g)
     else:
         xyz_t = torch.from_numpy(xyz).float()
         rgb_t = torch.from_numpy(rgb).float() / 255.0
+    if max_points is not None and xyz_t.shape[0] > max_points:
+        keep = torch.randperm(xyz_t.shape[0], generator=g)[:max_points]
+        xyz_t, rgb_t = xyz_t[keep], rgb_t[keep]
     xyz_t = xyz_t.to(device)
     n = xyz_t.shape[0]
-    scales = torch.log(knn_scale(xyz_t).clamp_min(1e-7))[:, None].repeat(1, 3)
+    scales = torch.log((knn_scale(xyz_t) * init_scale).clamp_min(1e-7))[:, None].repeat(1, 3)
     quats = torch.zeros(n, 4, device=device)
     quats[:, 0] = 1.0
-    opacities = torch.logit(torch.full((n,), 0.1, device=device))
+    opacities = torch.logit(torch.full((n,), float(init_opacity), device=device))
     sh0 = ((rgb_t.to(device) - 0.5) / SH_C0)[:, None, :]
     shN = torch.zeros(n, (sh_degree + 1) ** 2 - 1, 3, device=device)
     return torch.nn.ParameterDict({
@@ -230,17 +272,25 @@ def create_splats(xyz, rgb, sh_degree, extent, centres, device, seed):
     })
 
 
-def write_ply(path, params):
-    """3DGS .ply: logit opacity, log scales, SH with all of a channel's
-    coefficients together. Written beside the target and renamed, so a
-    reader never sees half a file."""
+def write_ply(path, params, centre, scale, min_opacity=0.0):
+    """3DGS .ply in the dataset's units: logit opacity, log scales, SH with
+    all of a channel's coefficients together. Gaussians at or below
+    `min_opacity` are left out (what the strategies would prune or move: they
+    add nothing to a render). Written beside the target and renamed, so a
+    reader never sees half a file. Returns the number of Gaussians written."""
     import torch
 
     with torch.no_grad():
-        n = params["means"].shape[0]
-        rest = params["shN"].permute(0, 2, 1).reshape(n, -1)
-        quats = torch.nn.functional.normalize(params["quats"], dim=-1)
-        cols = torch.cat([params["means"], params["sh0"].reshape(n, 3), rest, params["opacities"][:, None], params["scales"], quats], dim=1)
+        keep = torch.sigmoid(params["opacities"]) > min_opacity
+        if not bool(keep.any()):
+            keep = torch.ones_like(keep)
+        n = int(keep.sum())
+        # Back out of the normalized frame: x = x' / scale + centre.
+        means = params["means"][keep] / scale + torch.as_tensor(centre, device=keep.device)
+        scales = params["scales"][keep] - math.log(scale)
+        rest = params["shN"][keep].permute(0, 2, 1).reshape(n, -1)
+        quats = torch.nn.functional.normalize(params["quats"][keep], dim=-1)
+        cols = torch.cat([means, params["sh0"][keep].reshape(n, 3), rest, params["opacities"][keep][:, None], scales, quats], dim=1)
         data = cols.detach().float().cpu().numpy().astype("<f4")
     names = ["x", "y", "z", "f_dc_0", "f_dc_1", "f_dc_2"]
     names += [f"f_rest_{i}" for i in range(rest.shape[1])]
@@ -251,6 +301,7 @@ def write_ply(path, params):
         f.write(header.encode("ascii"))
         f.write(data.tobytes())
     os.replace(tmp, path)
+    return n
 
 
 # ---------- losses ----------
@@ -288,50 +339,91 @@ def target_over(image, background):
 # ---------- training ----------
 
 
+def make_ssim(device):
+    """(function, name) for the SSIM of the loss: the fused CUDA kernel of
+    Taming-3DGS when it is installed, several times faster than convolutions
+    in PyTorch, which is the fallback."""
+    if str(device).startswith("cuda"):
+        try:
+            from fused_ssim import fused_ssim
+
+            return (lambda a, b: fused_ssim(a, b, padding="valid")), "fused"
+        except ImportError:
+            pass
+    return ssim, "PyTorch"
+
+
+def mcmc_schedule(steps, growth_stop, n_start, cap):
+    """Start, stop and interval of MCMC's refinement. Each refinement moves
+    dead Gaussians and adds 5% more, so from a sparse SfM cloud the budget
+    takes dozens of them to fill: gsplat's every 100 steps suits 30k-step
+    runs, and shorter runs refine more often so that the budget is reached
+    in the first 60% of the window and has time to settle."""
+    stop = growth_stop if growth_stop is not None else steps * 25 // 30
+    stop = max(2, min(stop, steps))
+    start = min(500, max(1, stop // 10))
+    needed = math.ceil(math.log(cap / n_start) / math.log(1.05)) if cap > n_start else 0
+    every = 100 if needed == 0 else max(10, min(100, int(0.6 * (stop - start) / needed)))
+    return start, stop, every
+
+
 def train(args, rasterize=None, device="cuda"):
     import torch
 
     if rasterize is None:
         from gsplat.rendering import rasterization as rasterize
-    from gsplat.strategy import DefaultStrategy
+    from gsplat.strategy import DefaultStrategy, MCMCStrategy
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     os.makedirs(args.out, exist_ok=True)
     steps = max(1, args.steps)
+    mcmc = args.strategy == "mcmc"
 
     views = load_dataset(args.data, args.max_resolution, args.masked)
     train_views, eval_views = split_views(views, args.eval_split_every)
     say(t="dataset", train=len(train_views), eval=len(eval_views))
-    extent, centres = camera_extent(views)
-    scene_scale = max(extent, 1e-3) * 1.1
+    xyz, rgb = read_points(os.path.join(args.data, "sparse", "0", "points3D.bin"))
+    xyz, centre, world_scale = normalize_scene(views, xyz)
+    # As in gsplat's trainer: the cameras' spread (1 after normalizing) × 1.1.
+    scene_scale = 1.1
     for v in views:
         v["image"] = torch.from_numpy(v["image"]).to(device)
         v["K"] = torch.from_numpy(v["K"]).to(device)
         v["w2c"] = torch.from_numpy(v["w2c"]).to(device)
 
-    xyz, rgb = read_points(os.path.join(args.data, "sparse", "0", "points3D.bin"))
-    params = create_splats(xyz, rgb, args.sh_degree, scene_scale, centres, device, args.seed)
+    cap = max(1000, min(args.max_splats, args.mcmc_cap)) if mcmc else args.max_splats
+    # gsplat's MCMC preset starts from smaller, more opaque Gaussians.
+    params = create_splats(xyz, rgb, args.sh_degree, device, args.seed, init_opacity=0.5 if mcmc else 0.1, init_scale=0.1 if mcmc else 1.0, max_points=cap)
 
     lrs = {"means": args.lr_mean * scene_scale, "scales": 5e-3, "quats": 1e-3, "opacities": 5e-2, "sh0": 2.5e-3, "shN": 2.5e-3 / 20}
     optimizers = {k: torch.optim.Adam([{"params": params[k], "lr": lr, "name": k}], eps=1e-15) for k, lr in lrs.items()}
     means_schedule = torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / steps))
 
-    # 3DGS grows for the first half of 30k steps and resets opacity every 3k;
-    # shorter runs keep the proportions.
-    grow_stop = args.growth_stop_iter if args.growth_stop_iter is not None else steps // 2
-    grow_stop = max(1, min(grow_stop, steps))
-    strategy = DefaultStrategy(
-        verbose=False,
-        refine_start_iter=min(500, max(1, grow_stop // 5)),
-        refine_stop_iter=grow_stop,
-        refine_every=100 if grow_stop >= 1000 else max(1, grow_stop // 10),
-        reset_every=3000 if grow_stop > 3000 else grow_stop + 1,
-    )
-    strategy.check_sanity(params, optimizers)
-    state = strategy.initialize_state(scene_scale=scene_scale)
-    grow_threshold = strategy.grow_grad2d
+    if mcmc:
+        start, stop, every = mcmc_schedule(steps, args.growth_stop_iter, params["means"].shape[0], cap)
+        strategy = MCMCStrategy(cap_max=cap, refine_start_iter=start, refine_stop_iter=stop, refine_every=every, verbose=False)
+        strategy.check_sanity(params, optimizers)
+        state = strategy.initialize_state()
+        grow_threshold = None
+    else:
+        # 3DGS grows for the first half of 30k steps and resets opacity every
+        # 3k; shorter runs keep the proportions.
+        stop = args.growth_stop_iter if args.growth_stop_iter is not None else steps // 2
+        stop = max(1, min(stop, steps))
+        strategy = DefaultStrategy(
+            verbose=False,
+            refine_start_iter=min(500, max(1, stop // 5)),
+            refine_stop_iter=stop,
+            refine_every=100 if stop >= 1000 else max(1, stop // 10),
+            reset_every=3000 if stop > 3000 else stop + 1,
+        )
+        strategy.check_sanity(params, optimizers)
+        state = strategy.initialize_state(scene_scale=scene_scale)
+        grow_threshold = strategy.grow_grad2d
     sh_interval = min(1000, max(1, steps // 10))
+    loss_ssim, ssim_name = make_ssim(device)
+    say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}")
 
     def render(view, sh_degree, background=None):
         height, width = view["image"].shape[:2]
@@ -366,12 +458,15 @@ def train(args, rasterize=None, device="cuda"):
         say(t="eval", iter=step, psnr=sum(psnrs) / len(psnrs), ssim=sum(ssims) / len(ssims))
 
     def export(step):
-        write_ply(os.path.join(args.out, f"splat_{step:0{len(str(steps))}d}.ply"), params)
+        path = os.path.join(args.out, f"splat_{step:0{len(str(steps))}d}.ply")
+        written = write_ply(path, params, centre, world_scale, min_opacity=args.min_opacity)
         say(t="snapshot", iter=step)
+        return written
 
     started = time.time()
     last_report = 0.0
     order = []
+    written = 0
     for step in range(1, steps + 1):
         if not order:
             order = list(np.random.permutation(len(train_views)))
@@ -382,17 +477,33 @@ def train(args, rasterize=None, device="cuda"):
         gt = target_over(view["image"], background)
         loss = torch.abs(out - gt).mean()
         if args.ssim_weight > 0:
-            loss = (1 - args.ssim_weight) * loss + args.ssim_weight * (1 - ssim(out.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None]))
-
-        strategy.step_pre_backward(params, optimizers, state, step, info)
+            loss = (1 - args.ssim_weight) * loss + args.ssim_weight * (1 - loss_ssim(out.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None]))
+        if mcmc:
+            # What makes MCMC's Gaussians die where they aren't needed, to be
+            # moved to where they are.
+            loss = loss + args.opacity_reg * torch.sigmoid(params["opacities"]).mean() + args.scale_reg * torch.exp(params["scales"]).mean()
+        else:
+            strategy.step_pre_backward(params, optimizers, state, step, info)
         loss.backward()
         for opt in optimizers.values():
             opt.step()
             opt.zero_grad(set_to_none=True)
         means_schedule.step()
-        # At the cap the strategy only prunes.
-        strategy.grow_grad2d = grow_threshold if params["means"].shape[0] < args.max_splats else float("inf")
-        strategy.step_post_backward(params, optimizers, state, step, info, packed=False)
+        if mcmc:
+            strategy.step_post_backward(params, optimizers, state, step, info, lr=means_schedule.get_last_lr()[0])
+        else:
+            # At the cap the strategy only prunes.
+            strategy.grow_grad2d = grow_threshold if params["means"].shape[0] < cap else float("inf")
+            strategy.step_post_backward(params, optimizers, state, step, info, packed=False)
+            # One refinement can nearly double the count: back to the cap,
+            # dropping the most transparent.
+            excess = params["means"].shape[0] - cap
+            if excess > 0:
+                from gsplat.strategy.ops import remove
+
+                drop = torch.zeros(params["means"].shape[0], dtype=torch.bool, device=device)
+                drop[torch.argsort(params["opacities"].detach())[:excess]] = True
+                remove(params=params, optimizers=optimizers, state=state, mask=drop)
 
         if not math.isfinite(float(loss.detach())):
             raise RuntimeError(f"the loss became {float(loss.detach())} at step {step}")
@@ -402,7 +513,10 @@ def train(args, rasterize=None, device="cuda"):
             say(t="step", iter=step, splats=int(params["means"].shape[0]))
         if step % args.export_every == 0 or step == steps:
             evaluate(step)
-            export(step)
+            written = export(step)
+    total = int(params["means"].shape[0])
+    if written < total:
+        say(t="log", line=f"{total - written:,} transparent Gaussians left out of the splat ({written:,} written)")
     say(t="done", iter=steps, seconds=time.time() - started)
 
 
@@ -421,6 +535,15 @@ def parse_args(argv=None):
     p.add_argument("--growth-stop-iter", type=int, default=None)
     p.add_argument("--masked", action="store_true")
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--strategy", choices=["mcmc", "default"], default="mcmc")
+    # MCMC always fills its budget, so it is capped apart from --max-splats
+    # (the app's upper bound for strategies that grow by need).
+    p.add_argument("--mcmc-cap", type=int, default=1_000_000)
+    p.add_argument("--opacity-reg", type=float, default=0.01)
+    p.add_argument("--scale-reg", type=float, default=0.01)
+    # Opacity at or below which a Gaussian is left out of the .ply; gsplat's
+    # strategies treat those as dead.
+    p.add_argument("--min-opacity", type=float, default=0.005)
     args = p.parse_args(argv)
     if args.export_every <= 0:
         args.export_every = args.steps
