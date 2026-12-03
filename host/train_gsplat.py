@@ -10,7 +10,7 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--sh-degree 1] [--max-splats 2000000] [--max-resolution 1920]
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
-      [--strategy mcmc|default] [--mcmc-cap 1000000]
+      [--strategy mcmc|default] [--mcmc-cap N]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
 Follows gsplat's examples/simple_trainer.py. What it does for the result:
@@ -20,9 +20,10 @@ Follows gsplat's examples/simple_trainer.py. What it does for the result:
   rates, regularizers and near plane assume a scene of about that size, and
   an SfM model can come out at any scale.
 - Strategy "mcmc" (default): gsplat's MCMCStrategy with a fixed budget of
-  Gaussians. In gsplat's Mip-NeRF 360 table it reaches a higher PSNR with 1M
-  Gaussians than the classic strategy with 3.2M, in less time and memory.
-  "default" keeps the classic densification (grow by gradient, prune, reset).
+  Gaussians (1M, or 400k for cutouts). On the test orbits of docs/host.md it
+  gave the best scores of the two, at about twice the time and several times
+  the Gaussians. "default" keeps the classic densification (grow by gradient,
+  prune, reset), which was the more economical on a full frame.
 - Gaussians that end up transparent are left out of the .ply.
 - Uses the fused-ssim CUDA kernel when that package is installed.
 - Masked runs train over a background colour drawn every step, like the
@@ -537,8 +538,10 @@ def parse_args(argv=None):
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--strategy", choices=["mcmc", "default"], default="mcmc")
     # MCMC always fills its budget, so it is capped apart from --max-splats
-    # (the app's upper bound for strategies that grow by need).
-    p.add_argument("--mcmc-cap", type=int, default=1_000_000)
+    # (the app's upper bound for strategies that grow by need). Default: 1M,
+    # or 400k for cutouts, where a larger budget measured no better and left
+    # two thirds of the Gaussians transparent (docs/host.md).
+    p.add_argument("--mcmc-cap", type=int, default=None)
     p.add_argument("--opacity-reg", type=float, default=0.01)
     p.add_argument("--scale-reg", type=float, default=0.01)
     # Opacity at or below which a Gaussian is left out of the .ply; gsplat's
@@ -547,6 +550,8 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     if args.export_every <= 0:
         args.export_every = args.steps
+    if args.mcmc_cap is None:
+        args.mcmc_cap = 400_000 if args.masked else 1_000_000
     return args
 
 

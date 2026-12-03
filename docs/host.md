@@ -115,13 +115,12 @@ step, like the app's Brush. What it does for the result:
 
 - **Splat growth: MCMC** (the default, chosen under **Train on**). gsplat's
   MCMC strategy keeps a fixed budget of Gaussians and moves the ones that
-  die to where they are needed. In gsplat's own Mip-NeRF 360 table it reaches
-  29.18 dB with 1M Gaussians where the classic strategy reaches 29.00 dB with
-  3.2M, in less time and a third of the memory. The budget is the app's
-  maximum splats, at most 1M (`--mcmc-cap`), since MCMC always fills it; short
-  runs refine more often so that the budget fills early. **Classic** is 3DGS's
-  densification (grow by gradient, prune, reset opacity), held to the maximum
-  splats.
+  die to where they are needed. The budget is the app's maximum splats, at
+  most 1M, or 400k for cutouts (`--mcmc-cap`), since MCMC always fills it;
+  short runs refine more often so that the budget fills early. **Classic** is
+  3DGS's densification (grow by gradient, prune, reset opacity), held to the
+  maximum splats. The measurements below are why MCMC is the default and
+  where Classic is the better deal.
 - **A normalized frame.** Training happens with the cameras centred and their
   spread scaled to 1, and the splat is written back in the dataset's units.
   gsplat's learning rates, regularizers and near plane assume a scene of
@@ -131,9 +130,51 @@ step, like the app's Brush. What it does for the result:
 - **Fused SSIM** when the `fused-ssim` package is installed (`pnpm host:setup`
   tries; it is optional), several times faster than SSIM in PyTorch.
 
-Those figures are gsplat's, measured on full scenes; nothing here has been
-measured on an orbit capture, or on a GPU at all. Compare the two strategies
-on one of your videos with **Measure quality** on before settling.
+#### Measured on a GPU
+
+Both strategies on a rented NVIDIA A10G (24 GB), gsplat 1.5.3: the synthetic
+orbit of `scripts/web-bench/synth-orbit.py` (120 frames at 960×720, exact
+poses), SH degree 1, 7 views held out and scored by `host/bench.py`. Time is
+the whole process; "Gaussians" is what the `.ply` holds.
+
+Full frame, 5,000 steps:
+
+| | Time | Peak VRAM | Gaussians | PSNR | SSIM | LPIPS |
+|---|---|---|---|---|---|---|
+| Classic | 70 s | 1.1 GB | 75k | 42.03 dB | 0.9847 | 0.0197 |
+| MCMC, 100k budget | 75 s | 1.1 GB | 97k | 39.88 dB | 0.9834 | 0.0241 |
+| MCMC, 200k | 85 s | 1.1 GB | 188k | 40.97 dB | 0.9848 | 0.0204 |
+| MCMC, 400k | 103 s | 1.1 GB | 356k | 41.83 dB | 0.9855 | 0.0185 |
+| MCMC, 1M (default) | 154 s | 1.4 GB | 743k | 42.59 dB | 0.9859 | 0.0169 |
+
+Cutout (the `--green` orbit with its masks), 5,000 steps:
+
+| | Time | Peak VRAM | Gaussians | PSNR | SSIM | LPIPS |
+|---|---|---|---|---|---|---|
+| Classic | 66 s | 0.9 GB | 23k | 39.01 dB | 0.9848 | 0.0254 |
+| MCMC, 100k | 81 s | 0.9 GB | 92k | 39.34 dB | 0.9878 | 0.0208 |
+| MCMC, 200k | 93 s | 1.0 GB | 163k | 39.87 dB | 0.9887 | 0.0180 |
+| MCMC, 400k (default) | 111 s | 1.2 GB | 258k | 40.18 dB | 0.9890 | 0.0165 |
+| MCMC, 1M | 152 s | 1.6 GB | 326k | 40.09 dB | 0.9886 | 0.0164 |
+
+Cutout, 15,000 steps: Classic 195 s, 49k, 40.11 dB, LPIPS 0.0194; MCMC with
+200k 267 s, 153k, 40.43 dB, LPIPS 0.0172.
+
+What they say, for this one scene:
+
+- On a cutout MCMC is ahead at every budget and stops gaining around 400k:
+  with 1M, two thirds of the Gaussians ended transparent. Hence that default.
+- On a full frame Classic is the economical one: MCMC needs the whole 1M and
+  twice the time to pass it, by half a dB, with ten times the Gaussians.
+  Choose Classic there when size and time matter more than the last bit.
+- Three times the steps bought 0.5 dB (MCMC) to 1.1 dB (Classic) on the cutout.
+- Memory is nowhere near a limit: 1.6 GB at most, on a 24 GB card.
+
+It is a clean synthetic scene with exact poses at half the resolution of a
+1920 px job, so real videos, and generated ones above all, may rank
+differently: run `host/bench.py` on one of yours. The fused SSIM kernel
+didn't build in that container, so these runs used SSIM in PyTorch, and
+gsplat 1.6 was not measured.
 
 The options that are patches to Brush don't exist there: **Reduce haze** and
 the experimental opacity, volume and contribution options are ignored, and
@@ -142,7 +183,7 @@ using Brush in the browser whatever this setting says.
 
 `GSPLAT_SOURCE=main pnpm host:setup --gsplat` installs gsplat's development
 branch (1.6) instead of the PyPI release (1.5.3), for its faster kernels. The
-trainer's logic is checked against both; neither has been run on a GPU here.
+trainer's logic is checked against both; only the release was run on a GPU.
 
 `python host/smoke_gsplat.py <dataset>` runs the trainer on a machine without
 a GPU, with gsplat's CUDA parts replaced by stand-ins: it checks the logic
@@ -207,18 +248,19 @@ works. If `chrome://gpu` shows WebGPU disabled, start Chrome with
 ## What has been run, and what hasn't
 
 Developed on a machine without a GPU, on software Vulkan (Mesa's llvmpipe,
-Chrome's SwiftShader):
+Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
 
 - **Host: Brush.** The whole path ran: the app in headless Chrome on Linux
   did frames and poses (40/40 cameras on a synthetic orbit), uploaded the
   dataset, native Brush trained it and the splat came back with its previews
   and PSNR. Native Brush builds from the pinned commit with every patch.
-- **Host: gsplat.** `train_gsplat.py` ran end to end on CPU with gsplat's
-  CUDA parts replaced by stand-ins (`host/smoke_gsplat.py`: data loading,
-  cutouts, scene normalization, both growth strategies, evaluation, `.ply`
-  export, and the app's reader loading the result). The CUDA rasterizer in
-  the training loop has never run, so neither strategy's image quality has
-  been seen.
+- **Host: gsplat.** Ran on a rented NVIDIA A10G: gsplat's CUDA code compiled
+  (about 4.5 minutes, once), `--self-test` passed, and both growth strategies
+  trained full-frame and cutout datasets, scored by `host/bench.py`
+  ([Measured on a GPU](#measured-on-a-gpu)). That was the trainer and the
+  benchmark by themselves, in a container: the host server starting gsplat,
+  `host/setup.sh` on a real machine, and GPU selection were not part of it.
+  `host/smoke_gsplat.py` checks the trainer's logic without a GPU.
 - **This browser, on Linux.** Headless Chrome with the Vulkan flags gets a
   WebGPU adapter and the pipeline runs to the end, `host-batch.mjs` included.
   On SwiftShader the in-browser training ends with a wrong result, though
@@ -232,9 +274,9 @@ Chrome's SwiftShader):
 - **The benchmark:** `host/bench.py` ran with native Brush, unmasked and
   masked, scoring with a stand-in renderer; its gsplat runs and its real
   scores need a GPU.
-- **Not run at all:** anything on an NVIDIA GPU. GPU selection on a real
-  two-GPU machine (all three mechanisms) and every speed figure are
-  untested.
+- **Not run at all:** native Brush and Chrome on an NVIDIA GPU, GPU
+  selection on a real two-GPU machine (all three mechanisms), and any real
+  video.
 
 `host/setup.sh` ran here as far as a machine without a GPU allows: the
 checks, the Brush build, and the gsplat environment up to its GPU test.
