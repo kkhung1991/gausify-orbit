@@ -7,8 +7,8 @@ Needs PyTorch and gsplat (its strategies; nothing is rendered with it).
 
   python3 scripts/web-bench/synth-orbit.py scene 72 320 240
   python figs_run.py split scene pose --perturb 1.0
-  python figs_run.py train pose off --steps 1500 --strategy mcmc --mcmc-cap 10000 --max-splats 10000
-  python figs_run.py train pose on  --steps 1500 --strategy mcmc --mcmc-cap 10000 --max-splats 10000 --pose-opt
+  python figs_run.py train pose off --steps 2000 --strategy mcmc --mcmc-cap 12000 --max-splats 12000
+  python figs_run.py train pose on  --steps 2000 --strategy mcmc --mcmc-cap 12000 --max-splats 12000 --pose-opt
 """
 import json, os, sys, time
 HOST = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "host")

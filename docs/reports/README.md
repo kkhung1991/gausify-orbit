@@ -17,7 +17,7 @@ PDF were trained on a CPU with the scripts in [`figures/`](figures):
 
 - `cpu_raster.py` is a small 3D Gaussian Splatting rasterizer in plain
   PyTorch that takes gsplat's arguments (projection with the perspective
-  Jacobian, depth sorting, front-to-back blending in 16 px tiles, at most 128
+  Jacobian, depth sorting, front-to-back blending in 16 px tiles, at most 768
   Gaussians per tile). It is slow and meant for thumbnails.
 - `figs_run.py` runs `host/train_gsplat.py` with it on a small synthetic
   orbit, with the training cameras damaged or not, and saves the held-out
