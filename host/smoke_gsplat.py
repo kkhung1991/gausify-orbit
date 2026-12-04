@@ -243,6 +243,18 @@ def main():
         apply_exposure(image[0], 0).sum().backward()
         check(all(float(p.grad.abs().sum()) == 0 for p in learned), "the first view is the anchor: its camera and colours never move")
 
+        print("fitting a held-out camera to the splat")
+        frozen = {k: v.detach().clone().requires_grad_(True) for k, v in params.items()}
+        shot = lambda cam: fake_rasterization(frozen["means"], frozen["quats"], frozen["scales"].exp(), frozen["opacities"].sigmoid(), torch.cat([frozen["sh0"], frozen["shN"]], 1), cam[None], K[None], 48, 36, sh_degree=1)[0][0]
+        target = shot(w2c).detach()
+        nudge = torch.eye(4)
+        nudge[:3, 3] = torch.tensor([0.03, -0.02, 0.0]) * float(torch.linalg.norm(w2c[:3, 3]))
+        off = nudge @ w2c
+        fitted = tg.fit_camera(shot, off, target, 60, "cpu")
+        error = lambda cam: float(torch.abs(shot(cam) - target).mean())
+        check(error(fitted) < 0.5 * error(off), f"a camera moved off its view comes most of the way back ({error(off):.4f} → {error(fitted):.4f})")
+        check(all(v.grad is None for v in frozen.values()), "and the splat gets no gradient from it")
+
         runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"])]
         for strategy, options in runs:
             print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
@@ -260,6 +272,11 @@ def main():
             check(kinds[0] == "dataset" and kinds[-1] == "done" and kinds.count("snapshot") == 2 and kinds.count("eval") == 2, "dataset, two evaluations, two exports, done")
             check(steps[-1]["iter"] == 60 and steps[-1]["splats"] > steps[0]["splats"], f"Gaussians grew from {steps[0]['splats']} to {steps[-1]['splats']}")
             check(max(e["splats"] for e in steps) <= 4000, "never above --max-splats")
+            evals = [e for e in events if e["t"] == "eval"]
+            if "--pose-opt" in options:
+                check(all(e["psnr"] >= e["psnr_as_posed"] for e in evals), "held-out cameras are fitted before scoring, which never scores below the dataset's poses")
+            else:
+                check(all("psnr_as_posed" not in e for e in evals), "without camera refinement the held-out views are scored as posed")
             if strategy == "mcmc":
                 check(steps[-1]["splats"] == 1800 and max(e["splats"] for e in steps) == 1800, "MCMC filled its budget of 1800 and stopped there")
             names, rows = read_ply(os.path.join(out, "splat_60.ply"))

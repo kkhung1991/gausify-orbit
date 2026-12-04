@@ -86,10 +86,17 @@ requires `--token <secret>`, entered as **Access token**.
 
 GPUs come from `nvidia-smi`. **Host GPU** is *Automatic* (the first free GPU)
 or a specific one. Each job has a GPU to itself (`--jobs-per-gpu` changes
-that), and a job that finds them all busy waits in a queue, in order. Closing
-the page, cancelling, or losing the connection for 90 s stops the job and
-frees its GPU. `--gpus 0,1` restricts the host to some of the machine's GPUs,
-for instance to leave one to ComfyUI.
+that), and a job that finds them all busy waits in a queue, in order.
+`--gpus 0,1` restricts the host to some of the machine's GPUs, for instance
+to leave one to ComfyUI.
+
+Cancelling or closing the page stops the job and frees its GPU at once. A
+lost connection doesn't: the training goes on, the page keeps asking for it
+and says so in the log, and when the connection is back within 10 minutes
+the run carries on where the host has got to. After that the host stops the
+job, since nobody is following it (`--abandon-after <seconds>` changes how
+long; the page follows what the host says). The page has to stay open
+meanwhile: the job belongs to it, and a reloaded page starts a new one.
 
 Each trainer is confined to its GPU its own way, since two identical cards
 only differ by address:
@@ -133,6 +140,17 @@ step, like the app's Brush. What it does for the result:
   Running the Poses stage again brings back the SfM ones. Frames held out
   for **Measure quality** aren't trained on, so their cameras stay as they
   were.
+- **With refined cameras, PSNR is measured from fitted cameras.** The
+  training cameras were corrected and the held-out ones never were, so seen
+  from the dataset's poses a held-out frame is compared with a render that is
+  a little beside it, and the score measures that camera's error instead of
+  the splat (it can even fall while the splat gets better, as the splat
+  settles on the corrected cameras). So before each measurement every
+  held-out camera is fitted to the splat as it is, the splat left alone
+  (`--eval-fit-steps 50`, a third of that once a camera has been fitted
+  before), which is how `host/bench.py` scores and what papers on pose
+  refinement do. The page shows that PSNR; the log also has the one from the
+  cameras as given (`held-out views with their cameras as given`).
 - **Cutouts tie opacity to the matte**: besides training over a background
   colour drawn every step, the rendered opacity is pulled towards the mask
   (`--alpha-weight 0.1`).
@@ -376,8 +394,9 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
   (about 4.5 minutes, once), `--self-test` passed, and both growth strategies
   trained full-frame and cutout datasets, scored by `host/bench.py`
   ([Measured on a GPU](#measured-on-a-gpu)). That was the trainer and the
-  benchmark by themselves, in a container: the host server starting gsplat,
-  `host/setup.sh` on a real machine, and GPU selection were not part of it.
+  benchmark by themselves, in a container: `host/setup.sh` on a real machine
+  and GPU selection were not part of it (the host server starting gsplat
+  ran later, in the Space below).
   `host/smoke_gsplat.py` checks the trainer's logic without a GPU.
 - **This browser, on Linux.** Headless Chrome with the Vulkan flags gets a
   WebGPU adapter and the pipeline runs to the end, `host-batch.mjs` included.
@@ -397,11 +416,15 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
   scores need a GPU.
 - **The Space:** the image was built and started without a GPU, as the
   Space's user: the page and the API answer, and `start.sh` compiled gsplat's
-  CUDA code and fused-ssim into places that user can write. On GPU hardware
-  it has not run.
-- **Not run at all:** native Brush and Chrome on an NVIDIA GPU, GPU
-  selection on a real two-GPU machine (all three mechanisms), and any real
-  video.
+  CUDA code and fused-ssim into places that user can write. Then a private
+  Space on an A10G ran it for real: a 220-frame cutout of a generated video
+  (1592×1300, 10 s) went from the page through the host server into gsplat
+  (MCMC, cameras refined) and its previews came back up to step 25,000 of
+  30,000, when the browser's connection dropped and the host, as it then
+  did after 90 s, stopped the job. That is the first run of the host server
+  with the real gsplat on a GPU, and of a video that isn't synthetic.
+- **Not run at all:** native Brush and Chrome on an NVIDIA GPU, and GPU
+  selection on a real two-GPU machine (all three mechanisms).
 
 `host/setup.sh` ran here as far as a machine without a GPU allows: the
 checks, the Brush build, and the gsplat environment up to its GPU test.

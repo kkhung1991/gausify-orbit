@@ -38,9 +38,12 @@ export function opfsDataset(dir: FileSystemDirectoryHandle): DatasetFiles {
 }
 
 const UPLOADS_AT_ONCE = 4;
-/** The host cancels a job nobody asks about for 90 s; a network blip shorter
- *  than these retries goes unnoticed. */
+/** The host keeps a job nobody asks about for a while (its --abandon-after,
+ *  10 minutes); the page keeps asking for a little less, so a connection
+ *  that comes back within that picks the training up where it is. Hosts
+ *  from before they said how long kept a job for 90 s. */
 const RETRY_MS = [1000, 2000, 4000, 8000, 15000];
+const OLD_HOST_RETRY_MS = 60_000;
 
 const cancelled = () => new DOMException("cancelled", "AbortError");
 const sleep = (ms: number, signal: AbortSignal) =>
@@ -85,9 +88,11 @@ export async function trainRemote(
   ev: TrainEvents,
   signal: AbortSignal,
   client = new TrainHostClient(host),
+  retryForMs?: number,
 ): Promise<RemoteResult> {
   if (host.backend === "browser") throw new Error("trainRemote needs a host trainer");
   let id: string | null = null;
+  let leaving: ((e: Event) => void) | null = null;
   // Previews download beside the event loop; training doesn't wait for them.
   const previews = new AbortController();
   signal.addEventListener("abort", () => previews.abort(), { once: true });
@@ -114,8 +119,18 @@ export async function trainRemote(
     );
     await client.start(jobId, signal);
 
+    // Closing the page frees the GPU at once; a lost connection doesn't.
+    const leave = (e: Event): void => {
+      if (!(e as PageTransitionEvent).persisted && id) void client.remove(id, true).catch(() => {});
+    };
+    globalThis.addEventListener?.("pagehide", leave);
+    leaving = leave;
+
+    const patience = retryForMs ?? (info.abandonAfterS ? info.abandonAfterS * 950 : OLD_HOST_RETRY_MS);
+    const patienceText = patience >= 90_000 ? `${Math.round(patience / 60_000)} minutes` : `${Math.round(patience / 1000)} s`;
     let next = 0;
     let failures = 0;
+    let lostAt = 0;
     let previewing = false;
     const total = Math.max(opts.totalSteps, 1);
     for (;;) {
@@ -123,12 +138,18 @@ export async function trainRemote(
       let batch: { events: HostEvent[]; next: number };
       try {
         batch = await client.events(jobId, next, signal);
+        if (failures > 0) ev.log(`connected to the host again after ${Math.round((Date.now() - lostAt) / 1000)} s; the training went on meanwhile`);
         failures = 0;
       } catch (e) {
         if (signal.aborted) throw cancelled();
-        // The job is still there after a blip; anything else is final.
-        if (!(e instanceof TrainHostError) || e.reason !== "network" || failures >= RETRY_MS.length) throw e;
-        await sleep(RETRY_MS[failures++], signal);
+        // The job is still there after a gap; anything else is final.
+        if (!(e instanceof TrainHostError) || e.reason !== "network") throw e;
+        if (failures === 0) {
+          lostAt = Date.now();
+          ev.log(`lost the connection to the host; the training goes on there, retrying for ${patienceText}`);
+        }
+        if (Date.now() - lostAt > patience) throw new Error(`the connection to the training host was lost for ${patienceText}, and the host stops a job nobody follows; train again once it is back`);
+        await sleep(RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)], signal);
         continue;
       }
       next = batch.next;
@@ -149,6 +170,8 @@ export async function trainRemote(
             break;
           case "eval":
             ev.eval(e.iter, e.psnr, e.ssim);
+            // With refined cameras the held-out views are fitted to the splat first.
+            if (e.psnr_as_posed != null) ev.log(`held-out views with their cameras as given: PSNR ${e.psnr_as_posed.toFixed(2)} dB`);
             break;
           case "log":
             ev.log(e.line);
@@ -184,6 +207,7 @@ export async function trainRemote(
     throw explain(e, host);
   } finally {
     previews.abort();
+    if (leaving) globalThis.removeEventListener?.("pagehide", leaving);
     // Also how a cancelled job stops on the host.
     if (id) void client.remove(id).catch(() => {});
   }

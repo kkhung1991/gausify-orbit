@@ -11,7 +11,7 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
-      [--pose-opt] [--pose-opt-lr 3e-4] [--exposure-opt] [--alpha-weight 0.1]
+      [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit-steps 50] [--exposure-opt] [--alpha-weight 0.1]
       [--mcmc-parents error|opacity]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
@@ -559,6 +559,37 @@ def rotation_6d(d6):
     return torch.stack((b1, b2, torch.cross(b1, b2, dim=-1)), dim=-2)
 
 
+def fit_camera(render, w2c, target, steps, device):
+    """The camera near `w2c` from which the frozen splat looks most like
+    `target` [H, W, 3]: a small rigid correction, by gradient descent on L1.
+    Only the correction is differentiated: no gradient is left on the splat."""
+    import torch
+
+    delta = torch.zeros(9, device=device, requires_grad=True)
+    identity = torch.tensor([1.0, 0, 0, 0, 1, 0], device=device)
+    # Translation in units of the camera's distance from the world origin,
+    # so one learning rate suits a scene of any scale.
+    reach = float(torch.linalg.norm(w2c[:3, 3])) or 1.0
+    optimizer = torch.optim.Adam([delta], lr=1e-3)
+
+    def camera():
+        D = torch.eye(4, device=device)
+        D[:3, :3] = rotation_6d(delta[3:] + identity)
+        D[:3, 3] = delta[:3] * reach
+        return torch.linalg.inv(D) @ w2c
+
+    best, best_loss = w2c, float("inf")
+    with torch.enable_grad():
+        for _ in range(steps + 1):
+            current = camera()
+            loss = torch.abs(render(current) - target).mean()
+            if float(loss.detach()) < best_loss:
+                best, best_loss = current.detach(), float(loss.detach())
+            delta.grad = torch.autograd.grad(loss, delta)[0]
+            optimizer.step()
+    return best
+
+
 def make_refiners(n_views, steps, device, poses, exposure, pose_lr=3e-4):
     """Per training view, what is learned beside the splat to absorb what the
     dataset gets wrong, as gsplat's and Inria's trainers do:
@@ -708,7 +739,7 @@ def train(args, rasterize=None, device="cuda"):
     alpha_weight = args.alpha_weight if args.masked else 0.0
     extras = [name for name, on in (
         ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
-        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0),
+        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", args.pose_opt and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0),
     ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
@@ -756,30 +787,55 @@ def train(args, rasterize=None, device="cuda"):
             refined = [centre_of(apply_pose(v["w2c"], v["index"])) for v in train_views]
             return fit_similarity(refined, [centre_of(v["w2c"]) for v in train_views])
 
+    eval_fix = {}  # per held-out view, the correction its last fit found
+
     def evaluate(step):
+        """PSNR and SSIM of the held-out views. With camera refinement, each
+        held-out camera is first fitted to the splat as it is, the splat left
+        alone: the training cameras were corrected and these never were, so
+        from the dataset's poses the score would measure their error and not
+        the splat. `psnr_as_posed` is that score, for comparison."""
         if not eval_views:
             return
-        psnrs, ssims = [], []
-        with torch.no_grad():
-            black = torch.zeros(3, device=device)
-            moved = drift()
-            for v in eval_views:
-                if moved:
-                    # The held-out camera, seen from the frame the splat is in
-                    # until it is exported: x → s·R·x + t goes back.
-                    s_d, R_d, t_d = moved
-                    R_d, t_d = torch.as_tensor(R_d, dtype=torch.float32, device=device), torch.as_tensor(t_d, dtype=torch.float32, device=device)
-                    w2c = v["w2c"].clone()
-                    w2c[:3, 3] = (v["w2c"][:3, :3] @ t_d + v["w2c"][:3, 3]) / s_d
-                    w2c[:3, :3] = v["w2c"][:3, :3] @ R_d
-                    v = {**v, "w2c": w2c}
-                colors, _, _ = render(v, args.sh_degree, black if args.masked else None)
-                out = colors[0].clamp(0, 1)
-                gt = target_over(v["image"], black)
-                mse = torch.mean((out - gt) ** 2).clamp_min(1e-10)
-                psnrs.append(float(-10 * torch.log10(mse)))
-                ssims.append(float(ssim(out.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])))
-        say(t="eval", iter=step, psnr=sum(psnrs) / len(psnrs), ssim=sum(ssims) / len(ssims))
+        psnrs, ssims, posed = [], [], []
+        black = torch.zeros(3, device=device)
+        background = black if args.masked else None
+        moved = drift()
+        for i, v in enumerate(eval_views):
+            w2c = v["w2c"]
+            if moved:
+                # The held-out camera, seen from the frame the splat is in
+                # until it is exported: x → s·R·x + t goes back.
+                s_d, R_d, t_d = moved
+                R_d, t_d = torch.as_tensor(R_d, dtype=torch.float32, device=device), torch.as_tensor(t_d, dtype=torch.float32, device=device)
+                w2c = v["w2c"].clone()
+                w2c[:3, 3] = (v["w2c"][:3, :3] @ t_d + v["w2c"][:3, 3]) / s_d
+                w2c[:3, :3] = v["w2c"][:3, :3] @ R_d
+            gt = target_over(v["image"], black)
+            shot = lambda camera: render({**v, "w2c": camera}, args.sh_degree, background)[0][0]
+            psnr_of = lambda image: float(-10 * torch.log10(torch.mean((image.clamp(0, 1) - gt) ** 2).clamp_min(1e-10)))
+            with torch.no_grad():
+                out = shot(w2c)
+                posed.append(psnr_of(out))
+            if apply_pose:
+                # A camera fitted at the last evaluation starts from there
+                # and needs fewer steps.
+                again = i in eval_fix
+                start = eval_fix[i] @ w2c if again else w2c
+                fitted = fit_camera(shot, start, gt, max(1, args.eval_fit_steps // 3) if again else args.eval_fit_steps, device)
+                with torch.no_grad():
+                    refit = shot(fitted)
+                    if psnr_of(refit) >= posed[-1]:
+                        out = refit
+                        eval_fix[i] = fitted @ torch.linalg.inv(w2c)
+            psnrs.append(psnr_of(out))
+            with torch.no_grad():
+                ssims.append(float(ssim(out.clamp(0, 1).permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])))
+        mean = lambda xs: sum(xs) / len(xs)
+        if apply_pose:
+            say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), psnr_as_posed=mean(posed))
+        else:
+            say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims))
 
     def export(step):
         path = os.path.join(args.out, f"splat_{step:0{len(str(steps))}d}.ply")
@@ -904,6 +960,8 @@ def parse_args(argv=None):
     # Of the rates measured (1e-5 to 1e-3; docs/host.md), 3e-4 was at or
     # near the best at every size of pose error.
     p.add_argument("--pose-opt-lr", type=float, default=3e-4)
+    # With --pose-opt: steps that fit each held-out camera to the splat before it is scored.
+    p.add_argument("--eval-fit-steps", type=int, default=50)
     p.add_argument("--exposure-opt", action="store_true")
     # Cutouts: weight of |rendered opacity − matte| (0 = off).
     p.add_argument("--alpha-weight", type=float, default=0.1)

@@ -69,6 +69,8 @@ export interface HostInfo {
   version: string;
   gpus: HostGpu[];
   jobsPerGpu: number;
+  /** Seconds the host keeps a job nobody asks about (absent on older hosts). */
+  abandonAfterS?: number;
   /** Trainers installed on the host; `detail` says what is missing. */
   backends: Record<string, { ok: boolean; detail: string }>;
   queued: number;
@@ -80,7 +82,7 @@ export type HostEvent =
   | { t: "started"; gpu: number; gpuName: string; backend: string }
   | { t: "dataset"; train: number; eval: number }
   | { t: "step"; iter: number; splats: number }
-  | { t: "eval"; iter: number; psnr: number; ssim: number }
+  | { t: "eval"; iter: number; psnr: number; ssim: number; psnr_as_posed?: number }
   | { t: "snapshot"; iter: number }
   | { t: "log"; line: string }
   | { t: "done"; iter: number; seconds: number; bytes: number; poses?: boolean }
@@ -217,7 +219,8 @@ export class TrainHostClient {
   }
 
   /** Stops the job and frees its GPU and files. */
-  async remove(id: string): Promise<void> {
-    await this.req(`/api/jobs/${id}`, { method: "DELETE" });
+  /** `leaving`: the page is going away; the request outlives it. */
+  async remove(id: string, leaving = false): Promise<void> {
+    await this.req(`/api/jobs/${id}`, { method: "DELETE", keepalive: leaving });
   }
 }

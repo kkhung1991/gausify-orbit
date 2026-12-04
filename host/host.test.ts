@@ -187,6 +187,7 @@ test("the host reports its GPUs and which trainers are installed", async () => {
   assert.equal(info.backends.brush.ok, false);
   assert.match(info.backends.brush.detail, /pnpm host:brush/);
   assert.equal(info.backends.gsplat.ok, false);
+  assert.equal(info.abandonAfterS, 600);
 });
 
 test("a wrong token, a wrong address and a non-host are told apart", async () => {
@@ -318,6 +319,38 @@ test("cancelling stops the trainer and frees the GPU", async () => {
   assert.ok(seen.steps.length >= 1);
   await new Promise((r) => setTimeout(r, 300));
   assert.equal(host.jobs.size, 0);
+  assert.equal(host.pool.jobsOn(1).length, 0);
+});
+
+/** A client whose connection is down for some event requests after the first. */
+class Flaky extends TrainHostClient {
+  asked = 0;
+  down: number;
+  constructor(down: number) {
+    super({ url, token: TOKEN });
+    this.down = down;
+  }
+  override async events(id: string, from: number, signal?: AbortSignal): Promise<{ events: HostEvent[]; next: number }> {
+    if (++this.asked > 1 && this.down-- > 0) throw new TrainHostError("network", "offline");
+    return super.events(id, from, signal);
+  }
+}
+
+test("a connection that drops and comes back picks the training up", async () => {
+  const { seen, ev } = recorder();
+  const { ply } = await trainRemote(dataset(), OPTIONS, false, fake(), ev, new AbortController().signal, new Flaky(2));
+  assert.equal(new TextDecoder().decode(ply.subarray(0, 4)), "ply\n");
+  assert.equal(seen.steps.at(-1), OPTIONS.totalSteps);
+  assert.ok(seen.log.some((l) => /lost the connection to the host; the training goes on there, retrying for 10 minutes/.test(l)), seen.log.join("\n"));
+  assert.ok(seen.log.some((l) => /connected to the host again after \d+ s/.test(l)));
+});
+
+test("a connection that stays down ends the run and frees the GPU", async () => {
+  const { seen, ev } = recorder();
+  const run = trainRemote(dataset(), { ...OPTIONS, totalSteps: 100_000 }, false, fake(1), ev, new AbortController().signal, new Flaky(Infinity), 500);
+  await assert.rejects(run, /connection to the training host was lost for 1 s/);
+  assert.equal(seen.log.filter((l) => /lost the connection/.test(l)).length, 1);
+  for (let i = 0; i < 100 && host.pool.jobsOn(1).length; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal(host.pool.jobsOn(1).length, 0);
 });
 

@@ -9,6 +9,7 @@
 //                        [--gpus 0,1] [--jobs-per-gpu 1] [--work <folder>]
 //                        [--brush host/bin/brush] [--python host/.venv/bin/python]
 //                        [--serve dist-web] [--behind-proxy] [--fake]
+//                        [--abandon-after 600]
 //   node host/server.mjs --check     lists GPUs and trainers, then exits
 //
 // - Listens on loopback unless told otherwise: reach it through an SSH tunnel
@@ -17,6 +18,9 @@
 //   whatever is in front of the host already controls who reaches it (a
 //   private Hugging Face Space: host/space/).
 // - --serve also serves a built app (`pnpm web:build`) from the same port.
+// - A job whose page stops asking about it is cancelled after --abandon-after
+//   seconds (10 minutes): long enough for a connection to come back, short
+//   enough that a forgotten job doesn't hold a GPU.
 // - --fake adds a trainer that needs no GPU (host/fake-trainer.mjs), for
 //   developing the integration.
 
@@ -35,9 +39,10 @@ import { BRUSH_ENV, brushArgs, gsplatArgs, gsplatIgnored, listSnapshots, parseBr
 const here = dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(await readFile(join(here, "..", "package.json"), "utf8")).version;
 
-/** A client that stops asking for events (closed tab, lost network) has its
- *  job cancelled, so the GPU doesn't stay taken. */
-const ABANDONED_MS = 90_000;
+/** A client that stops asking for events has its job cancelled, so the GPU
+ *  doesn't stay taken; long enough for a connection to drop and come back.
+ *  (A page that is closed cancels its job itself.) */
+const ABANDONED_MS = 10 * 60_000;
 /** A finished job's files are kept this long for the client to fetch. */
 const KEEP_DONE_MS = 30 * 60_000;
 const LONG_POLL_MS = 20_000;
@@ -314,6 +319,7 @@ export async function createHost(o = {}) {
       version: VERSION,
       gpus: gpus.map((g) => ({ index: g.index, name: g.name, memoryMb: g.memoryMb, usedMb: g.usedMb, jobs: pool.jobsOn(g.index).length })),
       jobsPerGpu: opts.perGpu,
+      abandonAfterS: Math.round(opts.abandonedMs / 1000),
       backends: await backends(),
       queued: pool.waiting.length,
     };
@@ -496,6 +502,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     token,
     only: opt("gpus")?.split(",").map(Number) ?? null,
     perGpu: Number(opt("jobs-per-gpu", 1)),
+    abandonedMs: opt("abandon-after") != null ? Math.max(5, Number(opt("abandon-after"))) * 1000 : undefined,
     work: opt("work") ?? undefined,
     brush: opt("brush") ?? undefined,
     python: opt("python") ?? undefined,

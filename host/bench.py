@@ -329,36 +329,6 @@ def read_ply(path):
     )
 
 
-def fit_camera(render, w2c, target, steps, device):
-    """The camera near `w2c` from which the frozen splat looks most like
-    `target` [H, W, 3]: a small rigid correction, by gradient descent on L1."""
-    import torch
-
-    delta = torch.zeros(9, device=device, requires_grad=True)
-    identity = torch.tensor([1.0, 0, 0, 0, 1, 0], device=device)
-    # Translation in units of the camera's distance from the world origin,
-    # so one learning rate suits a scene of any scale.
-    reach = float(torch.linalg.norm(w2c[:3, 3])) or 1.0
-    optimizer = torch.optim.Adam([delta], lr=1e-3)
-
-    def camera():
-        D = torch.eye(4, device=device)
-        D[:3, :3] = tg.rotation_6d(delta[3:] + identity)
-        D[:3, 3] = delta[:3] * reach
-        return torch.linalg.inv(D) @ w2c
-
-    best, best_loss = w2c, float("inf")
-    for _ in range(steps + 1):
-        current = camera()
-        loss = torch.abs(render(current) - target).mean()
-        if float(loss.detach()) < best_loss:
-            best, best_loss = current.detach(), float(loss.detach())
-        optimizer.zero_grad()
-        loss.backward()
-        optimizer.step()
-    return best
-
-
 def fit_colors(image, target, weight=None):
     """`image` [H, W, 3] through the affine colour map that brings it closest
     to `target` (least squares; `weight` [H, W] picks the pixels that count)."""
@@ -403,7 +373,7 @@ def score(ply, views, masked, rasterize, device, lpips_net=None, align_steps=0, 
 
         target = tg.target_over(v["image"], black)
         matte = v["image"][..., 3].float() / 255.0 if v["image"].shape[-1] == 4 else None
-        w2c = fit_camera(render, v["w2c"], target, align_steps, device) if align_steps > 0 else v["w2c"]
+        w2c = tg.fit_camera(render, v["w2c"], target, align_steps, device) if align_steps > 0 else v["w2c"]
         with torch.no_grad():
             if align_steps > 0:
                 # Also from the camera exactly as the dataset has it: what the
