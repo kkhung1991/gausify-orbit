@@ -6,7 +6,7 @@ import { GSPLAT_STRATEGIES, TRAIN_BACKENDS, type GsplatStrategy, type TrainHost 
 
 const STORE_KEY = "splatforge.trainHost.v1";
 
-export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: false };
+export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true };
 
 export function parseTrainHost(raw: unknown): TrainHost {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<TrainHost>;
@@ -16,7 +16,7 @@ export function parseTrainHost(raw: unknown): TrainHost {
     token: typeof r.token === "string" ? r.token : "",
     gpu: typeof r.gpu === "number" && Number.isInteger(r.gpu) && r.gpu >= 0 ? r.gpu : "auto",
     gsplatStrategy: GSPLAT_STRATEGIES.includes(r.gsplatStrategy!) ? r.gsplatStrategy! : "mcmc",
-    gsplatRefineCameras: r.gsplatRefineCameras === true,
+    gsplatRefineCameras: r.gsplatRefineCameras !== false,
   };
 }
 
@@ -103,7 +103,7 @@ export interface NewHostJob {
   brushConfig: Record<string, unknown>;
   /** gsplat only; missing = "mcmc". */
   gsplatStrategy?: GsplatStrategy;
-  /** gsplat only; missing = off. */
+  /** gsplat only. */
   gsplatRefineCameras?: boolean;
 }
 

@@ -91,7 +91,7 @@ export function TrainHostFields({ value, onChange }: { value: TrainHost; onChang
         </Field>
       )}
       {value.backend === "gsplat" && (
-        <Toggle label={ts.gsplatRefineCameras} hint={ts.gsplatRefineCamerasHint} checked={value.gsplatRefineCameras === true} onChange={(gsplatRefineCameras) => onChange({ ...value, gsplatRefineCameras })} />
+        <Toggle label={ts.gsplatRefineCameras} hint={ts.gsplatRefineCamerasHint} checked={value.gsplatRefineCameras !== false} onChange={(gsplatRefineCameras) => onChange({ ...value, gsplatRefineCameras })} />
       )}
       {remote && (
         <>

@@ -123,7 +123,8 @@ test("gsplat gets the options it has, and says which it lacks", () => {
 });
 
 test("the stored setting survives bad data", () => {
-  assert.deepEqual(parseTrainHost(null), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: false });
+  assert.deepEqual(parseTrainHost(null), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true });
+  assert.equal(parseTrainHost({ gsplatRefineCameras: false }).gsplatRefineCameras, false);
   assert.deepEqual(parseTrainHost({ backend: "gsplat", url: "gpu-box:1441", gpu: 1, token: "s3", gsplatStrategy: "classic", gsplatRefineCameras: true }), { backend: "gsplat", url: "gpu-box:1441", token: "s3", gpu: 1, gsplatStrategy: "classic", gsplatRefineCameras: true });
   assert.equal(parseTrainHost({ gsplatStrategy: "fastest" }).gsplatStrategy, "mcmc");
   assert.equal(parseTrainHost({ backend: "metal", gpu: -1 }).backend, "browser");

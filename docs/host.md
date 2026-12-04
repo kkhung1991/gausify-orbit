@@ -122,11 +122,14 @@ step, like the app's Brush. What it does for the result:
   MCMC always fills it; short runs refine more often so that the budget fills
   early. **Classic** is 3DGS's densification (grow by gradient, prune, reset
   opacity), held to the maximum splats.
-- **Refine cameras** (a switch under **Train on**, off by default): each
-  training camera may move a little while the splat trains, the first one
-  excepted. Poses that are slightly off cost more quality than anything else
-  measured here, and this wins most of it back. Turn it on for generated
-  videos and whenever contours come out doubled.
+- **Refine cameras** (a switch under **Train on**, on by default): each
+  training camera may move a little while the splat trains, and the finished
+  splat is moved back into the frame of the dataset's cameras. Poses that
+  are slightly off cost more quality than anything else measured here, and
+  this wins nearly all of it back. The refined cameras themselves are not
+  written back to the project, so what trains from the project's poses
+  afterwards (retouch, the mesh export's fine-tune) still uses the
+  unrefined ones.
 - **Cutouts tie opacity to the matte**: besides training over a background
   colour drawn every step, the rendered opacity is pulled towards the mask
   (`--alpha-weight 0.1`).
@@ -211,21 +214,32 @@ compensation changed nothing with or without refinement (28.57 against
 Refining has a side effect that those scores hide. Nothing ties the refined
 cameras to where they started, so cameras and splat slide, turn and scale
 together: seen from the held-out cameras exactly as the dataset has them, the
-exact-pose run scored 38.99 dB at 1e-4 and 37.28 dB at 3e-4, against 40.39 dB
-unrefined, and the 0.3° run 38.14 dB at 3e-4 and 27.94 dB at 1e-3. The
-trainer now undoes that before writing the splat: it fits the similarity that
+exact-pose run scored 37.28 dB at 3e-4, against 40.4 dB unrefined. The
+trainer undoes that before writing the splat: it fits the similarity that
 takes the refined cameras back onto the dataset's and moves the Gaussians by
-it. That step is checked for its geometry (`host/smoke_gsplat.py`) but its
-effect on these "as posed" scores has not been measured yet.
+it. With that step, as posed:
+
+| Training poses | Unrefined | Refined at 3e-4, moved back |
+|---|---|---|
+| Exact | 40.41 dB | 39.62 dB |
+| Off by 0.1° | 35.27 dB | 39.33 dB |
+| Off by 0.3° | | 38.54 dB |
+| Off by 1° | | 32.92 dB |
+
+So on poses that are exactly right, refining costs 0.8 dB as posed (and
+nothing with the cameras fitted: 40.66 against 40.63 dB); at a tenth of a
+degree it gains 4 dB. The damaged rows are judged from the exact held-out
+cameras, which the dataset's own damaged cameras only match on average, so
+part of what they lose is the test's and not the splat's.
 
 What they say, for this one scene:
 
 - Wrong poses are the big loss, and refining the cameras wins nearly all of
   it back: a tenth of a degree, about what SfM is off by on a clean orbit,
   costs 4 dB uncorrected and 0.6 dB refined; a third of a degree 12 dB and
-  1 dB; a full degree 20 dB and 3 dB. On exact poses refining costs nothing.
-  The switch stays off by default until the move back into the dataset's
-  frame has been measured.
+  1 dB; a full degree 20 dB and 3 dB. On exact poses it costs up to 0.8 dB,
+  but no real video has those, so the switch is on by default; turn it off
+  for a dataset whose poses are known to be exact.
 - Tying opacity to the matte and placing Gaussians by error each add a
   little on the cutout and add up; placement by error gives most on a full
   frame at a small budget, where it brings 400k Gaussians close to what 1M

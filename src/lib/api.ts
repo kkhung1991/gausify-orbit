@@ -244,7 +244,7 @@ export interface TrainHost {
    *  prunes. Missing = "mcmc". */
   gsplatStrategy?: GsplatStrategy;
   /** gsplat lets each training camera move a little while it trains, for
-   *  poses that are slightly off (generated videos above all). Missing = off. */
+   *  poses that are slightly off (generated videos above all). Missing = on. */
   gsplatRefineCameras?: boolean;
 }
 
