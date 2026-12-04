@@ -390,7 +390,7 @@ def score(ply, views, masked, rasterize, device, lpips_net=None, align_steps=0, 
     colors = torch.cat([g["sh0"][:, None, :], g["shN"]], dim=1)
     degree = int(round(colors.shape[1] ** 0.5)) - 1
     black = torch.zeros(3, device=device)
-    psnr, ssim, lp = [], [], []
+    psnr, ssim, lp, posed = [], [], [], []
     for v in views:
         height, width = v["image"].shape[:2]
 
@@ -402,11 +402,19 @@ def score(ply, views, masked, rasterize, device, lpips_net=None, align_steps=0, 
             )[0][0]
 
         target = tg.target_over(v["image"], black)
+        matte = v["image"][..., 3].float() / 255.0 if v["image"].shape[-1] == 4 else None
         w2c = fit_camera(render, v["w2c"], target, align_steps, device) if align_steps > 0 else v["w2c"]
         with torch.no_grad():
+            if align_steps > 0:
+                # Also from the camera exactly as the dataset has it: what the
+                # app's viewer and its retouch step would see.
+                as_posed = render(v["w2c"])
+                if color_correct:
+                    as_posed = fit_colors(as_posed, target, matte)
+                posed.append(float(-10 * torch.log10(torch.mean((as_posed.clamp(0, 1) - target) ** 2).clamp_min(1e-10))))
             image = render(w2c)
             if color_correct:
-                image = fit_colors(image, target, v["image"][..., 3].float() / 255.0 if v["image"].shape[-1] == 4 else None)
+                image = fit_colors(image, target, matte)
             out = image.clamp(0, 1).permute(2, 0, 1)[None]
             gt = target.permute(2, 0, 1)[None]
             psnr.append(float(-10 * torch.log10(torch.mean((out - gt) ** 2).clamp_min(1e-10))))
@@ -414,18 +422,22 @@ def score(ply, views, masked, rasterize, device, lpips_net=None, align_steps=0, 
             if lpips_net is not None:
                 lp.append(float(lpips_net(out * 2 - 1, gt * 2 - 1)))
     mean = lambda xs: sum(xs) / len(xs) if xs else None
-    return mean(psnr), mean(ssim), mean(lp), int(g["means"].shape[0])
+    return mean(psnr), mean(ssim), mean(lp), int(g["means"].shape[0]), mean(posed)
 
 
 def table(results):
     cell = lambda v, fmt: "—" if v is None else format(v, fmt)
-    rows = [["trainer", "time", "VRAM", "Gaussians", "file", "PSNR", "SSIM", "LPIPS"]]
+    # "as posed": PSNR from the held-out cameras exactly as given, shown when
+    # the other columns come from cameras fitted to the splat.
+    posed = any(r.get("psnr_as_posed") is not None for r in results)
+    rows = [["trainer", "time", "VRAM", "Gaussians", "file", "PSNR", "SSIM", "LPIPS"] + (["as posed"] if posed else [])]
     for r in results:
         if "error" in r:
-            rows.append([r["name"], "failed", "", "", "", "", "", ""])
+            rows.append([r["name"], "failed"] + [""] * (len(rows[0]) - 2))
             continue
         rows.append([r["name"], f"{r['seconds']:.0f} s", "—" if r["vram_mb"] is None else f"{r['vram_mb'] / 1024:.1f} GB", f"{r['gaussians']:,}",
-                     f"{r['file_mb']:.0f} MB", cell(r["psnr"], ".2f") + " dB", cell(r["ssim"], ".4f"), cell(r["lpips"], ".4f")])
+                     f"{r['file_mb']:.0f} MB", cell(r["psnr"], ".2f") + " dB", cell(r["ssim"], ".4f"), cell(r["lpips"], ".4f")]
+                    + ([cell(r.get("psnr_as_posed"), ".2f") + " dB"] if posed else []))
     widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
     return "\n".join("  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in rows)
 
@@ -494,8 +506,8 @@ def main(argv=None, rasterize=None, device="cuda"):
         print(f"{name} …", flush=True)
         try:
             seconds, vram, ply = run_trainer(name, configs[name], a, train_dir, os.path.join(a.out, name.replace(":", "")), masked)
-            psnr, ssim, lp, count = score(ply, views, masked, rasterize, device, lpips_net, align_steps, color_correct)
-            results.append(dict(name=name, seconds=seconds, vram_mb=vram, gaussians=count, file_mb=os.path.getsize(ply) / 2**20, psnr=psnr, ssim=ssim, lpips=lp, ply=ply))
+            psnr, ssim, lp, count, posed = score(ply, views, masked, rasterize, device, lpips_net, align_steps, color_correct)
+            results.append(dict(name=name, seconds=seconds, vram_mb=vram, gaussians=count, file_mb=os.path.getsize(ply) / 2**20, psnr=psnr, ssim=ssim, lpips=lp, psnr_as_posed=posed, ply=ply))
         except Exception as e:  # one trainer failing shouldn't lose the others
             print(f"  {e}", flush=True)
             results.append(dict(name=name, error=str(e)))
