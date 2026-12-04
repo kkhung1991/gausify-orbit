@@ -259,7 +259,7 @@ def main():
         for strategy, options in runs:
             print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
             out = os.path.join(tmp, strategy + "".join(options))
-            argv = ["--data", data, "--out", out, "--steps", "60", "--export-every", "30", "--eval-split-every", "6", "--sh-degree", "1", "--max-resolution", "48", "--max-splats", "4000", "--mcmc-cap", "1800", "--growth-stop-iter", "50", "--strategy", strategy, *options]
+            argv = ["--data", data, "--out", out, "--steps", "60", "--export-every", "30", "--eval-split-every", "6", "--sh-degree", "1", "--max-resolution", "48", "--max-splats", "4000", "--mcmc-cap", "1800", "--growth-stop-iter", "50", "--strategy", strategy, "--eval-save", os.path.join(out, "views"), *options]
             events = []
             say = tg.say
             tg.say = lambda **e: events.append(e)
@@ -273,6 +273,8 @@ def main():
             check(steps[-1]["iter"] == 60 and steps[-1]["splats"] > steps[0]["splats"], f"Gaussians grew from {steps[0]['splats']} to {steps[-1]['splats']}")
             check(max(e["splats"] for e in steps) <= 4000, "never above --max-splats")
             evals = [e for e in events if e["t"] == "eval"]
+            saved = json.load(open(os.path.join(out, "views", "scores.json")))
+            check(saved["iter"] == 60 and len(saved["views"]) > 0 and all(os.path.exists(os.path.join(out, "views", name + ".jpg")) for name in saved["views"]), "a picture of each held-out view, frame beside splat, with its scores")
             if "--pose-opt" in options:
                 check(all(e["psnr"] >= e["psnr_as_posed"] for e in evals), "held-out cameras are fitted before scoring, which never scores below the dataset's poses")
             else:

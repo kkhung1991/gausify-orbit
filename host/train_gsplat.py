@@ -799,6 +799,7 @@ def train(args, rasterize=None, device="cuda"):
         if not eval_views:
             return
         psnrs, ssims, posed = [], [], []
+        pictures = {}
         black = torch.zeros(3, device=device)
         background = black if args.masked else None
         moved = drift()
@@ -832,6 +833,22 @@ def train(args, rasterize=None, device="cuda"):
             psnrs.append(psnr_of(out))
             with torch.no_grad():
                 ssims.append(float(ssim(out.clamp(0, 1).permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])))
+                if args.eval_save:
+                    # The frame and the splat from the camera it was scored
+                    # from, side by side; a cutout over grey, where a dark
+                    # subject shows better than over the black it is scored on.
+                    from PIL import Image
+
+                    grey = torch.full((3,), 0.5, device=device) if args.masked else None
+                    camera = eval_fix[i] @ w2c if i in eval_fix else w2c
+                    pair = torch.cat([target_over(v["image"], grey), render({**v, "w2c": camera}, args.sh_degree, grey)[0][0][..., :3].clamp(0, 1)], dim=1)
+                    os.makedirs(args.eval_save, exist_ok=True)
+                    stem = os.path.splitext(v["name"])[0]
+                    Image.fromarray((pair * 255).round().byte().cpu().numpy()).save(os.path.join(args.eval_save, stem + ".jpg"), quality=88)
+                    pictures[stem] = {"psnr": psnrs[-1], "ssim": ssims[-1], "psnr_as_posed": posed[-1]}
+        if pictures:
+            with open(os.path.join(args.eval_save, "scores.json"), "w") as f:
+                json.dump({"iter": step, "views": pictures}, f, indent=1)
         mean = lambda xs: sum(xs) / len(xs)
         if fit_eval:
             say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), psnr_as_posed=mean(posed))
@@ -964,6 +981,7 @@ def parse_args(argv=None):
     # With --pose-opt: steps that fit each held-out camera to the splat before it is scored.
     p.add_argument("--eval-fit-steps", type=int, default=50)
     p.add_argument("--eval-fit", action="store_true", help="fit the held-out cameras before scoring even without --pose-opt")
+    p.add_argument("--eval-save", default="", help="folder for a picture of each held-out view at every evaluation: the frame beside the splat")
     p.add_argument("--exposure-opt", action="store_true")
     # Cutouts: weight of |rendered opacity − matte| (0 = off).
     p.add_argument("--alpha-weight", type=float, default=0.1)
