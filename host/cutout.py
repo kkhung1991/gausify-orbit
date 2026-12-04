@@ -226,26 +226,33 @@ def rename_images(src, dst):
 
 
 def make_alpha(images, masks, out, rename=None):
+    from concurrent.futures import ThreadPoolExecutor
+
     from PIL import Image
 
     names = images_in(images)
     os.makedirs(out, exist_ok=True)
-    done = 0
-    for i, name in enumerate(names):
-        stem = os.path.splitext(name)[0]
-        mask_path = os.path.join(masks, stem + ".png")
-        if not os.path.exists(mask_path):
+    for name in names:
+        if not os.path.exists(os.path.join(masks, os.path.splitext(name)[0] + ".png")):
             raise SystemExit(f"{name} has no mask in {masks}")
+
+    def one(name):
+        stem = os.path.splitext(name)[0]
         with Image.open(os.path.join(images, name)) as im:
             rgb = np.asarray(im.convert("RGB"))
-        with Image.open(mask_path) as im:
+        with Image.open(os.path.join(masks, stem + ".png")) as im:
             # The page's masks are grey; ones it retouched may come as RGBA.
             mask = np.asarray(im.convert("RGB"))[..., 0]
             if mask.shape != rgb.shape[:2]:
                 mask = np.asarray(Image.fromarray(mask).resize(rgb.shape[1::-1], Image.BILINEAR))
         Image.fromarray(cutout(rgb, mask)).save(os.path.join(out, stem + ".png"), compress_level=1)
-        done += 1
-        say(t="progress", i=i + 1, n=len(names))
+
+    # Decoding, the filters and the PNG writer all release the GIL.
+    done = 0
+    with ThreadPoolExecutor(max_workers=min(8, os.cpu_count() or 1)) as pool:
+        for _ in pool.map(one, names):
+            done += 1
+            say(t="progress", i=done, n=len(names))
     if rename:
         src, dst = rename
         os.makedirs(dst, exist_ok=True)
