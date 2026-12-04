@@ -2,7 +2,8 @@
 
     python host/poses.py <dataset> [--masks <folder>] [--window 8] [--open]
                          [--max-side 1600] [--max-features 8192] [--cpu]
-                         [--threads N]
+                         [--threads N] [--mapper incremental|global]
+                         [--gpu-ba]
     python host/poses.py --self-test
 
 Reads <dataset>/images and writes <dataset>/sparse/0/{cameras,images,
@@ -12,6 +13,10 @@ every image, the registered images only, nothing rescaled or recentred.
 - Features and matching are COLMAP's SIFT, on the GPU when pycolmap was
   built with CUDA (`pip install pycolmap-cuda12`); mapping is COLMAP's
   incremental mapper, on the CPU.
+- --mapper global is COLMAP's global mapper (GLOMAP): every camera at once
+  instead of one after another, faster and usually a little less exact.
+  --gpu-ba asks the incremental mapper to solve its bundle adjustment on the
+  GPU, which a COLMAP built without that keeps on the CPU.
 - Pairs are the page's (orbitPairs in web/src/sfm/index.ts): each image
   with its next --window neighbours and a few farther ones, wrapping around
   unless --open.
@@ -84,7 +89,7 @@ def watched(phase, database, table, total, work):
     say(t="progress", phase=phase, i=total, n=total)
 
 
-def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=8192, cpu=False, threads=-1):
+def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=8192, cpu=False, threads=-1, mapper_kind="incremental", gpu_ba=False):
     import pycolmap
 
     pycolmap.logging.minloglevel = 2  # COLMAP's own progress lines stay out of the log
@@ -146,17 +151,25 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
         watched("matching", database, "two_view_geometries", len(pairs), lambda: pycolmap.match_image_pairs(database, matching, pairing, device=device))
         t_matching = time.time() - t0
 
-        mapper = pycolmap.IncrementalPipelineOptions()
-        mapper.multiple_models = False
-        mapper.num_threads = threads
-        registered = [0]
-
-        def next_image():
-            registered[0] += 1
-            say(t="progress", phase="mapping", i=min(registered[0] + 2, len(names)), n=len(names))
-
         t0 = time.time()
-        models = pycolmap.incremental_mapping(database, images, os.path.join(tmp, "sparse"), mapper, next_image_callback=next_image)
+        if mapper_kind == "global":
+            mapper = pycolmap.GlobalPipelineOptions()
+            mapper.multiple_models = False
+            mapper.num_threads = threads
+            say(t="progress", phase="mapping", i=0, n=len(names))
+            models = pycolmap.global_mapping(database, images, os.path.join(tmp, "sparse"), mapper)
+        else:
+            mapper = pycolmap.IncrementalPipelineOptions()
+            mapper.multiple_models = False
+            mapper.num_threads = threads
+            mapper.ba_use_gpu = bool(gpu and gpu_ba)
+            registered = [0]
+
+            def next_image():
+                registered[0] += 1
+                say(t="progress", phase="mapping", i=min(registered[0] + 2, len(names)), n=len(names))
+
+            models = pycolmap.incremental_mapping(database, images, os.path.join(tmp, "sparse"), mapper, next_image_callback=next_image)
         t_mapping = time.time() - t0
         if not models:
             raise SystemExit("COLMAP found no pair of images to start from: too little overlap or texture between neighbouring frames")
@@ -177,7 +190,7 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
             points=model.num_points3D(),
             meanError=model.compute_mean_reprojection_error(),
             focal=float(camera.params[0]),
-            mapper=f"COLMAP {pycolmap.__version__} · {'CUDA' if gpu else 'CPU'} · host",
+            mapper=f"COLMAP {pycolmap.__version__}{' global' if mapper_kind == 'global' else ''} · {'CUDA' if gpu else 'CPU'} · host",
             seconds=time.time() - started,
         )
 
@@ -205,6 +218,8 @@ if __name__ == "__main__":
             max_features=value("--max-features", 8192),
             cpu="--cpu" in argv,
             threads=value("--threads", -1),
+            mapper_kind=value("--mapper", "incremental"),
+            gpu_ba="--gpu-ba" in argv,
         )
     else:
         raise SystemExit(__doc__)
