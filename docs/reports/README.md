@@ -25,3 +25,11 @@ PDF were trained on a CPU with the scripts in [`figures/`](figures):
 
 They show the effect of camera refinement at 320×240; they are not the
 measurements.
+
+## Datasets from a video
+
+[`data/`](data) keeps test videos, and `figures/video_dataset.py` turns one
+back into a training dataset where it is needed (a rented GPU, say): frames
+by number with ffmpeg, the cutout as the app makes it (`host/cutout.py`),
+and the cameras the app computed, or none, for a host that estimates them
+itself (`host/poses.py`).

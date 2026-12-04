@@ -1,6 +1,7 @@
 """A training dataset from a video and the poses the app computed for it.
 
     python video_dataset.py <folder> <out> [--model model.onnx] [--no-cutout]
+    python video_dataset.py <folder> <out> --frames N
     python video_dataset.py --slim <dataset/sparse/0> <frames.json> <folder>
 
 <folder> holds what docs/reports/data keeps of a video: `video.mp4`,
@@ -10,6 +11,10 @@ video than as images, so the images are made again where they are needed:
 the frames are taken out with ffmpeg and cut out as the app does
 (host/cutout.py, RMBG-1.4, downloaded when --model isn't given), giving <out>/images and
 <out>/sparse/0 for host/train_gsplat.py --masked.
+
+--frames N instead takes N frames spread evenly over the video, as
+`<out>/images/00000.png`…, with no cutout and no poses: what a page would
+upload to a host that does those itself (host/cutout.py, host/poses.py).
 
 --slim writes that folder's `sparse/0` and `frames.json` from a project the
 app made (scripts/web-bench/headless.mjs --out): the model without its 2D
@@ -65,15 +70,22 @@ def slim(model, frames, folder):
     print(f"{images} cameras, {points} points, {len(listed)} frames")
 
 
-def build(folder, out, model, with_cutout):
+def build(folder, out, model, with_cutout, evenly=0):
     from PIL import Image
 
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "host"))
     import cutout
 
-    frames = json.load(open(os.path.join(folder, "frames.json")))
     os.makedirs(os.path.join(out, "images"), exist_ok=True)
-    shutil.copytree(os.path.join(folder, "sparse"), os.path.join(out, "sparse"), dirs_exist_ok=True)
+    if evenly:
+        probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", os.path.join(folder, "video.mp4")], check=True, capture_output=True, text=True)
+        total = int(probe.stdout.strip().split(",")[0])
+        n = min(evenly, total)
+        frames = [{"name": f"{i:05d}.png", "frame": round(i * (total - 1) / max(n - 1, 1))} for i in range(n)]
+        with_cutout = False
+    else:
+        frames = json.load(open(os.path.join(folder, "frames.json")))
+        shutil.copytree(os.path.join(folder, "sparse"), os.path.join(out, "sparse"), dirs_exist_ok=True)
     session = None
     if with_cutout:
         session, device = cutout.open_session(model)
@@ -104,4 +116,5 @@ if __name__ == "__main__":
         slim(*args[:3])
     else:
         model = sys.argv[sys.argv.index("--model") + 1] if "--model" in sys.argv else None
-        build(args[0], args[1], model, "--no-cutout" not in sys.argv)
+        evenly = int(sys.argv[sys.argv.index("--frames") + 1]) if "--frames" in sys.argv else 0
+        build(args[0], args[1], model, "--no-cutout" not in sys.argv, evenly)

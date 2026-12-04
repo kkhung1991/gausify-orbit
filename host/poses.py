@@ -113,10 +113,24 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
         extraction = pycolmap.FeatureExtractionOptions()
         extraction.max_image_size = max_side
         extraction.num_threads = threads
-        extraction.use_gpu = gpu
         extraction.sift.max_num_features = max_features
-        watched("features", database, "keypoints", len(names), lambda: pycolmap.extract_features(
-            database, images, image_names=names, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader, extraction_options=extraction, device=device))
+
+        def extract():
+            extraction.use_gpu = gpu
+            pycolmap.extract_features(database, images, image_names=names, camera_mode=pycolmap.CameraMode.SINGLE, reader_options=reader, extraction_options=extraction, device=device)
+
+        try:
+            watched("features", database, "keypoints", len(names), extract)
+        except Exception as e:
+            if not gpu:
+                raise
+            # A CUDA build that can't reach its GPU (driver, libraries): the
+            # CPU does the same, slower.
+            say(t="log", line=f"poses: SIFT on the GPU failed ({str(e).splitlines()[0][:200]}); using the CPU")
+            gpu, device = False, pycolmap.Device.cpu
+            if os.path.exists(database):
+                os.remove(database)
+            watched("features", database, "keypoints", len(names), extract)
         t_features = time.time() - started
 
         pairs = orbit_pairs(len(names), window, closed)

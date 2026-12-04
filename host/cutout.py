@@ -173,6 +173,13 @@ def model_file(path=None):
 def open_session(model=None, cpu=False):
     import onnxruntime
 
+    try:
+        # The CUDA and cuDNN libraries PyTorch brought serve onnxruntime too.
+        import torch  # noqa: F401
+
+        onnxruntime.preload_dlls()
+    except Exception:
+        pass
     wanted = ["CPUExecutionProvider"] if cpu else ["CUDAExecutionProvider", "CPUExecutionProvider"]
     options = onnxruntime.SessionOptions()
     options.log_severity_level = 3
