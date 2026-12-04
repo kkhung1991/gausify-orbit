@@ -11,7 +11,7 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
-      [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit-steps 50] [--exposure-opt] [--alpha-weight 0.1]
+      [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit] [--eval-fit-steps 50] [--exposure-opt] [--alpha-weight 0.1]
       [--mcmc-parents error|opacity]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
@@ -739,7 +739,7 @@ def train(args, rasterize=None, device="cuda"):
     alpha_weight = args.alpha_weight if args.masked else 0.0
     extras = [name for name, on in (
         ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
-        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", args.pose_opt and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0),
+        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0),
     ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
@@ -788,6 +788,7 @@ def train(args, rasterize=None, device="cuda"):
             return fit_similarity(refined, [centre_of(v["w2c"]) for v in train_views])
 
     eval_fix = {}  # per held-out view, the correction its last fit found
+    fit_eval = bool(apply_pose) or args.eval_fit
 
     def evaluate(step):
         """PSNR and SSIM of the held-out views. With camera refinement, each
@@ -817,7 +818,7 @@ def train(args, rasterize=None, device="cuda"):
             with torch.no_grad():
                 out = shot(w2c)
                 posed.append(psnr_of(out))
-            if apply_pose:
+            if fit_eval:
                 # A camera fitted at the last evaluation starts from there
                 # and needs fewer steps.
                 again = i in eval_fix
@@ -832,7 +833,7 @@ def train(args, rasterize=None, device="cuda"):
             with torch.no_grad():
                 ssims.append(float(ssim(out.clamp(0, 1).permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])))
         mean = lambda xs: sum(xs) / len(xs)
-        if apply_pose:
+        if fit_eval:
             say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), psnr_as_posed=mean(posed))
         else:
             say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims))
@@ -962,6 +963,7 @@ def parse_args(argv=None):
     p.add_argument("--pose-opt-lr", type=float, default=3e-4)
     # With --pose-opt: steps that fit each held-out camera to the splat before it is scored.
     p.add_argument("--eval-fit-steps", type=int, default=50)
+    p.add_argument("--eval-fit", action="store_true", help="fit the held-out cameras before scoring even without --pose-opt")
     p.add_argument("--exposure-opt", action="store_true")
     # Cutouts: weight of |rendered opacity − matte| (0 = off).
     p.add_argument("--alpha-weight", type=float, default=0.1)

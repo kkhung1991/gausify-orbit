@@ -151,6 +151,8 @@ step, like the app's Brush. What it does for the result:
   before), which is how `host/bench.py` scores and what papers on pose
   refinement do. The page shows that PSNR; the log also has the one from the
   cameras as given (`held-out views with their cameras as given`).
+  `--eval-fit` does the same without refining the training cameras, to tell
+  how much of a low score is the held-out cameras' own error.
 - **Cutouts tie opacity to the matte**: besides training over a background
   colour drawn every step, the rendered opacity is pulled towards the mask
   (`--alpha-weight 0.1`).
