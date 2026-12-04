@@ -191,29 +191,41 @@ Then the training views were damaged on purpose, the held-out ones left
 exact: every training camera turned by a random angle and moved a little,
 and every training image's brightness and tint changed by up to 8%. Before
 scoring, each held-out camera is fitted to the finished splat and each render
-colour-matched to its photo, for every row alike.
+colour-matched to its photo, for every row alike. Cutout, MCMC with the
+defaults above, 5,000 steps:
 
-| Cutout, MCMC | Poses off by 0.3° | Poses off by 1° |
-|---|---|---|
-| Undamaged, for reference | 40.18 dB | 40.18 dB |
-| No correction | 28.54 dB, LPIPS 0.149 | 21.01 dB, LPIPS 0.329 |
-| Refine cameras, rate 1e-5 | 30.59 dB | |
-| Refine cameras, rate 3e-5 | 33.41 dB, LPIPS 0.050 | 23.78 dB (with exposure) |
-| Refine cameras, rate 1e-4 (the rate used) | **36.37 dB, LPIPS 0.027** | **29.25 dB** (with exposure), LPIPS 0.130 |
-| Exposure compensation only | 28.57 dB | |
-| Refine cameras 3e-5 + exposure | 33.44 dB | |
+| Training poses | No correction | Refined at 1e-4 | at 3e-4 (the rate used) | at 1e-3 |
+|---|---|---|---|---|
+| Exact | 40.61 dB | 40.73 dB | 40.68 dB | |
+| Off by 0.1° | 36.30 dB, LPIPS 0.046 | 40.04 dB, LPIPS 0.017 | | |
+| Off by 0.3° | 28.5 dB* | 39.58 dB, LPIPS 0.019 | **39.66 dB**, LPIPS 0.019 | 39.51 dB |
+| Off by 1° | 21.0 dB* | 29.3 dB* | **37.76 dB**, LPIPS 0.028 | 37.87 dB |
 
-Classic at 0.3°: 28.29 dB without correction, 33.30 dB with cameras refined
-at 3e-5 and exposure compensation. (The colour-matching in this round also
-shifted the black around the subject, which lowers every row a little and
-makes its SSIM meaningless; it is fixed in `bench.py` since.)
+\* From the round before, with the earlier defaults and a colour-matching
+step that also shifted the black around the subject; those rows read a
+little low. Lower rates did worse there too (0.3°: 30.6 dB at 1e-5, 33.4 dB
+at 3e-5). Classic on exact poses: 39.47 dB, 39.59 dB refined. Exposure
+compensation changed nothing with or without refinement (28.57 against
+28.54 dB; 33.44 against 33.41 dB).
+
+Refining has a side effect that those scores hide. Nothing ties the refined
+cameras to where they started, so cameras and splat slide, turn and scale
+together: seen from the held-out cameras exactly as the dataset has them, the
+exact-pose run scored 38.99 dB at 1e-4 and 37.28 dB at 3e-4, against 40.39 dB
+unrefined, and the 0.3° run 38.14 dB at 3e-4 and 27.94 dB at 1e-3. The
+trainer now undoes that before writing the splat: it fits the similarity that
+takes the refined cameras back onto the dataset's and moves the Gaussians by
+it. That step is checked for its geometry (`host/smoke_gsplat.py`) but its
+effect on these "as posed" scores has not been measured yet.
 
 What they say, for this one scene:
 
-- Wrong poses are the big loss: a third of a degree costs 12 dB, and
-  refining the cameras wins 8 of them back. The fastest rate tried was the
-  best at both damage levels, so the best rate may be higher still. It was
-  not measured on undamaged poses, which is why the switch is off by default.
+- Wrong poses are the big loss, and refining the cameras wins nearly all of
+  it back: a tenth of a degree, about what SfM is off by on a clean orbit,
+  costs 4 dB uncorrected and 0.6 dB refined; a third of a degree 12 dB and
+  1 dB; a full degree 20 dB and 3 dB. On exact poses refining costs nothing.
+  The switch stays off by default until the move back into the dataset's
+  frame has been measured.
 - Tying opacity to the matte and placing Gaussians by error each add a
   little on the cutout and add up; placement by error gives most on a full
   frame at a small budget, where it brings 400k Gaussians close to what 1M
@@ -234,9 +246,10 @@ What they say, for this one scene:
 It is a clean synthetic scene at half the resolution of a 1920 px job, its
 damage is random where a generated video's is not, and every figure is one
 run, so real videos, and generated ones above all, may rank differently: run `host/bench.py` on one of yours. The fused SSIM kernel
-didn't build in that container (pip built it against another PyTorch; the
-setup script now builds it against the installed one, untested), so these
-runs used SSIM in PyTorch, and gsplat 1.6 was not measured.
+first failed to build in that container (pip built it against another
+PyTorch); built against the installed one, as the setup script now does, it
+took the default cutout run from 129 s to 97 s at the same score (40.41 dB).
+The other runs used SSIM in PyTorch. gsplat 1.6 was not measured.
 
 The options that are patches to Brush don't exist there: **Reduce haze** and
 the experimental opacity, volume and contribution options are ignored, and

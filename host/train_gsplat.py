@@ -11,7 +11,7 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
-      [--pose-opt] [--pose-opt-lr 1e-4] [--exposure-opt] [--alpha-weight 0.1]
+      [--pose-opt] [--pose-opt-lr 3e-4] [--exposure-opt] [--alpha-weight 0.1]
       [--mcmc-parents error|opacity]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
@@ -28,7 +28,8 @@ Follows gsplat's examples/simple_trainer.py. What it does for the result:
   classic densification (grow by gradient, prune, reset).
 - Cutouts also tie the rendered opacity to the matte.
 - --pose-opt lets each training camera move a little: on poses off by a
-  third of a degree it won back most of the lost quality.
+  third of a degree it won back nearly all of the lost quality. The splat is
+  then moved back into the dataset's cameras' frame before it is written.
 - Gaussians that end up transparent are left out of the .ply.
 - Uses the fused-ssim CUDA kernel when that package is installed.
 - Masked runs train over a background colour drawn every step, like the
@@ -278,12 +279,67 @@ def create_splats(xyz, rgb, sh_degree, device, seed, init_opacity=0.1, init_scal
     })
 
 
-def write_ply(path, params, centre, scale, min_opacity=0.0):
+def fit_similarity(source, target):
+    """(s, R, t) with target ≈ s · R · source + t in the least-squares sense
+    (Umeyama), for points [N, 3]; None when the points don't span a plane
+    (collinear cameras: the rotation about their line is then anyone's guess)."""
+    source, target = np.asarray(source, np.float64), np.asarray(target, np.float64)
+    mu_s, mu_t = source.mean(0), target.mean(0)
+    a, b = source - mu_s, target - mu_t
+    U, S, Vt = np.linalg.svd(b.T @ a / len(source))
+    if S[1] < 1e-6 * max(S[0], 1e-12):
+        return None
+    sign = np.diag([1.0, 1.0, np.sign(np.linalg.det(U) * np.linalg.det(Vt))])
+    R = U @ sign @ Vt
+    s = float(np.trace(np.diag(S) @ sign) / (a ** 2).sum(1).mean())
+    return s, R, mu_t - s * R @ mu_s
+
+
+def quat_from_matrix(R):
+    """(w, x, y, z) of a rotation matrix."""
+    t = np.trace(R)
+    if t > 0:
+        w = math.sqrt(1 + t) / 2
+        return np.array([w, (R[2, 1] - R[1, 2]) / (4 * w), (R[0, 2] - R[2, 0]) / (4 * w), (R[1, 0] - R[0, 1]) / (4 * w)])
+    i = int(np.argmax(np.diag(R)))
+    j, k = (i + 1) % 3, (i + 2) % 3
+    r = math.sqrt(1 + R[i, i] - R[j, j] - R[k, k]) / 2
+    q = np.zeros(4)
+    q[0] = (R[k, j] - R[j, k]) / (4 * r)
+    q[1 + i], q[1 + j], q[1 + k] = r, (R[j, i] + R[i, j]) / (4 * r), (R[k, i] + R[i, k]) / (4 * r)
+    return q
+
+
+def move_splat(means, scales, quats, shN, similarity):
+    """The Gaussians carried along by x → s · R · x + t: positions, log scales,
+    rotations (w, x, y, z) and the colours' first directional band. The higher
+    bands are left as they are: the frames this corrects differ by a fraction
+    of a degree, far below what those bands resolve."""
+    import torch
+
+    s, R, t = similarity
+    R_t = torch.as_tensor(R, dtype=means.dtype, device=means.device)
+    means = s * means @ R_t.T + torch.as_tensor(t, dtype=means.dtype, device=means.device)
+    scales = scales + math.log(s)
+    w0, x0, y0, z0 = (float(c) for c in quat_from_matrix(R))
+    w, x, y, z = quats.unbind(-1)
+    quats = torch.stack([w0 * w - x0 * x - y0 * y - z0 * z, w0 * x + x0 * w + y0 * z - z0 * y, w0 * y - x0 * z + y0 * w + z0 * x, w0 * z + x0 * y - y0 * x + z0 * w], -1)
+    if shN.shape[1] >= 3:
+        # Band 1 is a vector per colour channel: (−c3, −c1, c2) in x, y, z.
+        v = torch.stack([-shN[:, 2], -shN[:, 0], shN[:, 1]], 1)
+        v = torch.einsum("ij,njc->nic", R_t, v)
+        shN = torch.cat([torch.stack([-v[:, 1], v[:, 2], -v[:, 0]], 1), shN[:, 3:]], 1)
+    return means, scales, quats, shN
+
+
+def write_ply(path, params, centre, scale, min_opacity=0.0, similarity=None):
     """3DGS .ply in the dataset's units: logit opacity, log scales, SH with
     all of a channel's coefficients together. Gaussians at or below
     `min_opacity` are left out (what the strategies would prune or move: they
-    add nothing to a render). Written beside the target and renamed, so a
-    reader never sees half a file. Returns the number of Gaussians written."""
+    add nothing to a render). `similarity` first moves the splat (see
+    `move_splat`), in the normalized frame. Written beside the target and
+    renamed, so a reader never sees half a file. Returns the number of
+    Gaussians written."""
     import torch
 
     with torch.no_grad():
@@ -291,11 +347,14 @@ def write_ply(path, params, centre, scale, min_opacity=0.0):
         if not bool(keep.any()):
             keep = torch.ones_like(keep)
         n = int(keep.sum())
+        means, scales, quats, shN = params["means"][keep], params["scales"][keep], params["quats"][keep], params["shN"][keep]
+        if similarity is not None:
+            means, scales, quats, shN = move_splat(means, scales, quats, shN, similarity)
         # Back out of the normalized frame: x = x' / scale + centre.
-        means = params["means"][keep] / scale + torch.as_tensor(centre, device=keep.device)
-        scales = params["scales"][keep] - math.log(scale)
-        rest = params["shN"][keep].permute(0, 2, 1).reshape(n, -1)
-        quats = torch.nn.functional.normalize(params["quats"][keep], dim=-1)
+        means = means / scale + torch.as_tensor(centre, device=keep.device)
+        scales = scales - math.log(scale)
+        rest = shN.permute(0, 2, 1).reshape(n, -1)
+        quats = torch.nn.functional.normalize(quats, dim=-1)
         cols = torch.cat([means, params["sh0"][keep].reshape(n, 3), rest, params["opacities"][keep][:, None], scales, quats], dim=1)
         data = cols.detach().float().cpu().numpy().astype("<f4")
     names = ["x", "y", "z", "f_dc_0", "f_dc_1", "f_dc_2"]
@@ -487,7 +546,7 @@ def rotation_6d(d6):
     return torch.stack((b1, b2, torch.cross(b1, b2, dim=-1)), dim=-2)
 
 
-def make_refiners(n_views, steps, device, poses, exposure, pose_lr=1e-4):
+def make_refiners(n_views, steps, device, poses, exposure, pose_lr=3e-4):
     """Per training view, what is learned beside the splat to absorb what the
     dataset gets wrong, as gsplat's and Inria's trainers do:
     - poses: a small rigid correction of each camera (SfM is off by a
@@ -671,13 +730,36 @@ def train(args, rasterize=None, device="cuda"):
             absgrad=training and args.absgrad and not mcmc,
         )
 
+    def drift():
+        """Where refining left the cameras, as the similarity that takes that
+        frame back to the dataset's. Nothing ties the refined cameras to
+        where they started: they and the splat can slide, turn and scale
+        together, and what the app does afterwards (showing the cameras,
+        retouch, the pose check) uses the dataset's cameras."""
+        if not apply_pose:
+            return None
+        with torch.no_grad():
+            centre_of = lambda w2c: (-w2c[:3, :3].T @ w2c[:3, 3]).cpu().numpy()
+            refined = [centre_of(apply_pose(v["w2c"], v["index"])) for v in train_views]
+            return fit_similarity(refined, [centre_of(v["w2c"]) for v in train_views])
+
     def evaluate(step):
         if not eval_views:
             return
         psnrs, ssims = [], []
         with torch.no_grad():
             black = torch.zeros(3, device=device)
+            moved = drift()
             for v in eval_views:
+                if moved:
+                    # The held-out camera, seen from the frame the splat is in
+                    # until it is exported: x → s·R·x + t goes back.
+                    s_d, R_d, t_d = moved
+                    R_d, t_d = torch.as_tensor(R_d, dtype=torch.float32, device=device), torch.as_tensor(t_d, dtype=torch.float32, device=device)
+                    w2c = v["w2c"].clone()
+                    w2c[:3, 3] = (v["w2c"][:3, :3] @ t_d + v["w2c"][:3, 3]) / s_d
+                    w2c[:3, :3] = v["w2c"][:3, :3] @ R_d
+                    v = {**v, "w2c": w2c}
                 colors, _, _ = render(v, args.sh_degree, black if args.masked else None)
                 out = colors[0].clamp(0, 1)
                 gt = target_over(v["image"], black)
@@ -688,7 +770,7 @@ def train(args, rasterize=None, device="cuda"):
 
     def export(step):
         path = os.path.join(args.out, f"splat_{step:0{len(str(steps))}d}.ply")
-        written = write_ply(path, params, centre, world_scale, min_opacity=args.min_opacity)
+        written = write_ply(path, params, centre, world_scale, min_opacity=args.min_opacity, similarity=drift())
         say(t="snapshot", iter=step)
         return written
 
@@ -796,9 +878,9 @@ def parse_args(argv=None):
     p.add_argument("--revised-opacity", action="store_true")
     # Learned per training view, to absorb pose and colour errors of the dataset.
     p.add_argument("--pose-opt", action="store_true")
-    # 1e-4 recovered the most on damaged poses of the rates measured
-    # (1e-5, 3e-5, 1e-4; docs/host.md).
-    p.add_argument("--pose-opt-lr", type=float, default=1e-4)
+    # Of the rates measured (1e-5 to 1e-3; docs/host.md), 3e-4 was at or
+    # near the best at every size of pose error.
+    p.add_argument("--pose-opt-lr", type=float, default=3e-4)
     p.add_argument("--exposure-opt", action="store_true")
     # Cutouts: weight of |rendered opacity − matte| (0 = off).
     p.add_argument("--alpha-weight", type=float, default=0.1)

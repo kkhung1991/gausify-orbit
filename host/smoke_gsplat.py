@@ -170,6 +170,41 @@ def main():
         guide.accumulate(probe.grad)
         check(bool((guide.score >= 0).all()) and float(guide.score.max()) > 0, "and give a non-negative score per Gaussian")
 
+        print("moving a splat between frames")
+        rng = np.random.default_rng(3)
+        axis = rng.normal(size=3)
+        axis /= np.linalg.norm(axis)
+        X = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+        R_true = np.eye(3) + np.sin(0.4) * X + (1 - np.cos(0.4)) * X @ X
+        s_true, t_true = 1.07, np.array([0.3, -0.2, 0.1])
+        points = rng.normal(size=(40, 3))
+        found = tg.fit_similarity(points, s_true * points @ R_true.T + t_true)
+        check(abs(found[0] - s_true) < 1e-9 and np.abs(found[1] - R_true).max() < 1e-9 and np.abs(found[2] - t_true).max() < 1e-9, "a similarity is recovered from the points it moved")
+        check(tg.fit_similarity(np.outer(np.arange(10.0), [1, 2, 3]), np.outer(np.arange(10.0), [1, 2, 3])) is None, "and declined for cameras on one line")
+        few = slice(0, 200)
+        quats = torch.nn.functional.normalize(torch.randn(200, 4), dim=-1)
+        shN = torch.randn(200, 3, 3) * 0.3
+        sh0 = torch.randn(200, 1, 3) * 0.3
+        log_scales = torch.randn(200, 3) * 0.3 - 3
+        moved_means, moved_scales, moved_quats, moved_sh = tg.move_splat(params["means"][few].detach(), log_scales, quats, shN, (s_true, R_true, t_true))
+        R_t, t_t = torch.from_numpy(R_true).float(), torch.from_numpy(t_true).float()
+        check(float((moved_means - (s_true * params["means"][few].detach() @ R_t.T + t_t)).abs().max()) < 1e-5, "positions follow")
+        before, _ = quat_scale_to_covar_preci(quats, log_scales.exp())
+        after, _ = quat_scale_to_covar_preci(moved_quats, moved_scales.exp())
+        check(float((after - s_true ** 2 * R_t @ before @ R_t.T).abs().max()) < 1e-6, "shapes turn and scale with them")
+        d = torch.nn.functional.normalize(torch.randn(200, 3), dim=-1)
+        check(float((tg.eval_sh(1, d @ R_t.T, torch.cat([sh0, moved_sh], 1)) - tg.eval_sh(1, d, torch.cat([sh0, shN], 1))).abs().max()) < 1e-5, "colours look the same from the turned direction")
+        # The held-out camera as the trainer's evaluation moves it must see the
+        # unmoved splat exactly as the dataset's camera sees the moved one.
+        w2c1, K1 = torch.from_numpy(views[1]["w2c"]), torch.from_numpy(views[1]["K"])
+        other = w2c1.clone()
+        other[:3, 3] = (w2c1[:3, :3] @ t_t + w2c1[:3, 3]) / s_true
+        other[:3, :3] = w2c1[:3, :3] @ R_t
+        opac = torch.rand(200) * 0.8 + 0.1
+        shot = lambda m, sc, cam: fake_rasterization(m, quats, sc.exp(), opac, torch.cat([sh0, shN], 1), cam[None], K1[None], 48, 36, sh_degree=1)[0]
+        base_means = (params["means"][few].detach() - t_t) @ R_t / s_true
+        check(float((shot(params["means"][few].detach(), log_scales + math.log(s_true), w2c1) - shot(base_means, log_scales, other)).abs().max()) < 1e-4, "and a camera moved the opposite way sees the same picture")
+
         print("camera refinement and exposure compensation")
         apply_pose, apply_exposure, optimizers, _ = tg.make_refiners(len(views), 100, "cpu", True, True)
         w2c = torch.from_numpy(views[1]["w2c"])
