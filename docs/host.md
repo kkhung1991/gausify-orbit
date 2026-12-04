@@ -154,6 +154,23 @@ training does on the host. With **Cutout and poses on the host** (under
   the host forgets it (as for an abandoned job); the page then uploads the
   frames again.
 
+Measured on an A10G with four CPU cores, on 220 frames of 1592×1300 (the
+scripts by themselves, in a container):
+
+| | Time | Where it goes |
+|---|---|---|
+| Cutout | 80 s | includes downloading the model, once |
+| Poses | 1,319 s | features 15 s and matching 131 s with the GPU, mapping 1,172 s on the CPU |
+| Cut-out training images from frames and masks | 153 s | CPU |
+
+COLMAP's mapper is the wait, and it runs on the CPU: on four faster cores
+without a GPU the same mapping took 415 s, and the whole of the poses 646 s.
+`host/poses.py --gpu-ba` asks COLMAP to solve its bundle adjustment on the
+GPU (not measured yet). `--mapper global`, COLMAP's global mapper, halved
+the mapping (221 s) and got this video's cameras wrong, by 5.7° on average
+and up to 72° against the incremental mapper's, so it is not offered in the
+app.
+
 `node host/server.mjs --check` prints a line for each (`✓ cutout on the
 host…`, `✓ poses on the host…`) or what is missing. The cutout model
 (RMBG-1.4, 176 MB) is downloaded from Hugging Face at the first cutout, to
@@ -342,6 +359,35 @@ PyTorch); built against the installed one, as the setup script now does, it
 took the default cutout run from 129 s to 97 s at the same score (40.41 dB).
 The other runs used SSIM in PyTorch. gsplat 1.6 was not measured.
 
+##### A real video
+
+One generated turntable video (`docs/reports/data/2yd1dnx`: 10 s, 1592×1300,
+a very long lens, about 5,400 px of focal length) went through the same
+trainer on the A10G at full size: 220 frames cut out, MCMC, cameras refined,
+15,000 steps, every 16th frame held out.
+
+| Cameras from | PSNR, held-out cameras fitted | PSNR as posed | SSIM | Training |
+|---|---|---|---|---|
+| The app (AKAZE, 1.07 px) | 27.85 dB | 21.14 dB | 0.942 | 831 s |
+| The host's COLMAP (0.75 px) | 27.52 dB | 21.07 dB | 0.939 | 828 s |
+
+| Step | 3,000 | 6,000 | 9,000 | 12,000 | 15,000 |
+|---|---|---|---|---|---|
+| Fitted (app's cameras) | 23.15 | 24.87 | 26.54 | 27.61 | 27.85 |
+| As posed | 21.79 | 21.93 | 21.63 | 21.24 | 21.14 |
+
+- As posed, the score sits near 21 dB from the first measurement and
+  drifts down while the splat gains almost 5 dB: with refined training
+  cameras it measures how far the untouched held-out cameras are from
+  them, not the splat. This is the video that had shown 20.8 dB in the
+  app before the held-out cameras were fitted.
+- The two sets of cameras end 0.3 dB apart, on held-out frames that are
+  nearly but not exactly the same, in one run each: no difference to
+  speak of. They are not the same cameras, though: aligned to each other
+  they differ by 1.2° on average and up to 4.4°, which a lens this long
+  leaves open and the refinement takes up.
+- Both runs filled the 400,000 budget and wrote about 343,000 Gaussians.
+
 The options that are patches to Brush don't exist there: **Reduce haze** and
 the experimental opacity, volume and contribution options are ignored, and
 the log says so. The pose check, mesh export and retouch fine-tuning keep
@@ -476,6 +522,13 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
   30,000, when the browser's connection dropped and the host, as it then
   did after 90 s, stopped the job. That is the first run of the host server
   with the real gsplat on a GPU, and of a video that isn't synthetic.
+- **Cutout and poses on the host:** `host/cutout.py` and `host/poses.py`
+  ran on the A10G on that video, with onnxruntime and COLMAP on CUDA, and
+  gsplat trained from what they made
+  ([A real video](#a-real-video)). The host server giving them a GPU, the
+  frames uploaded once and the page's side are tested with stand-ins
+  (`host/host.test.ts`); the page driving the real scripts through the
+  host has not run, nor has `host/setup.sh` installing them on a machine.
 - **Not run at all:** native Brush and Chrome on an NVIDIA GPU, and GPU
   selection on a real two-GPU machine (all three mechanisms).
 
