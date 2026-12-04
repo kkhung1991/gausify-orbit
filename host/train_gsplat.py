@@ -799,7 +799,7 @@ def train(args, rasterize=None, device="cuda"):
         if not eval_views:
             return
         psnrs, ssims, posed = [], [], []
-        pictures = {}
+        pictures, used = {}, []
         black = torch.zeros(3, device=device)
         background = black if args.masked else None
         moved = drift()
@@ -846,14 +846,65 @@ def train(args, rasterize=None, device="cuda"):
                     stem = os.path.splitext(v["name"])[0]
                     Image.fromarray((pair * 255).round().byte().cpu().numpy()).save(os.path.join(args.eval_save, stem + ".jpg"), quality=88)
                     pictures[stem] = {"psnr": psnrs[-1], "ssim": ssims[-1], "psnr_as_posed": posed[-1]}
+                    used.append((v, camera))
         if pictures:
             with open(os.path.join(args.eval_save, "scores.json"), "w") as f:
                 json.dump({"iter": step, "views": pictures}, f, indent=1)
+            with torch.no_grad():
+                off_orbit(used)
         mean = lambda xs: sum(xs) / len(xs)
         if fit_eval:
             say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), psnr_as_posed=mean(posed))
         else:
             say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims))
+
+    def off_orbit(used, tilts=(-30, -15, 0, 15, 30), width=640):
+        """Views the video doesn't have, as one sheet: the cameras of four
+        held-out frames swung down and up around the point the cameras look
+        at, each row beside the frame itself. Nothing to score there, but it
+        is where a splat that only fits its own frames shows."""
+        from PIL import Image, ImageDraw, ImageFont
+
+        try:
+            font = ImageFont.load_default(size=22)
+        except TypeError:  # Pillow before 10.1
+            font = ImageFont.load_default()
+        eye = torch.eye(3, device=device)
+        R = torch.stack([w[:3, :3] for _, w in used])
+        centres = -(R.transpose(1, 2) @ torch.stack([w[:3, 3] for _, w in used])[..., None])[..., 0]
+        # The point nearest to every camera's viewing ray.
+        across = eye[None] - R[:, 2, :, None] * R[:, 2, None, :]
+        pivot = torch.linalg.solve(across.sum(0) + 1e-8 * eye, (across @ centres[..., None]).sum(0))[:, 0]
+        grey = torch.full((3,), 0.5, device=device) if args.masked else None
+        tile = lambda image: Image.fromarray((image.clamp(0, 1) * 255).round().byte().cpu().numpy())
+        rows = []
+        for k in sorted({round(j * len(used) / 4) % len(used) for j in range(4)}):
+            v, w2c = used[k]
+            Rv, tv, centre = w2c[:3, :3], w2c[:3, 3], centres[k]
+            x, y, z = Rv[0].tolist()  # the camera's right, in the world: what it swings around
+            K = torch.tensor([[0, -z, y], [z, 0, -x], [-y, x, 0]], dtype=torch.float32, device=device)
+            turn = lambda deg: eye + math.sin(math.radians(deg)) * K + (1 - math.cos(math.radians(deg))) * (K @ K)
+            # Which way is up for this camera: its own -y.
+            rises = float(((turn(1.0) @ (centre - pivot) + pivot - centre) * -Rv[1]).sum()) > 0
+            images = [("the video's frame", tile(target_over(v["image"], grey)))]
+            for deg in tilts:
+                Rm = turn(deg if rises else -deg)
+                swung = w2c.clone()
+                swung[:3, :3] = Rv @ Rm.T
+                swung[:3, 3] = Rv @ (pivot - Rm.T @ pivot) + tv
+                label = "the splat, same angle" if deg == 0 else f"the splat, {abs(deg)}° {'higher' if deg > 0 else 'lower'}"
+                images.append((label, tile(render({**v, "w2c": swung}, args.sh_degree, grey)[0][0][..., :3])))
+            rows.append((os.path.splitext(v["name"])[0], images))
+        height = round(width * rows[0][1][0][1].height / rows[0][1][0][1].width)
+        sheet = Image.new("RGB", (width * (len(tilts) + 1), height * len(rows)), (128, 128, 128))
+        draw = ImageDraw.Draw(sheet)
+        for r, (name, images) in enumerate(rows):
+            for c, (label, image) in enumerate(images):
+                sheet.paste(image.resize((width, height), Image.LANCZOS), (c * width, r * height))
+                text = f"{label} ({name})" if c == 0 else label
+                draw.text((c * width + 11, r * height + 9), text, fill=(0, 0, 0), font=font)
+                draw.text((c * width + 10, r * height + 8), text, fill=(255, 255, 255), font=font)
+        sheet.save(os.path.join(args.eval_save, "off_orbit.jpg"), quality=90)
 
     def export(step):
         path = os.path.join(args.out, f"splat_{step:0{len(str(steps))}d}.ply")
@@ -981,7 +1032,7 @@ def parse_args(argv=None):
     # With --pose-opt: steps that fit each held-out camera to the splat before it is scored.
     p.add_argument("--eval-fit-steps", type=int, default=50)
     p.add_argument("--eval-fit", action="store_true", help="fit the held-out cameras before scoring even without --pose-opt")
-    p.add_argument("--eval-save", default="", help="folder for a picture of each held-out view at every evaluation: the frame beside the splat")
+    p.add_argument("--eval-save", default="", help="folder for pictures at every evaluation: each held-out frame beside the splat, and off_orbit.jpg, the splat from above and below the orbit")
     p.add_argument("--exposure-opt", action="store_true")
     # Cutouts: weight of |rendered opacity − matte| (0 = off).
     p.add_argument("--alpha-weight", type=float, default=0.1)

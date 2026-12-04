@@ -275,6 +275,7 @@ def main():
             evals = [e for e in events if e["t"] == "eval"]
             saved = json.load(open(os.path.join(out, "views", "scores.json")))
             check(saved["iter"] == 60 and len(saved["views"]) > 0 and all(os.path.exists(os.path.join(out, "views", name + ".jpg")) for name in saved["views"]), "a picture of each held-out view, frame beside splat, with its scores")
+            check(os.path.exists(os.path.join(out, "views", "off_orbit.jpg")), "and a sheet of the splat from above and below the orbit")
             if "--pose-opt" in options:
                 check(all(e["psnr"] >= e["psnr_as_posed"] for e in evals), "held-out cameras are fitted before scoring, which never scores below the dataset's poses")
             else:
