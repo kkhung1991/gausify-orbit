@@ -172,6 +172,7 @@ the SfM and Brush use a single camera.
 | [Pipeline design notes](docs/pipeline.md) | Why each stage works the way it does, masking methods, export format and measurements |
 | [Web version](docs/web.md) | Browser architecture, Brush WASM patches, SAM 2.1, in-browser SfM, benchmarks, Cloudflare deployment |
 | [Training on a GPU host](docs/host.md) | Native Brush or gsplat on a Linux machine's NVIDIA GPUs, the training host, GPU selection, headless batches |
+| [RS1 report](docs/reports/gausify-orbit-rs1-report.pdf) (PDF) | What the GPU host release adds and how its gsplat trainer measured on a rented GPU, with charts, before/after pictures and the research behind it ([more](docs/reports/README.md)) |
 | [Share links](docs/sharing.md) | R2 storage, the WebXR viewer, expiry and limits, self-hosting the Worker |
 | [Mesh export](docs/mesh.md) | Splat → GLB: geometric fine-tune, depth fusion, extraction, hole filling, smoothing, UV and texture bake, and why each choice |
 | [Retouch with ComfyUI](docs/retouch.md) | Camera paths, reference rendering, ComfyUI integration and fine-tuning |

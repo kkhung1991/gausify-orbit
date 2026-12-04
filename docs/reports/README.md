@@ -1,0 +1,27 @@
+# Reports
+
+| | |
+|---|---|
+| **[Gausify Orbit RS1: training on a GPU host](gausify-orbit-rs1-report.pdf)** (PDF) | What release RS1 adds, how the gsplat trainer was measured on a rented GPU, the results as charts and tables, before/after pictures, what has and has not been run, and next steps. Both research reports and the reference list are in its appendices. |
+| [Faster splats need software, not VRAM](research/faster-gaussian-splat-training-options.md) | Research, 20 November 2026: training accelerators, memory on one and two GPUs, system RAM, trainers faster than gsplat, and 360° alternatives to single-image methods. |
+| [Sharper orbit splats need robustness first](research/sharper-gaussian-splats-from-orbits.md) | Research, 4 December 2026: which changes to the trainer are worth building, in what order. Its recommendations are what the second round of GPU measurements tested. |
+
+The measurements themselves are kept up to date in
+[docs/host.md](../host.md#measured-on-a-gpu); the PDF is a snapshot of them
+at RS1.
+
+## The before/after pictures
+
+The GPU runs returned scores, not pictures. The pictures in section 4 of the
+PDF were trained on a CPU with the scripts in [`figures/`](figures):
+
+- `cpu_raster.py` is a small 3D Gaussian Splatting rasterizer in plain
+  PyTorch that takes gsplat's arguments (projection with the perspective
+  Jacobian, depth sorting, front-to-back blending in 16 px tiles, at most 128
+  Gaussians per tile). It is slow and meant for thumbnails.
+- `figs_run.py` runs `host/train_gsplat.py` with it on a small synthetic
+  orbit, with the training cameras damaged or not, and saves the held-out
+  views. Its header has the commands.
+
+They show the effect of camera refinement at 320×240; they are not the
+measurements.

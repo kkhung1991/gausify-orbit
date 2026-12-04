@@ -235,6 +235,9 @@ degree it gains 4 dB. The damaged rows are judged from the exact held-out
 cameras, which the dataset's own damaged cameras only match on average, so
 part of what they lose is the test's and not the splat's.
 
+The same results as charts, with before/after pictures and the research that
+led to them, are in the [RS1 report](reports/gausify-orbit-rs1-report.pdf).
+
 What they say, for this one scene:
 
 - Wrong poses are the big loss, and refining the cameras wins nearly all of
