@@ -124,6 +124,7 @@ def perturb_pose(head, rng, degrees, shift):
         q = [w, (R2[2, 1] - R2[1, 2]) / (4 * w), (R2[0, 2] - R2[2, 0]) / (4 * w), (R2[1, 0] - R2[0, 1]) / (4 * w)]
     else:  # a half turn: never from a small perturbation of a valid pose, but stay defined
         q = [qw, qx, qy, qz]
+    q = np.array(q) / np.linalg.norm(q)
     return struct.pack("<I4d3dI", image_id, *q, *t2, camera)
 
 
