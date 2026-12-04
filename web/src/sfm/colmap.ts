@@ -173,3 +173,24 @@ export function rewriteImages(imagesBin: ArrayBuffer, edit: (r: ImageRecord) => 
 export function renameImages(imagesBin: ArrayBuffer, rename: (name: string) => string): Blob {
   return rewriteImages(imagesBin, (r) => ({ ...r, name: rename(r.name) }));
 }
+
+/** Copy of images.bin with the cameras in `poses` moved there; images are
+ *  matched by name without extension (the masked dataset names them .png).
+ *  `moved`: how many, and by how many degrees on average. */
+export function replacePoses(
+  imagesBin: ArrayBuffer,
+  poses: { name: string; q: [number, number, number, number]; t: [number, number, number] }[],
+): { blob: Blob; moved: number; meanDegrees: number } {
+  const stem = (n: string) => n.replace(/\.[^.]+$/, "");
+  const byStem = new Map(poses.map((p) => [stem(p.name), p]));
+  let moved = 0, degrees = 0;
+  const blob = rewriteImages(imagesBin, (r) => {
+    const p = byStem.get(stem(r.name));
+    if (!p) return r;
+    const dot = Math.abs(r.q[0] * p.q[0] + r.q[1] * p.q[1] + r.q[2] * p.q[2] + r.q[3] * p.q[3]) / (Math.hypot(...r.q) || 1);
+    degrees += (2 * Math.acos(Math.min(1, dot)) * 180) / Math.PI;
+    moved++;
+    return { ...r, q: p.q, t: p.t };
+  });
+  return { blob, moved, meanDegrees: moved ? degrees / moved : 0 };
+}

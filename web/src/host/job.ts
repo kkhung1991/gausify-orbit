@@ -8,7 +8,7 @@ import { buildAlpha, listImages, makeMasks } from "../pipeline/masks";
 import { encodePng } from "../pipeline/png";
 import { checkPoses } from "../posecheck/job";
 import { DEFAULT_SFM, runSfm } from "../sfm";
-import { renameImages, writeModel } from "../sfm/colmap";
+import { renameImages, replacePoses, writeModel } from "../sfm/colmap";
 import { dirAt, exists, inputImage, publish, publishDir, readFile, remove, requestPersistence, stem, unpublishUnder, video, writeFile } from "./files";
 import { externalMasks } from "./masksource";
 import { opfsDataset, trainRemote } from "./remote-train";
@@ -237,15 +237,33 @@ async function run(cfg: JobConfig, emit: (e: JobEvent) => void, signal: AbortSig
   // On a training host when one is chosen (docs/host.md); everything before
   // and after this stage stays in the browser.
   const remote = cfg.trainHost && cfg.trainHost.backend !== "browser" ? cfg.trainHost : null;
-  const ply = remote
+  const result = remote
     ? await trainRemote(opfsDataset(await dirAt(dataset)), cfg.train, m.enabled, remote, events, signal)
-    : await train(await dirAt(dataset), cfg.train, m.enabled, events, signal);
-  publish(l.finalPly, await writeFile(l.finalPly, ply as BufferSource));
+    : { ply: await train(await dirAt(dataset), cfg.train, m.enabled, events, signal), poses: [] };
+  publish(l.finalPly, await writeFile(l.finalPly, result.ply as BufferSource));
+  // The trainer refined the cameras: the project takes them, so that whatever
+  // trains or renders from its poses next (retouch, the mesh export, another
+  // run) starts from the cameras this splat was fitted to. The model keeps
+  // its points; only the poses change, as after a pose check.
+  let refined = false;
+  if (result.poses.length) {
+    for (const file of [`${l.model}/images.bin`, `${l.alpha}/sparse/0/images.bin`]) {
+      if (!(await exists(file))) continue;
+      const { blob, moved, meanDegrees } = replacePoses(await (await readFile(file)).arrayBuffer(), result.poses);
+      await writeFile(file, blob);
+      if (file.startsWith(l.model)) {
+        rep.log(`${moved} cameras refined by the training, by ${meanDegrees.toFixed(3)}° on average; the project now uses them`);
+        refined = moved > 0;
+      }
+    }
+  }
   rep.progress(1, { key: "train.done" });
   // New splat: the pre-retouch one is no longer a valid base (the clips still are).
   await remove(l.retouchBase);
   state = { ...state, finalPly: l.finalPly, lastPsnr, lastExport: null, retouch: null };
   await saveState(l.root, state);
+  // The 3D view draws the cameras from the model: have it read them again.
+  if (refined && state.poses) emit({ type: "posesReady", stats: state.poses });
   emit({ type: "stageDone", stage: "train", seconds: secs(t) });
   return l.finalPly;
 }

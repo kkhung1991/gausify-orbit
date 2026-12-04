@@ -126,10 +126,13 @@ step, like the app's Brush. What it does for the result:
   training camera may move a little while the splat trains, and the finished
   splat is moved back into the frame of the dataset's cameras. Poses that
   are slightly off cost more quality than anything else measured here, and
-  this wins nearly all of it back. The refined cameras themselves are not
-  written back to the project, so what trains from the project's poses
-  afterwards (retouch, the mesh export's fine-tune) still uses the
-  unrefined ones.
+  this wins nearly all of it back. The refined cameras come back with the
+  splat and replace the project's (`dataset/sparse/0/images.bin`; the points
+  stay), as after a pose check: the 3D view, retouch, the mesh export and the
+  next training run all start from the cameras the splat was fitted to.
+  Running the Poses stage again brings back the SfM ones. Frames held out
+  for **Measure quality** aren't trained on, so their cameras stay as they
+  were.
 - **Cutouts tie opacity to the matte**: besides training over a background
   colour drawn every step, the rendered opacity is pulled towards the mask
   (`--alpha-weight 0.1`).
@@ -356,8 +359,11 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
   (PSNR 7 dB where native Brush reaches 18 dB with the same poses and
   settings). That training path is unchanged and had only ever run on Metal,
   so whether it is the software renderer or Linux Vulkan in general is open.
-- **The host itself:** API, queue, cancellation and abandoned jobs, with a
-  stand-in trainer (`pnpm test:web`, `host/host.test.ts`). Every training
+- **The host itself:** API, queue, cancellation, abandoned jobs and the
+  return of refined cameras, with a stand-in trainer (`pnpm test:web`,
+  `host/host.test.ts`). The app was run end to end against a stand-in
+  gsplat: the cameras it sent back ended up, value for value, in the
+  project's `images.bin`. Every training
   option the app sends, cutouts and Reduce haze included, was passed through
   the host into the real Brush binary.
 - **The benchmark:** `host/bench.py` ran with native Brush, unmasked and

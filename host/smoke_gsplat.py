@@ -75,6 +75,11 @@ def quat_scale_to_covar_preci(quats, scales, compute_covar=True, compute_preci=T
     return M @ M.transpose(1, 2), None
 
 
+def R_from_q(q):
+    w, x, y, z = q
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)], [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)], [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+
+
 def read_ply(path):
     with open(path, "rb") as f:
         data = f.read()
@@ -205,6 +210,22 @@ def main():
         base_means = (params["means"][few].detach() - t_t) @ R_t / s_true
         check(float((shot(params["means"][few].detach(), log_scales + math.log(s_true), w2c1) - shot(base_means, log_scales, other)).abs().max()) < 1e-4, "and a camera moved the opposite way sees the same picture")
 
+        # A camera written back must be the dataset's own when nothing moved,
+        # and still be it when camera and splat were moved together.
+        for (original, _), view in zip(originals[:3], views[:3]):
+            q, t = tg.dataset_pose(view["w2c"], None, centre, scale)
+            check(abs(float(np.linalg.norm(q)) - 1) < 1e-5, "a camera written back has a unit rotation")
+            W = np.eye(4)
+            W[:3, :3] = R_from_q(q)
+            W[:3, 3] = t
+            check(float(np.abs(W - original).max()) < 1e-4, "an unmoved camera goes back as the dataset has it")
+            drifted = view["w2c"].astype(np.float64).copy()
+            drifted[:3, 3] = (view["w2c"][:3, :3] @ t_true + view["w2c"][:3, 3]) / s_true
+            drifted[:3, :3] = view["w2c"][:3, :3] @ R_true
+            q2, t2 = tg.dataset_pose(drifted, (s_true, R_true, t_true), centre, scale)
+            W[:3, :3], W[:3, 3] = R_from_q(q2), t2
+            check(float(np.abs(W - original).max()) < 1e-4, "and so does one that drifted along with the splat")
+
         print("camera refinement and exposure compensation")
         apply_pose, apply_exposure, optimizers, _ = tg.make_refiners(len(views), 100, "cpu", True, True)
         w2c = torch.from_numpy(views[1]["w2c"])
@@ -247,6 +268,18 @@ def main():
             check(float(opacity.min()) > 0.005, "no transparent Gaussians in it")
             middle = float(np.linalg.norm(np.median(rows[:, :3], axis=0) - np.median(xyz, axis=0)) * scale)
             check(middle < 0.5, f"it sits where the dataset's points are ({middle:.3f} of the cameras' spread apart)")
+            refined_path = os.path.join(out, "cameras_refined.json")
+            if "--pose-opt" in options:
+                with open(refined_path) as f:
+                    refined = json.load(f)["images"]
+                turned = []
+                for entry in refined:
+                    original = next(o for (o, _), v in zip(originals, views) if v["name"] == entry["name"])
+                    turned.append(np.degrees(np.arccos(np.clip((np.trace(R_from_q(entry["q"]) @ original[:3, :3].T) - 1) / 2, -1, 1))))
+                check(len(refined) == len(views) - len(views[::6]) and all(abs(np.linalg.norm(e["q"]) - 1) < 1e-6 for e in refined), f"refined cameras written for the {len(refined)} training views")
+                check(0 < max(turned) < 5, f"each a small step from the dataset's (up to {max(turned):.2f}°)")
+            else:
+                check(not os.path.exists(refined_path), "no cameras written when they weren't refined")
             print("  " + next(json.dumps(e) for e in events if e["t"] == "log" and "strategy" in e["line"]))
     print("all checks passed")
 

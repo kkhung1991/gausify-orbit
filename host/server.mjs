@@ -231,7 +231,10 @@ export async function createHost(o = {}) {
       // Both trainers export at the last step; the last file is the result.
       if (code === 0 && last) {
         job.result = last.path;
-        return finish(job, "done", { t: "done", iter: last.iter, seconds: (Date.now() - job.startedAt) / 1000, bytes: statSync(last.path).size });
+        // Cameras the trainer refined, for the page to write back to its project.
+        const poses = join(job.dir, "out", "cameras_refined.json");
+        job.poses = existsSync(poses) ? poses : null;
+        return finish(job, "done", { t: "done", iter: last.iter, seconds: (Date.now() - job.startedAt) / 1000, bytes: statSync(last.path).size, poses: !!job.poses });
       }
       const why = code === 0 ? "the trainer ended without the final splat" : `the trainer exited with ${signal ?? `code ${code}`}`;
       finish(job, "failed", { t: "failed", error: [why, ...tail.slice(-8)].join("\n") });
@@ -359,7 +362,7 @@ export async function createHost(o = {}) {
       await mkdir(join(dir, "dataset"), { recursive: true });
       const job = {
         id, dir, backend: b.backend, gpuWanted, masked: !!b.masked, options: b.options, brushConfig: b.brushConfig && typeof b.brushConfig === "object" ? b.brushConfig : {}, gsplatStrategy: b.gsplatStrategy === "classic" ? "classic" : "mcmc", gsplatRefineCameras: b.gsplatRefineCameras === true,
-        state: "created", events: [], waiters: [], seenAt: Date.now(), endedAt: null, startedAt: null, gpu: null, proc: null, iter: 0, splats: 0, lastSnapshot: 0, pendingSnapshot: null, result: null,
+        state: "created", events: [], waiters: [], seenAt: Date.now(), endedAt: null, startedAt: null, gpu: null, proc: null, iter: 0, splats: 0, lastSnapshot: 0, pendingSnapshot: null, result: null, poses: null,
       };
       // Bad options fail here, not after the upload.
       try {
@@ -416,6 +419,11 @@ export async function createHost(o = {}) {
       }
       job.seenAt = Date.now();
       return json(req, res, 200, { events: job.events.slice(after), next: job.events.length, state: job.state });
+    }
+
+    if (sub === "/poses" && req.method === "GET") {
+      if (!job.poses || !existsSync(job.poses)) throw httpError(404, "this job refined no cameras");
+      return sendFile(req, res, job.poses, "application/json");
     }
 
     if (req.method === "GET" && (sub === "/result" || sub.startsWith("/snapshot/"))) {

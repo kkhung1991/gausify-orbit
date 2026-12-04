@@ -6,6 +6,7 @@
 //   node host/fake-trainer.mjs <dataset> <out> <steps> <export-every>
 //
 // FAKE_STEP_MS: delay per 10 steps (default 20). FAKE_FAIL=1: dies midway.
+// FAKE_POSES=1: also writes refined cameras.
 
 import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -52,5 +53,10 @@ for (let iter = 10; ; iter += 10) {
     say({ t: "snapshot", iter: at });
   }
   if (at === steps) break;
+}
+if (process.env.FAKE_POSES) {
+  // As train_gsplat.py does with --pose-opt: every image, slightly moved.
+  const names = readdirSync(join(dataset, "images")).sort();
+  writeFileSync(join(out, "cameras_refined.json"), JSON.stringify({ images: names.map((name, i) => ({ name, q: [1, 0, 0, 0], t: [i, 2, 3] })) }));
 }
 say({ t: "done", iter: steps });

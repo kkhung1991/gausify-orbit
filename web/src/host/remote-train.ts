@@ -3,7 +3,7 @@
 // and the final .ply. Same events as the in-browser training (brush.ts).
 
 import type { TrainHost, TrainOptions } from "../../../src/lib/api";
-import { TrainHostClient, TrainHostError, type HostEvent } from "../../../src/lib/trainhost.ts";
+import { TrainHostClient, TrainHostError, type HostEvent, type RefinedPose } from "../../../src/lib/trainhost.ts";
 import type { TrainEvents } from "../brush";
 import { trainConfig } from "../pipeline/train-config.ts";
 
@@ -65,10 +65,17 @@ function explain(e: unknown, host: TrainHost): Error {
   }
 }
 
+/** What a run on the host brings back. */
+export interface RemoteResult {
+  ply: Uint8Array;
+  /** The training cameras as the trainer refined them, when it did. */
+  poses: RefinedPose[];
+}
+
 /**
- * Trains `files` on the host and returns the final .ply. `masked`: the
- * images carry the mask alpha. Cancelling (or any failure here) also stops
- * the job on the host, freeing its GPU.
+ * Trains `files` on the host and returns the final .ply, with the cameras
+ * the trainer refined. `masked`: the images carry the mask alpha. Cancelling
+ * (or any failure here) also stops the job on the host, freeing its GPU.
  */
 export async function trainRemote(
   files: DatasetFiles,
@@ -78,7 +85,7 @@ export async function trainRemote(
   ev: TrainEvents,
   signal: AbortSignal,
   client = new TrainHostClient(host),
-): Promise<Uint8Array> {
+): Promise<RemoteResult> {
   if (host.backend === "browser") throw new Error("trainRemote needs a host trainer");
   let id: string | null = null;
   // Previews download beside the event loop; training doesn't wait for them.
@@ -160,7 +167,10 @@ export async function trainRemote(
           case "done": {
             previews.abort();
             ev.status({ key: "train.hostDownloading" });
-            return await client.result(jobId, signal);
+            const ply = await client.result(jobId, signal);
+            // The splat stands without them: losing the cameras isn't losing the run.
+            const poses = e.poses ? await client.poses(jobId, signal).catch(() => []) : [];
+            return { ply, poses };
           }
           case "failed":
             throw new Error(`training on the host failed: ${e.error}`);

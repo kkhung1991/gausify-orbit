@@ -72,9 +72,34 @@ export type HostEvent =
   | { t: "eval"; iter: number; psnr: number; ssim: number }
   | { t: "snapshot"; iter: number }
   | { t: "log"; line: string }
-  | { t: "done"; iter: number; seconds: number; bytes: number }
+  | { t: "done"; iter: number; seconds: number; bytes: number; poses?: boolean }
   | { t: "failed"; error: string }
   | { t: "cancelled" };
+
+/** A camera as the trainer left it, in the dataset's frame: COLMAP's world
+ *  to camera rotation (w, x, y, z) and translation, by image name. */
+export interface RefinedPose {
+  name: string;
+  q: [number, number, number, number];
+  t: [number, number, number];
+}
+
+/** The well-formed entries of what the host sent: it is another machine's
+ *  output, about to be written into the project. */
+export function parseRefinedPoses(raw: unknown): RefinedPose[] {
+  const list = (raw as { images?: unknown } | null)?.images;
+  if (!Array.isArray(list)) return [];
+  const numbers = (v: unknown, n: number): v is number[] => Array.isArray(v) && v.length === n && v.every((x) => typeof x === "number" && Number.isFinite(x));
+  const out: RefinedPose[] = [];
+  for (const e of list as { name?: unknown; q?: unknown; t?: unknown }[]) {
+    if (!e || typeof e.name !== "string" || !numbers(e.q, 4) || !numbers(e.t, 3)) continue;
+    const norm = Math.hypot(...e.q);
+    // Not a rotation: skip it, whatever went wrong.
+    if (Math.abs(norm - 1) > 1e-3) continue;
+    out.push({ name: e.name, q: e.q.map((x) => x / norm) as RefinedPose["q"], t: e.t as RefinedPose["t"] });
+  }
+  return out;
+}
 
 /** "network": the host didn't answer (not running, wrong address, tunnel
  *  down, or the browser blocked the request). "auth": missing or wrong token.
@@ -173,6 +198,11 @@ export class TrainHostClient {
 
   async result(id: string, signal?: AbortSignal): Promise<Uint8Array> {
     return new Uint8Array(await (await this.req(`/api/jobs/${id}/result`, { signal })).arrayBuffer());
+  }
+
+  /** The cameras the trainer refined (empty when it refined none). */
+  async poses(id: string, signal?: AbortSignal): Promise<RefinedPose[]> {
+    return parseRefinedPoses(await (await this.req(`/api/jobs/${id}/poses`, { signal })).json().catch(() => null));
   }
 
   /** Stops the job and frees its GPU and files. */

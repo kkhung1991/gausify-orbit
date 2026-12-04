@@ -9,10 +9,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { TrainHost, TrainOptions } from "../src/lib/api.ts";
-import { parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
+import { parseRefinedPoses, parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
 import type { TrainEvents } from "../web/src/brush.ts";
 import { trainRemote, type DatasetFiles } from "../web/src/host/remote-train.ts";
 import { trainConfig } from "../web/src/pipeline/train-config.ts";
+import { replacePoses, rewriteImages } from "../web/src/sfm/colmap.ts";
 import { GpuPool, parseNvidiaSmi, pciTag, pinEnv } from "./gpus.mjs";
 import { createHost } from "./server.mjs";
 import { brushArgs, gsplatArgs, gsplatIgnored, parseBrushLine, parseGsplatLine } from "./trainers.mjs";
@@ -198,9 +199,11 @@ test("a wrong token, a wrong address and a non-host are told apart", async () =>
 
 test("training on the host: upload, progress, previews and the final splat", async () => {
   const { seen, ev } = recorder();
-  const ply = await trainRemote(dataset(), OPTIONS, false, fake(), ev, new AbortController().signal);
+  const { ply, poses } = await trainRemote(dataset(), OPTIONS, false, fake(), ev, new AbortController().signal);
   assert.equal(new TextDecoder().decode(ply.subarray(0, 4)), "ply\n");
   assert.ok(ply.length > 3000);
+  // This trainer refined no cameras.
+  assert.deepEqual(poses, []);
   assert.deepEqual(seen.status.slice(0, 2), ["train.hostConnecting", "train.hostUploading"]);
   assert.equal(seen.status.at(-1), "train.hostDownloading");
   assert.equal(seen.dataset, 3);
@@ -211,6 +214,78 @@ test("training on the host: upload, progress, previews and the final splat", asy
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(host.jobs.size, 0);
   assert.equal(host.pool.jobsOn(0).length + host.pool.jobsOn(1).length, 0);
+});
+
+test("cameras the trainer refined come back with the splat", async () => {
+  process.env.FAKE_POSES = "1";
+  try {
+    const { ply, poses } = await trainRemote(dataset(4), OPTIONS, false, fake(), recorder().ev, new AbortController().signal);
+    assert.ok(ply.length > 3000);
+    assert.deepEqual(poses.map((p) => p.name), ["00000.jpg", "00001.jpg", "00002.jpg", "00003.jpg"]);
+    assert.deepEqual(poses[2], { name: "00002.jpg", q: [1, 0, 0, 0], t: [2, 2, 3] });
+  } finally {
+    delete process.env.FAKE_POSES;
+  }
+});
+
+test("only well-formed cameras from the host are accepted", () => {
+  const good = { name: "a.png", q: [2, 0, 0, 0.001], t: [1, 2, 3] };
+  const parsed = parseRefinedPoses({ images: [good, { name: "b.png", q: [0, 0, 0, 0], t: [0, 0, 0] }, { name: "c.png", q: [1, 0, 0], t: [0, 0, 0] }, { name: 5, q: [1, 0, 0, 0], t: [0, 0, 0] }, { name: "d.png", q: [1, 0, 0, 0], t: [0, NaN, 0] }, null] });
+  assert.equal(parsed.length, 0, "a quaternion that isn't one is refused, however close the rest");
+  const one = parseRefinedPoses({ images: [{ name: "a.png", q: [0.9999, 0.01, 0, 0], t: [1, 2, 3] }, "junk"] });
+  assert.equal(one.length, 1);
+  assert.ok(Math.abs(Math.hypot(...one[0].q) - 1) < 1e-12);
+  assert.deepEqual(parseRefinedPoses(null), []);
+  assert.deepEqual(parseRefinedPoses({ images: "x" }), []);
+});
+
+/** images.bin with the given names, each camera at the identity pose with
+ *  its index as x translation, and `points` 2D observations. */
+function imagesBin(names: string[], points = 2): ArrayBuffer {
+  const parts: Uint8Array[] = [];
+  const count = new Uint8Array(8);
+  new DataView(count.buffer).setBigUint64(0, BigInt(names.length), true);
+  parts.push(count);
+  names.forEach((name, i) => {
+    const head = new Uint8Array(64);
+    const v = new DataView(head.buffer);
+    v.setUint32(0, i + 1, true);
+    [1, 0, 0, 0, i, 0, 0].forEach((x, k) => v.setFloat64(4 + 8 * k, x, true));
+    v.setUint32(60, 1, true);
+    const tail = new Uint8Array(8 + 24 * points);
+    new DataView(tail.buffer).setBigUint64(0, BigInt(points), true);
+    tail.fill(7, 8);
+    parts.push(head, new TextEncoder().encode(name), new Uint8Array(1), tail);
+  });
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) (out.set(p, o), (o += p.length));
+  return out.buffer;
+}
+
+test("refined cameras replace the project's, by image name whatever its extension", async () => {
+  const before = imagesBin(["00000.jpg", "00001.jpg", "00002.jpg"]);
+  const half = Math.SQRT1_2;
+  const { blob, moved, meanDegrees } = replacePoses(before, [
+    { name: "00001.png", q: [half, 0, half, 0], t: [9, 8, 7] }, // from the masked dataset: .png
+    { name: "99999.png", q: [1, 0, 0, 0], t: [0, 0, 0] }, // not in this project
+  ]);
+  assert.equal(moved, 1);
+  assert.ok(Math.abs(meanDegrees - 90) < 1e-9);
+  const after = await blob.arrayBuffer();
+  assert.equal(after.byteLength, before.byteLength);
+  const seen: [string, number[], number[]][] = [];
+  rewriteImages(after, (r) => (seen.push([r.name, r.q, r.t]), r));
+  assert.deepEqual(seen, [
+    ["00000.jpg", [1, 0, 0, 0], [0, 0, 0]],
+    ["00001.jpg", [half, 0, half, 0], [9, 8, 7]],
+    ["00002.jpg", [1, 0, 0, 0], [2, 0, 0]],
+  ]);
+  // Everything but that camera's pose is byte for byte what it was.
+  const a = new Uint8Array(before), b = new Uint8Array(after);
+  const differing = [...a.keys()].filter((i) => a[i] !== b[i]);
+  const second = 8 + (64 + 10 + 8 + 48) + 4;
+  assert.ok(differing.length > 0 && differing.every((i) => i >= second && i < second + 56));
 });
 
 test("two jobs train at the same time, one on each GPU", async () => {

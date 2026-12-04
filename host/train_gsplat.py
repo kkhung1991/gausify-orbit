@@ -332,6 +332,19 @@ def move_splat(means, scales, quats, shN, similarity):
     return means, scales, quats, shN
 
 
+def dataset_pose(w2c, similarity, centre, scale):
+    """A camera of the normalized training frame, as COLMAP stores one in the
+    dataset's own frame: ((w, x, y, z), t), world to camera. `similarity`
+    (x → s · R · x + t, or None) first takes the frame the camera is in back
+    to the normalized frame of the dataset, as `move_splat` does the splat."""
+    W = np.asarray(w2c, np.float64)
+    s, R, t = similarity if similarity is not None else (1.0, np.eye(3), np.zeros(3))
+    rotation = W[:3, :3] @ R.T
+    # Camera space scales along with the world, which no picture can tell.
+    translation = (s * W[:3, 3] - rotation @ t) / scale - rotation @ np.asarray(centre, np.float64)
+    return quat_from_matrix(rotation), translation
+
+
 def write_ply(path, params, centre, scale, min_opacity=0.0, similarity=None):
     """3DGS .ply in the dataset's units: logit opacity, log scales, SH with
     all of a channel's coefficients together. Gaussians at or below
@@ -841,6 +854,16 @@ def train(args, rasterize=None, device="cuda"):
         if step % args.export_every == 0 or step == steps:
             evaluate(step)
             written = export(step)
+    if apply_pose:
+        # For whoever keeps working from this dataset: the cameras the splat
+        # was fitted to, in the dataset's frame like the splat itself.
+        moved = drift()
+        with torch.no_grad():
+            cameras = [(v["name"], dataset_pose(apply_pose(v["w2c"], v["index"]).cpu().numpy(), moved, centre, world_scale)) for v in train_views]
+        path = os.path.join(args.out, "cameras_refined.json")
+        with open(path + ".tmp", "w") as f:
+            json.dump({"images": [{"name": name, "q": [float(x) for x in q], "t": [float(x) for x in t]} for name, (q, t) in cameras]}, f)
+        os.replace(path + ".tmp", path)
     total = int(params["means"].shape[0])
     if written < total:
         say(t="log", line=f"{total - written:,} transparent Gaussians left out of the splat ({written:,} written)")
