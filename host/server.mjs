@@ -8,12 +8,14 @@
 //   node host/server.mjs [--port 1441] [--listen 127.0.0.1] [--token <secret>]
 //                        [--gpus 0,1] [--jobs-per-gpu 1] [--work <folder>]
 //                        [--brush host/bin/brush] [--python host/.venv/bin/python]
-//                        [--serve dist-web] [--fake]
+//                        [--serve dist-web] [--behind-proxy] [--fake]
 //   node host/server.mjs --check     lists GPUs and trainers, then exits
 //
 // - Listens on loopback unless told otherwise: reach it through an SSH tunnel
 //   (`ssh -L 1441:localhost:1441 host`), which also keeps the page a secure
-//   context. With --listen 0.0.0.0, set --token.
+//   context. With --listen 0.0.0.0, set --token, or --behind-proxy when
+//   whatever is in front of the host already controls who reaches it (a
+//   private Hugging Face Space: host/space/).
 // - --serve also serves a built app (`pnpm web:build`) from the same port.
 // - --fake adds a trainer that needs no GPU (host/fake-trainer.mjs), for
 //   developing the integration.
@@ -319,7 +321,7 @@ export async function createHost(o = {}) {
 
   const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".json": "application/json", ".wasm": "application/wasm", ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".gz": "application/gzip", ".onnx": "application/octet-stream", ".bin": "application/octet-stream" };
 
-  function serveStatic(req, res, pathname) {
+  async function serveStatic(req, res, pathname) {
     let file;
     try {
       file = inside(opts.serve, pathname === "/" ? "index.html" : decodeURIComponent(pathname));
@@ -327,7 +329,19 @@ export async function createHost(o = {}) {
       return false;
     }
     if (!existsSync(file) || !statSync(file).isFile()) return false;
-    res.writeHead(200, { "Content-Type": MIME[extname(file)] ?? "application/octet-stream", "Content-Length": statSync(file).size });
+    const type = MIME[extname(file)] ?? "application/octet-stream";
+    if (file === join(resolve(opts.serve), "index.html")) {
+      // The app this host serves starts out training on this host: it is
+      // told which trainer is ready, and finds the host at its own address.
+      const b = await backends();
+      const backend = b.gsplat?.ok ? "gsplat" : b.brush?.ok ? "brush" : null;
+      const tag = backend ? `<script>window.__GAUSIFY_HOST__=${JSON.stringify({ backend })}</script>` : "";
+      const html = Buffer.from((await readFile(file, "utf8")).replace("</head>", `${tag}</head>`));
+      res.writeHead(200, { "Content-Type": type, "Content-Length": html.length, "Cache-Control": "no-cache" });
+      res.end(html);
+      return true;
+    }
+    res.writeHead(200, { "Content-Type": type, "Content-Length": statSync(file).size });
     createReadStream(file).pipe(res);
     return true;
   }
@@ -340,7 +354,7 @@ export async function createHost(o = {}) {
       return res.end();
     }
     if (!path.startsWith("/api/")) {
-      if (opts.serve && req.method === "GET" && serveStatic(req, res, path)) return;
+      if (opts.serve && req.method === "GET" && (await serveStatic(req, res, path))) return;
       throw httpError(404, "not found");
     }
     if (!authorized(req)) throw httpError(401, "this host needs its access token");
@@ -502,8 +516,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
 
   const loopback = ["127.0.0.1", "localhost", "::1"].includes(listen);
-  if (!loopback && !token) {
+  if (!loopback && !token && !flag("behind-proxy")) {
     console.error(`Refusing to listen on ${listen} without --token: anyone who can reach the port could start training jobs.`);
+    console.error("(--behind-proxy when something in front already decides who gets in, like a private Hugging Face Space.)");
     process.exit(2);
   }
   host.server.listen(port, listen, () => {

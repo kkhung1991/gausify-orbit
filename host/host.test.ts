@@ -3,13 +3,13 @@
 // trainer (no GPU needed), through the same client the app uses.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { TrainHost, TrainOptions } from "../src/lib/api.ts";
-import { parseRefinedPoses, parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
+import { defaultTrainHost, parseRefinedPoses, parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
 import type { TrainEvents } from "../web/src/brush.ts";
 import { trainRemote, type DatasetFiles } from "../web/src/host/remote-train.ts";
 import { trainConfig } from "../web/src/pipeline/train-config.ts";
@@ -357,6 +357,38 @@ test("uploads can't leave the job's folder, and unknown GPUs are refused", async
   await client.remove(id);
   const events: HostEvent[] = [];
   await assert.rejects(client.events(id, events.length), /no such job/);
+});
+
+test("the app a host serves starts out training on that host", async () => {
+  const web = join(work, "web");
+  mkdirSync(web, { recursive: true });
+  writeFileSync(join(web, "index.html"), "<html><head><title>x</title></head><body></body></html>");
+  writeFileSync(join(web, "app.js"), "1");
+  const ready = join(work, "brush-ready");
+  writeFileSync(ready, "");
+  const serving = await createHost({ gpus: parseNvidiaSmi(SMI), work: join(work, "serving"), serve: web, brush: ready, python: join(work, "no-python") });
+  await new Promise<void>((r) => serving.server.listen(0, "127.0.0.1", r));
+  const origin = `http://127.0.0.1:${(serving.server.address() as AddressInfo).port}`;
+  try {
+    const page = await (await fetch(`${origin}/`)).text();
+    assert.ok(page.includes('<script>window.__GAUSIFY_HOST__={"backend":"brush"}</script></head>'));
+    assert.equal(await (await fetch(`${origin}/app.js`)).text(), "1");
+    // What that line does in the page, and what an ordinary page gets.
+    assert.deepEqual(defaultTrainHost(), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true });
+    const g = globalThis as { __GAUSIFY_HOST__?: unknown; location?: unknown };
+    g.__GAUSIFY_HOST__ = { backend: "brush" };
+    g.location = { origin };
+    try {
+      assert.deepEqual(defaultTrainHost(), { backend: "brush", url: origin, token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true });
+      g.__GAUSIFY_HOST__ = { backend: "quantum" };
+      assert.equal(defaultTrainHost().backend, "browser");
+    } finally {
+      delete g.__GAUSIFY_HOST__;
+      delete g.location;
+    }
+  } finally {
+    await serving.close();
+  }
 });
 
 test("a job nobody follows is cancelled", async () => {

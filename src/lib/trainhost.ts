@@ -20,11 +20,22 @@ export function parseTrainHost(raw: unknown): TrainHost {
   };
 }
 
+/** The setting before anyone chose: training in this browser, or, on a page
+ *  that a training host serves (it says so in the page: host/server.mjs),
+ *  on that host, at the page's own address. */
+export function defaultTrainHost(): TrainHost {
+  const served = (globalThis as { __GAUSIFY_HOST__?: { backend?: unknown } }).__GAUSIFY_HOST__;
+  const origin = (globalThis as { location?: { origin?: string } }).location?.origin;
+  if (!served || !origin || !TRAIN_BACKENDS.includes(served.backend as TrainHost["backend"])) return DEFAULT_TRAIN_HOST;
+  return { ...DEFAULT_TRAIN_HOST, backend: served.backend as TrainHost["backend"], url: origin };
+}
+
 export function loadTrainHost(): TrainHost {
   try {
-    return parseTrainHost(JSON.parse(localStorage.getItem(STORE_KEY) ?? "null"));
+    const stored = localStorage.getItem(STORE_KEY);
+    return stored == null ? defaultTrainHost() : parseTrainHost(JSON.parse(stored));
   } catch {
-    return DEFAULT_TRAIN_HOST;
+    return defaultTrainHost();
   }
 }
 
