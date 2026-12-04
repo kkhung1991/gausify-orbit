@@ -7,8 +7,8 @@
 `frames.json` ([{name, frame}], the video frame behind each image) and
 `sparse/0` (the app's cameras and points). The frames are far smaller as a
 video than as images, so the images are made again where they are needed:
-the frames are taken out with ffmpeg and cut out as the app does (cutout.py,
-RMBG-1.4, downloaded when --model isn't given), giving <out>/images and
+the frames are taken out with ffmpeg and cut out as the app does
+(host/cutout.py, RMBG-1.4, downloaded when --model isn't given), giving <out>/images and
 <out>/sparse/0 for host/train_gsplat.py --masked.
 
 --slim writes that folder's `sparse/0` and `frames.json` from a project the
@@ -17,7 +17,6 @@ observations and tracks, which training doesn't read, and each image's video
 frame instead of its timestamp.
 """
 
-import hashlib
 import json
 import os
 import shutil
@@ -25,13 +24,8 @@ import struct
 import subprocess
 import sys
 import tempfile
-import urllib.request
 
 import numpy as np
-
-RMBG = "https://huggingface.co/briaai/RMBG-1.4/resolve/2ceba5a5efaec153162aedea169f76caf9b46cf8/onnx/model.onnx"
-RMBG_SHA256 = "8cafcf770b06757c4eaced21b1a88e57fd2b66de01b8045f35f01535ba742e0f"
-
 
 def slim_images(src, dst):
     """images.bin without the 2D points."""
@@ -71,22 +65,10 @@ def slim(model, frames, folder):
     print(f"{images} cameras, {points} points, {len(listed)} frames")
 
 
-def model_file(path):
-    if path:
-        return path
-    path = os.path.join(tempfile.gettempdir(), "rmbg14.onnx")
-    if not os.path.exists(path):
-        urllib.request.urlretrieve(RMBG, path)
-    digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
-    if digest != RMBG_SHA256:
-        raise SystemExit(f"{path}: not the RMBG-1.4 model the app uses (sha256 {digest})")
-    return path
-
-
 def build(folder, out, model, with_cutout):
     from PIL import Image
 
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "host"))
     import cutout
 
     frames = json.load(open(os.path.join(folder, "frames.json")))
@@ -94,10 +76,8 @@ def build(folder, out, model, with_cutout):
     shutil.copytree(os.path.join(folder, "sparse"), os.path.join(out, "sparse"), dirs_exist_ok=True)
     session = None
     if with_cutout:
-        import onnxruntime
-
-        session = onnxruntime.InferenceSession(model_file(model), providers=[p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in onnxruntime.get_available_providers()])
-        print("cutout: RMBG-1.4 on", session.get_providers()[0], flush=True)
+        session, device = cutout.open_session(model)
+        print("cutout: RMBG-1.4 on", device, flush=True)
     coverage = []
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(folder, "video.mp4"), "-fps_mode", "passthrough", "-start_number", "0", os.path.join(tmp, "%05d.png")], check=True)

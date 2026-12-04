@@ -11,12 +11,13 @@ import { after, before, test } from "node:test";
 import type { TrainHost, TrainOptions } from "../src/lib/api.ts";
 import { defaultTrainHost, parseRefinedPoses, parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
 import type { TrainEvents } from "../web/src/brush.ts";
-import { trainRemote, type DatasetFiles } from "../web/src/host/remote-train.ts";
+import { cutoutRemote, hostStages, posesRemote } from "../web/src/host/remote-stages.ts";
+import { joined, syncFiles, trainRemote, type DatasetFiles, type HostSession } from "../web/src/host/remote-train.ts";
 import { trainConfig } from "../web/src/pipeline/train-config.ts";
 import { replacePoses, rewriteImages } from "../web/src/sfm/colmap.ts";
 import { GpuPool, parseNvidiaSmi, pciTag, pinEnv } from "./gpus.mjs";
 import { createHost } from "./server.mjs";
-import { brushArgs, gsplatArgs, gsplatIgnored, parseBrushLine, parseGsplatLine } from "./trainers.mjs";
+import { alphaArgs, brushArgs, cutoutArgs, gsplatArgs, gsplatIgnored, parseBrushLine, parseGsplatLine, posesArgs, posesIgnored } from "./trainers.mjs";
 
 const SMI = `0, NVIDIA GeForce RTX 4090, GPU-11111111-2222-3333-4444-555555555555, 00000000:01:00.0, 24564, 512
 1, NVIDIA GeForce RTX 4090, GPU-66666666-7777-8888-9999-aaaaaaaaaaaa, 00000000:41:00.0, 24564, 3
@@ -123,13 +124,25 @@ test("gsplat gets the options it has, and says which it lacks", () => {
   assert.deepEqual(parseGsplatLine("Traceback (most recent call last):"), { t: "log", line: "Traceback (most recent call last):" });
 });
 
+test("the cutout and the poses become command lines over the project's files", () => {
+  assert.deepEqual(cutoutArgs("cutout.py", "/w/files"), ["cutout.py", "/w/files/images", "/w/files/masks"]);
+  assert.deepEqual(posesArgs("poses.py", "/w/files", { window: 20, closedLoop: true, masks: true }), ["poses.py", "/w/files", "--window", "20", "--max-side", "1600", "--masks", "/w/files/masks"]);
+  assert.deepEqual(posesArgs("poses.py", "/w/files", { window: 500, closedLoop: false }), ["poses.py", "/w/files", "--window", "64", "--max-side", "1600", "--open"]);
+  assert.deepEqual(posesArgs("poses.py", "/w/files", {}).slice(2, 4), ["--window", "8"]);
+  assert.deepEqual(alphaArgs("cutout.py", "/w/files", "/w/job/alpha"), ["cutout.py", "--alpha", "/w/files/images", "/w/files/masks", "/w/job/alpha/images", "--rename", "/w/files/sparse/0", "/w/job/alpha/sparse/0"]);
+  assert.deepEqual(posesIgnored({ flatOrbit: true, fillMissing: false }), ["Force flat orbit"]);
+  assert.deepEqual(posesIgnored({}), []);
+});
+
 test("the stored setting survives bad data", () => {
-  assert.deepEqual(parseTrainHost(null), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true });
+  assert.deepEqual(parseTrainHost(null), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false });
   assert.equal(parseTrainHost({ gsplatRefineCameras: false }).gsplatRefineCameras, false);
-  assert.deepEqual(parseTrainHost({ backend: "gsplat", url: "gpu-box:1441", gpu: 1, token: "s3", gsplatStrategy: "classic", gsplatRefineCameras: true }), { backend: "gsplat", url: "gpu-box:1441", token: "s3", gpu: 1, gsplatStrategy: "classic", gsplatRefineCameras: true });
+  assert.deepEqual(parseTrainHost({ backend: "gsplat", url: "gpu-box:1441", gpu: 1, token: "s3", gsplatStrategy: "classic", gsplatRefineCameras: true }), { backend: "gsplat", url: "gpu-box:1441", token: "s3", gpu: 1, gsplatStrategy: "classic", gsplatRefineCameras: true, hostStages: false });
   assert.equal(parseTrainHost({ gsplatStrategy: "fastest" }).gsplatStrategy, "mcmc");
   assert.equal(parseTrainHost({ backend: "metal", gpu: -1 }).backend, "browser");
   assert.equal(parseTrainHost({ gpu: 1.5 }).gpu, "auto");
+  assert.equal(parseTrainHost({ hostStages: true }).hostStages, true);
+  assert.equal(parseTrainHost({ hostStages: "yes" }).hostStages, false);
 });
 
 // ---------- the HTTP API, with the stand-in trainer ----------
@@ -188,6 +201,11 @@ test("the host reports its GPUs and which trainers are installed", async () => {
   assert.match(info.backends.brush.detail, /pnpm host:brush/);
   assert.equal(info.backends.gsplat.ok, false);
   assert.equal(info.abandonAfterS, 600);
+  // No Python here: the stand-ins answer for the stages.
+  assert.deepEqual(Object.keys(info.stages ?? {}).sort(), ["alpha", "cutout", "poses"]);
+  assert.ok(info.stages?.cutout?.ok && info.stages.poses?.ok);
+  assert.deepEqual(await hostStages(fake(), new AbortController().signal), info.stages);
+  assert.equal(await hostStages({ ...fake(), url: "http://127.0.0.1:1" }, new AbortController().signal), null);
 });
 
 test("a wrong token, a wrong address and a non-host are told apart", async () => {
@@ -354,6 +372,153 @@ test("a connection that stays down ends the run and frees the GPU", async () => 
   assert.equal(host.pool.jobsOn(1).length, 0);
 });
 
+// ---------- cutout and poses on the host ----------
+
+const frames = (n = 3, tag = ""): DatasetFiles => {
+  const files = new Map(Array.from({ length: n }, (_, i) => [`${String(i).padStart(5, "0")}.jpg`, bytes(`frame ${i}${tag}`)] as [string, Blob]));
+  return { list: async () => [...files.keys()], read: async (p) => files.get(p)! };
+};
+const blobs = (list: { name: string; data: Blob }[]): DatasetFiles => ({ list: async () => list.map((f) => f.name), read: async (p) => list.find((f) => f.name === p)!.data });
+const stageReport = () => {
+  const seen = { log: [] as string[], keys: [] as string[] };
+  return { seen, rep: { log: (l: string) => void seen.log.push(l), progress: (_: number, m: { key: string }) => void seen.keys.push(m.key) } };
+};
+/** A client that counts what it uploads. */
+class Counting extends TrainHostClient {
+  sent: string[] = [];
+  constructor() {
+    super({ url, token: TOKEN });
+  }
+  override async upload(id: string, path: string, data: Blob, signal?: AbortSignal): Promise<void> {
+    this.sent.push(path);
+    return super.upload(id, path, data, signal);
+  }
+}
+const none = () => new AbortController().signal;
+
+test("cutout, poses and training on the host, with the frames uploaded once", async () => {
+  const session: HostSession = {};
+  const client = new Counting();
+  const cut = stageReport();
+  const { stats, masks } = await cutoutRemote(frames(4), fake(), session, cut.rep, none(), client);
+  assert.deepEqual(client.sent.sort(), ["images/00000.jpg", "images/00001.jpg", "images/00002.jpg", "images/00003.jpg"]);
+  assert.deepEqual(masks.map((m) => m.name), ["00000.png", "00001.png", "00002.png", "00003.png"]);
+  assert.equal(await masks[2].data.text(), "mask of 00002.jpg");
+  assert.deepEqual(stats, { count: 4, noSubject: 0, meanCoverage: 0.25, backend: "stand-in · host", keyColor: null });
+  assert.ok(cut.seen.keys.includes("host.uploading") && cut.seen.keys.includes("masks.cutting") && cut.seen.keys.includes("host.downloading"), cut.seen.keys.join());
+  const cutJob = session.job!;
+
+  // The poses run on the same files: nothing goes up again, masks included.
+  client.sent = [];
+  const pose = stageReport();
+  const posed = await posesRemote(frames(4), blobs(masks), { window: 20, closedLoop: true, flatOrbit: true }, fake(), session, pose.rep, none(), client);
+  assert.deepEqual(client.sent, []);
+  assert.ok(pose.seen.log.some((l) => /4 files were on the host already|8 files were on the host already/.test(l)), pose.seen.log.join("\n"));
+  assert.deepEqual(Object.keys(posed.files).sort(), ["cameras.bin", "images.bin", "points3D.bin"]);
+  assert.equal(await posed.files["images.bin"].text(), "images.bin for 4 images");
+  assert.deepEqual(posed.stats, { registered: 4, total: 4, points: 1000, reprojectionError: 0.5, mapper: "stand-in · host", inferred: 0, refined: 0 });
+  assert.ok(pose.seen.log.some((l) => /not available with COLMAP on the host, ignored: Force flat orbit/.test(l)));
+  assert.ok(pose.seen.keys.includes("poses.webFeaturesN") && pose.seen.keys.includes("poses.webRegistered"));
+  // The job before handed its files over and is gone.
+  assert.notEqual(session.job, cutJob);
+  for (let i = 0; i < 100 && host.jobs.has(cutJob); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(!host.jobs.has(cutJob));
+  assert.equal(host.spaces.size, 1);
+
+  // Training: the model as the project has it now (the pose check may have
+  // changed it) and the masks; the frames are there.
+  client.sent = [];
+  const model = blobs([
+    { name: "sparse/0/cameras.bin", data: posed.files["cameras.bin"] },
+    { name: "sparse/0/images.bin", data: bytes("images.bin after the pose check") },
+    { name: "sparse/0/points3D.bin", data: posed.files["points3D.bin"] },
+  ]);
+  const all = joined([
+    { prefix: "", files: joined([{ prefix: "images/", files: frames(4) }, { prefix: "", files: model }]) },
+    { prefix: "masks/", files: blobs(masks) },
+  ]);
+  const { seen, ev } = recorder();
+  const { ply } = await trainRemote(all, OPTIONS, true, fake(), ev, none(), client, undefined, { session, alphaFromMasks: true });
+  assert.equal(new TextDecoder().decode(ply.subarray(0, 4)), "ply\n");
+  assert.deepEqual(client.sent, ["sparse/0/images.bin"]);
+  assert.ok(seen.log.some((l) => /10 files were on the host already, 1 uploaded/.test(l)), seen.log.join("\n"));
+  // The training job stays, holding the files for a next run.
+  assert.ok(host.jobs.has(session.job!));
+  assert.equal(host.spaces.size, 1);
+  const files = host.spaces.get(session.workspace!)!.dir;
+  await client.remove(session.job!);
+  assert.equal(host.spaces.size, 0);
+  assert.ok(!existsSync(files));
+});
+
+test("frames of an earlier extraction leave the host, and changed ones go up again", async () => {
+  const session: HostSession = {};
+  const client = new Counting();
+  await cutoutRemote(frames(4), fake(), session, stageReport().rep, none(), client);
+  client.sent = [];
+  // Extracted again: three frames, one of them different but of the same size.
+  const again: DatasetFiles = { list: async () => ["00000.jpg", "00001.jpg", "00002.jpg"], read: async (p) => (p === "00001.jpg" ? bytes("FRAME 1") : frames(3).read(p)) };
+  const { masks } = await cutoutRemote(again, fake(), session, stageReport().rep, none(), client);
+  assert.deepEqual(client.sent, ["images/00001.jpg"]);
+  assert.deepEqual(masks.map((m) => m.name), ["00000.png", "00001.png", "00002.png"]);
+  assert.deepEqual((await client.files(session.job!)).map((f) => f.path).filter((p) => p.startsWith("images/")), ["images/00000.jpg", "images/00001.jpg", "images/00002.jpg"]);
+  await client.remove(session.job!);
+});
+
+test("files the host forgot are uploaded again", async () => {
+  const session: HostSession = { workspace: "00000000-0000-4000-8000-000000000000", job: "00000000-0000-4000-8000-000000000001" };
+  const client = new Counting();
+  const { masks } = await cutoutRemote(frames(2), fake(), session, stageReport().rep, none(), client);
+  assert.equal(client.sent.length, 2);
+  assert.equal(masks.length, 2);
+  assert.notEqual(session.workspace, "00000000-0000-4000-8000-000000000000");
+  await client.remove(session.job!);
+});
+
+test("a stage that dies on the host reports why, and its files stay for another try", async () => {
+  const session: HostSession = {};
+  const client = new Counting();
+  process.env.FAKE_FAIL = "1";
+  try {
+    await assert.rejects(cutoutRemote(frames(3), fake(), session, stageReport().rep, none(), client), /cutout on the host failed: .*exited with code 1[\s\S]*CUDA out of memory/);
+  } finally {
+    delete process.env.FAKE_FAIL;
+  }
+  client.sent = [];
+  const { masks } = await cutoutRemote(frames(3), fake(), session, stageReport().rep, none(), client);
+  assert.deepEqual(client.sent, []);
+  assert.equal(masks.length, 3);
+  await client.remove(session.job!);
+});
+
+test("cancelling a stage stops it on the host and frees the GPU", async () => {
+  const session: HostSession = {};
+  const ctl = new AbortController();
+  const rep = { log: () => {}, progress: (_: number, m: { key: string }) => void (m.key === "masks.cutting" && ctl.abort()) };
+  process.env.FAKE_STEP_MS = "200";
+  try {
+    await assert.rejects(cutoutRemote(frames(30), fake(1), session, rep, ctl.signal, new Counting()), /cancelled/);
+  } finally {
+    process.env.FAKE_STEP_MS = "5";
+  }
+  for (let i = 0; i < 100 && host.pool.jobsOn(1).length; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(host.pool.jobsOn(1).length, 0);
+  assert.equal(host.jobs.get(session.job!)?.state, "cancelled");
+  await new TrainHostClient({ url, token: TOKEN }).remove(session.job!);
+});
+
+test("syncing keeps what it wasn't asked to prune", async () => {
+  const client = new Counting();
+  const { id } = await client.openJob({ kind: "poses", backend: "fake", gpu: "auto", masked: false, options: {}, brushConfig: {} });
+  await client.upload(id, "masks/00000.png", bytes("m"));
+  await client.upload(id, "images/old.jpg", bytes("old"));
+  const one: DatasetFiles = { list: async () => ["images/00000.jpg"], read: async () => bytes("f") };
+  assert.deepEqual(await syncFiles(client, id, one, none(), () => {}, ["images/"]), { sent: 1, kept: 0 });
+  assert.deepEqual((await client.files(id)).map((f) => f.path), ["images/00000.jpg", "masks/00000.png"]);
+  assert.deepEqual(await syncFiles(client, id, one, none(), () => {}, ["images/"]), { sent: 0, kept: 1 });
+  await client.remove(id);
+});
+
 test("a trainer that dies reports why", async () => {
   process.env.FAKE_FAIL = "1";
   try {
@@ -383,7 +548,7 @@ test("uploads can't leave the job's folder, and unknown GPUs are refused", async
   assert.ok(!existsSync(join(work, "escape.txt")) && !existsSync(join(work, id, "escape.txt")));
   // An absolute path is taken as relative to the dataset.
   assert.equal((await put("%2Fetc%2Fpasswd")).status, 200);
-  assert.ok(existsSync(join(work, id, "dataset", "etc", "passwd")));
+  assert.ok(existsSync(join(host.jobs.get(id).data, "etc", "passwd")));
   // Without the model there is nothing to train.
   await client.upload(id, "images/a.jpg", bytes("x"));
   await assert.rejects(client.start(id), /images\.bin/);
@@ -407,12 +572,12 @@ test("the app a host serves starts out training on that host", async () => {
     assert.ok(page.includes('<script>window.__GAUSIFY_HOST__={"backend":"brush"}</script></head>'));
     assert.equal(await (await fetch(`${origin}/app.js`)).text(), "1");
     // What that line does in the page, and what an ordinary page gets.
-    assert.deepEqual(defaultTrainHost(), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true });
+    assert.deepEqual(defaultTrainHost(), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false });
     const g = globalThis as { __GAUSIFY_HOST__?: unknown; location?: unknown };
     g.__GAUSIFY_HOST__ = { backend: "brush" };
     g.location = { origin };
     try {
-      assert.deepEqual(defaultTrainHost(), { backend: "brush", url: origin, token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true });
+      assert.deepEqual(defaultTrainHost(), { backend: "brush", url: origin, token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false });
       g.__GAUSIFY_HOST__ = { backend: "quantum" };
       assert.equal(defaultTrainHost().backend, "browser");
     } finally {

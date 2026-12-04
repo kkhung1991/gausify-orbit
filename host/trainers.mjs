@@ -115,6 +115,36 @@ export function gsplatArgs(script, dataset, outDir, o, masked, strategy = "mcmc"
   return args;
 }
 
+/** host/cutout.py over the project's files: a matte per frame, in masks/. */
+export function cutoutArgs(script, data) {
+  return [script, join(data, "images"), join(data, "masks")];
+}
+
+/** host/cutout.py --alpha: a cutout's training images and its model with
+ *  their `.png` names, in `out`, from the project's frames and masks. */
+export function alphaArgs(script, data, out) {
+  return [script, "--alpha", join(data, "images"), join(data, "masks"), join(out, "images"), "--rename", join(data, "sparse", "0"), join(out, "sparse", "0")];
+}
+
+/**
+ * host/poses.py over the project's files, writing sparse/0.
+ * @param {Record<string, unknown>} o the page's pose settings: `window`
+ *   (matched neighbours), `closedLoop`, `masks` (use masks/ to leave the
+ *   background out), `maxSide`
+ */
+export function posesArgs(script, data, o) {
+  const args = [script, data, "--window", String(Math.min(64, Math.max(1, Math.round(num(o.window, 8))))), "--max-side", String(Math.min(4096, Math.max(320, Math.round(num(o.maxSide, 1600)))))];
+  if (o.closedLoop === false) args.push("--open");
+  if (o.masks === true) args.push("--masks", join(data, "masks"));
+  return args;
+}
+
+/** Pose settings of the page that COLMAP on the host doesn't have: reported
+ *  in the log instead of silently dropped. */
+export function posesIgnored(o) {
+  return [o.flatOrbit === true && "Force flat orbit", o.fillMissing === true && "Use every frame (frames COLMAP can't place are left out)"].filter(Boolean);
+}
+
 /** Options set in the app that gsplat training doesn't have (they're Brush
  *  patches): reported in the log instead of silently dropped. */
 export function gsplatIgnored(o) {

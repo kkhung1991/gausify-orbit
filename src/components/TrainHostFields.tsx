@@ -61,6 +61,8 @@ export function TrainHostFields({ value, onChange }: { value: TrainHost; onChang
 
   const info = probe.state === "ok" ? probe.info : null;
   const trainer = info && remote ? info.backends[value.backend] : null;
+  // What "Cutout and poses on the host" would still do in this browser.
+  const stagesMissing = info ? (["cutout", "poses"] as const).filter((k) => !info.stages?.[k]?.ok).map((k) => info.stages?.[k]?.detail ?? `${k} (the host is an older version)`) : [];
   const hints: Record<TrainBackend, string> = { browser: ts.trainOnBrowserHint, brush: ts.trainOnBrushHint, gsplat: ts.trainOnGsplatHint };
   // A GPU chosen earlier stays listed while the host isn't reachable.
   const gpus = info?.gpus ?? (typeof value.gpu === "number" ? [{ index: value.gpu, name: "", memoryMb: null, usedMb: null, jobs: 0 }] : []);
@@ -124,6 +126,8 @@ export function TrainHostFields({ value, onChange }: { value: TrainHost; onChang
               onChange={(gpu) => onChange({ ...value, gpu })}
             />
           </Field>
+          <Toggle label={ts.hostStages} hint={ts.hostStagesHint} checked={value.hostStages === true} onChange={(hostStages) => onChange({ ...value, hostStages })} />
+          {value.hostStages === true && info && stagesMissing.length > 0 && <p className="comfy-test bad">{ts.hostStagesMissing(stagesMissing.join("; "))}</p>}
           <Field label={ts.hostToken} hint={ts.hostTokenHint}>
             <input className="input mono" type="password" autoComplete="off" value={value.token} spellCheck={false} onChange={(e) => onChange({ ...value, token: e.currentTarget.value })} />
           </Field>

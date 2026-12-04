@@ -11,13 +11,19 @@ import { DEFAULT_SFM, runSfm } from "../sfm";
 import { renameImages, replacePoses, writeModel } from "../sfm/colmap";
 import { dirAt, exists, inputImage, publish, publishDir, readFile, remove, requestPersistence, stem, unpublishUnder, video, writeFile } from "./files";
 import { externalMasks } from "./masksource";
-import { opfsDataset, trainRemote } from "./remote-train";
+import { cutoutRemote, hostStages, posesRemote } from "./remote-stages";
+import { joined, opfsDataset, opfsFolder, trainRemote, type HostSession } from "./remote-train";
 import { IMAGE_EXT, layout, pruneProjects, readState, saveState } from "./project";
 
 const ORDER: Stage[] = ["frames", "masks", "poses", "train"];
 const before = (a: Stage, b: Stage) => ORDER.indexOf(a) <= ORDER.indexOf(b);
 
 const cancelled = () => new DOMException("cancelled", "AbortError");
+
+/** Each project's files on a training host, by host address and project:
+ *  what its last job there left, for the next one to take over. Lost with
+ *  the page; the next job then uploads again. */
+const hostSessions = new Map<string, HostSession>();
 
 /** Events for one stage, with progress throttled to ~15 per second. */
 function reporter(emit: (e: JobEvent) => void, stage: Stage, signal: AbortSignal) {
@@ -98,6 +104,23 @@ async function run(cfg: JobConfig, emit: (e: JobEvent) => void, signal: AbortSig
   }
   if (to === "frames") return null;
 
+  // On a training host when one is chosen (docs/host.md): the training, and
+  // with "Cutout and poses on the host" those two stages as well, each as a
+  // job on the host over frames uploaded once. Frames, the pose check and
+  // everything after training stay in the browser.
+  const remote = cfg.trainHost && cfg.trainHost.backend !== "browser" ? cfg.trainHost : null;
+  const sessionKey = `${remote?.url}|${l.root}`;
+  const session = remote?.hostStages ? (hostSessions.get(sessionKey) ?? hostSessions.set(sessionKey, {}).get(sessionKey)!) : null;
+  let asked: Awaited<ReturnType<typeof hostStages>> | undefined;
+  /** Can the host run this stage? Says in the log when it was asked to and can't. */
+  const onHost = async (stage: "cutout" | "poses" | "alpha", log: (line: string) => void) => {
+    if (!remote || !session) return false;
+    if (asked === undefined) asked = await hostStages(remote, signal);
+    const s = asked?.[stage];
+    if (!s?.ok && stage !== "alpha") log(`${stage} in this browser: ${s?.detail ?? "the host is unreachable or an older version"}`);
+    return !!s?.ok;
+  };
+
   // ---------- 2. Masks (optional) ----------
   const m = cfg.masks;
   if (before(from, "masks")) {
@@ -108,10 +131,17 @@ async function run(cfg: JobConfig, emit: (e: JobEvent) => void, signal: AbortSig
       rep.progress(0, { key: "masks.detecting" });
       await remove(l.masks);
       const origin = new Map(state.frames.map((f) => [f.path.split("/").pop()!, { time: f.source ? null : f.time, source: f.source }]));
-      const stats =
-        m.method === "external"
-          ? await attachedMasks(l.root, state.frames, rep.log, rep.progress)
-          : await makeMasks(await dirAt(l.images), await dirAt(l.masks, true), m, rep.log, rep.progress, origin);
+      let stats: MaskStats;
+      if (m.method === "rmbg" && (await onHost("cutout", rep.log))) {
+        const made = await cutoutRemote(opfsFolder(await dirAt(l.images), IMAGE_EXT), remote!, session!, rep, signal);
+        for (const mask of made.masks) await writeFile(`${l.masks}/${mask.name}`, mask.data);
+        stats = made.stats;
+      } else {
+        stats =
+          m.method === "external"
+            ? await attachedMasks(l.root, state.frames, rep.log, rep.progress)
+            : await makeMasks(await dirAt(l.images), await dirAt(l.masks, true), m, rep.log, rep.progress, origin);
+      }
       await publishDir(l.masks, /\.png$/i);
       rep.progress(1, m.method === "chroma" ? { key: "masks.doneChroma", args: { n: stats.count } } : { key: "masks.done", args: { n: stats.count, backend: stats.backend } });
       state = { ...state, masks: stats, masksDir: l.masks };
@@ -142,35 +172,50 @@ async function run(cfg: JobConfig, emit: (e: JobEvent) => void, signal: AbortSig
     const t = performance.now();
     const rep = reporter(emit, "poses", signal);
     await remove(`${l.dataset}/sparse`);
-    const sfm = await runSfm(
-      await dirAt(l.dataset),
-      {
-        ...DEFAULT_SFM,
-        estimator: cfg.poses.estimator,
-        window: cfg.poses.matchWindow,
-        closedLoop: cfg.poses.closedLoop,
-        flatOrbit: cfg.poses.flatOrbit,
-        fillMissing: cfg.poses.fillMissing,
-        times: new Map(state.frames.filter((f) => !f.source).map((f) => [f.path.split("/").pop()!, f.time])),
-        masksDir: m.enabled && m.forPoses ? await dirAt(l.masks) : undefined,
+    let stats: ModelStats;
+    if (await onHost("poses", rep.log)) {
+      const made = await posesRemote(
+        opfsFolder(await dirAt(l.images), IMAGE_EXT),
+        m.enabled && m.forPoses ? opfsFolder(await dirAt(l.masks), /\.png$/i) : null,
+        { window: cfg.poses.matchWindow, closedLoop: cfg.poses.closedLoop, flatOrbit: cfg.poses.flatOrbit, fillMissing: cfg.poses.fillMissing },
+        remote!,
+        session!,
+        rep,
         signal,
-      },
-      rep.log,
-      rep.progress,
-    );
-    await writeModel(await dirAt(l.dataset), sfm.files);
-    const s = sfm.model.stats;
-    const stats: ModelStats = {
-      registered: Number(s.registered),
-      total: Number(s.total),
-      points: Number(s.points),
-      reprojectionError: Number(s.meanError),
-      mapper: [s.mapper === "colmap" ? "COLMAP global mapper (browser)" : "incremental SfM (browser)", s.flat ? "flat orbit" : null]
-        .filter(Boolean)
-        .join(" · "),
-      inferred: Number(s.inferred ?? 0),
-      refined: Number(s.refined ?? 0),
-    };
+      );
+      await writeModel(await dirAt(l.dataset), made.files);
+      stats = made.stats;
+    } else {
+      const sfm = await runSfm(
+        await dirAt(l.dataset),
+        {
+          ...DEFAULT_SFM,
+          estimator: cfg.poses.estimator,
+          window: cfg.poses.matchWindow,
+          closedLoop: cfg.poses.closedLoop,
+          flatOrbit: cfg.poses.flatOrbit,
+          fillMissing: cfg.poses.fillMissing,
+          times: new Map(state.frames.filter((f) => !f.source).map((f) => [f.path.split("/").pop()!, f.time])),
+          masksDir: m.enabled && m.forPoses ? await dirAt(l.masks) : undefined,
+          signal,
+        },
+        rep.log,
+        rep.progress,
+      );
+      await writeModel(await dirAt(l.dataset), sfm.files);
+      const s = sfm.model.stats;
+      stats = {
+        registered: Number(s.registered),
+        total: Number(s.total),
+        points: Number(s.points),
+        reprojectionError: Number(s.meanError),
+        mapper: [s.mapper === "colmap" ? "COLMAP global mapper (browser)" : "incremental SfM (browser)", s.flat ? "flat orbit" : null]
+          .filter(Boolean)
+          .join(" · "),
+        inferred: Number(s.inferred ?? 0),
+        refined: Number(s.refined ?? 0),
+      };
+    }
     if (stats.registered < 3) throw new Error(`only ${stats.registered} cameras registered; the video can't be reconstructed`);
     // Consistency check (and correction) against the masks. If it fails, the
     // poses stay usable: the model is only rewritten once the rounds are done.
@@ -203,7 +248,11 @@ async function run(cfg: JobConfig, emit: (e: JobEvent) => void, signal: AbortSig
   const total = Math.max(cfg.train.totalSteps, 1);
   let dataset = l.dataset;
   await remove(l.alpha);
-  if (m.enabled) {
+  // The host cuts the images out itself, from the frames it has and the
+  // masks: far less to upload than the cut-out images. (Not with despill,
+  // which only the browser does.)
+  const alphaOnHost = m.enabled && !(m.despill && m.method === "chroma") && (await onHost("alpha", rep.log));
+  if (m.enabled && !alphaOnHost) {
     rep.progress(0, { key: "train.alphaDataset" });
     dataset = l.alpha;
     await buildAlphaDataset(l.root, m, rep.log, (msg) => rep.progress(0, msg));
@@ -234,11 +283,17 @@ async function run(cfg: JobConfig, emit: (e: JobEvent) => void, signal: AbortSig
     },
     log: rep.log,
   };
-  // On a training host when one is chosen (docs/host.md); everything before
-  // and after this stage stays in the browser.
-  const remote = cfg.trainHost && cfg.trainHost.backend !== "browser" ? cfg.trainHost : null;
   const result = remote
-    ? await trainRemote(opfsDataset(await dirAt(dataset)), cfg.train, m.enabled, remote, events, signal)
+    ? alphaOnHost
+      ? await trainRemote(
+          joined([
+            { prefix: "", files: opfsDataset(await dirAt(l.dataset)) },
+            { prefix: "masks/", files: opfsFolder(await dirAt(l.masks), /\.png$/i) },
+          ]),
+          cfg.train, m.enabled, remote, events, signal, undefined, undefined, { session: session!, alphaFromMasks: true },
+        )
+      : // Cut-out images made here are a dataset of their own, not the project's frames.
+        await trainRemote(opfsDataset(await dirAt(dataset)), cfg.train, m.enabled, remote, events, signal, undefined, undefined, session && !m.enabled ? { session } : {})
     : { ply: await train(await dirAt(dataset), cfg.train, m.enabled, events, signal), poses: [] };
   publish(l.finalPly, await writeFile(l.finalPly, result.ply as BufferSource));
   // The trainer refined the cameras: the project takes them, so that whatever

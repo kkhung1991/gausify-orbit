@@ -150,6 +150,9 @@ export const es: Messages = {
     gsplatClassicHint: "densificación de 3DGS: crece por gradiente hasta el máx. de splats y poda; más rápido y con splats mucho más pequeños",
     gsplatRefineCameras: "Refinar las cámaras",
     gsplatRefineCamerasHint: "cada cámara se ajusta un poco durante el entrenamiento; recupera casi toda la calidad perdida por poses ligeramente erróneas, como las de videos generados por IA",
+    hostStages: "Recorte y poses en el host",
+    hostStagesHint: "los fotogramas se suben una vez, y el host recorta el sujeto (RMBG) y estima las cámaras (COLMAP) en su GPU; este equipo solo extrae los fotogramas y sigue el proceso",
+    hostStagesMissing: (what: string) => `Este host aún no puede: ${what}`,
     hostUrl: "Dirección del host",
     hostUrlHint: "dónde está corriendo host/server.mjs",
     hostTest: "Probar",
@@ -740,6 +743,8 @@ export const es: Messages = {
     "train.hostUploading": (a: Args) => `Subiendo el dataset al host ${a.i}/${a.n}`,
     "train.hostQueued": (a: Args) => (Number(a.ahead) > 0 ? `En la cola del host · ${a.ahead} por delante` : "En la cola del host · el siguiente"),
     "train.hostDownloading": () => "Descargando el splat del host",
+    "host.uploading": (a: Args) => `Subiendo al host ${a.i}/${a.n}`,
+    "host.downloading": () => "Descargando del host",
     "train.done": () => "Entrenamiento terminado",
 
     "retouch.dataset": (a: Args) => `Armando el dataset del retoque ${a.i}/${a.n}`,

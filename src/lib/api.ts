@@ -226,7 +226,8 @@ export interface TrainOptions {
 
 /** Where the Training stage runs: Brush in this browser (WebGPU), or on a
  *  training host (host/server.mjs, docs/host.md) with native Brush (Vulkan)
- *  or gsplat (CUDA). Frames, masks and poses always run in the browser. */
+ *  or gsplat (CUDA). Frames always run in the browser; the cutout and the
+ *  poses too, unless `hostStages` hands them to the host. */
 export type TrainBackend = "browser" | "brush" | "gsplat";
 export const TRAIN_BACKENDS: TrainBackend[] = ["browser", "brush", "gsplat"];
 
@@ -246,6 +247,9 @@ export interface TrainHost {
   /** gsplat lets each training camera move a little while it trains, for
    *  poses that are slightly off (generated videos above all). Missing = on. */
   gsplatRefineCameras?: boolean;
+  /** Also run the cutout (RMBG) and the camera poses (COLMAP) on the host,
+   *  from frames uploaded once, when the host can. Missing = off. */
+  hostStages?: boolean;
 }
 
 export type GsplatStrategy = "mcmc" | "classic";

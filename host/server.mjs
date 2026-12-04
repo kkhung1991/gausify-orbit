@@ -3,7 +3,9 @@
 // Gausify Orbit page that chose "Brush on the host" or "gsplat on the host"
 // (docs/host.md). The page uploads the dataset, follows the run and downloads
 // the splat; each job gets a GPU of its own, so two GPUs train two jobs at
-// once.
+// once. With "Cutout and poses on the host" the page uploads its frames once
+// and the host also cuts the subject out (host/cutout.py) and estimates the
+// cameras (host/poses.py), each as a job of its own on the same files.
 //
 //   node host/server.mjs [--port 1441] [--listen 127.0.0.1] [--token <secret>]
 //                        [--gpus 0,1] [--jobs-per-gpu 1] [--work <folder>]
@@ -25,16 +27,16 @@
 //   developing the integration.
 
 import { spawn, execFile } from "node:child_process";
-import { randomUUID, timingSafeEqual } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { checkVulkanPin, detectGpus, GpuPool, pinEnv, refreshMemory } from "./gpus.mjs";
-import { BRUSH_ENV, brushArgs, gsplatArgs, gsplatIgnored, listSnapshots, parseBrushLine, parseGsplatLine } from "./trainers.mjs";
+import { alphaArgs, BRUSH_ENV, brushArgs, cutoutArgs, gsplatArgs, gsplatIgnored, listSnapshots, parseBrushLine, parseGsplatLine, posesArgs, posesIgnored } from "./trainers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(await readFile(join(here, "..", "package.json"), "utf8")).version;
@@ -70,6 +72,11 @@ export async function createHost(o = {}) {
 
   /** @type {Map<string, any>} */
   const jobs = new Map();
+  /** The files of a project, shared by its jobs (cutout, poses, training) so
+   *  that the frames are uploaded once: id → { id, dir, jobs }. It goes when
+   *  its last job does.
+   *  @type {Map<string, { id: string, dir: string, jobs: Set<string> }>} */
+  const spaces = new Map();
 
   // ---------- trainers ----------
 
@@ -98,23 +105,53 @@ export async function createHost(o = {}) {
     return (backendsCache = b);
   }
 
+  let stagesCache = null;
+  /** Which stages besides training this host can run (cached). `alpha`:
+   *  building a cutout's training images from frames and masks, so the page
+   *  doesn't upload them. */
+  async function stages(fresh = false) {
+    if (stagesCache && !fresh) return stagesCache;
+    const [cut, pose, alpha] = await Promise.all([
+      run(opts.python, ["-c", "import onnxruntime as o, numpy, PIL; print(o.__version__, int('CUDAExecutionProvider' in o.get_available_providers()))"]),
+      run(opts.python, ["-c", "import pycolmap as p; print(p.__version__, int(bool(getattr(p, 'has_cuda', False))))"]),
+      run(opts.python, ["-c", "import numpy, PIL"]),
+    ]);
+    const where = (r) => (r.out.split("\n").pop().split(" ")[1] === "1" ? "on the GPU" : "on the CPU (no CUDA build)");
+    const s = {
+      cutout: cut.ok ? { ok: true, detail: `RMBG-1.4 with onnxruntime ${cut.out.split("\n").pop().split(" ")[0]}, ${where(cut)}` } : { ok: false, detail: `${opts.python} can't import onnxruntime: run "pnpm host:setup"` },
+      poses: pose.ok ? { ok: true, detail: `COLMAP ${pose.out.split("\n").pop().split(" ")[0]}, features and matching ${where(pose)}` } : { ok: false, detail: `${opts.python} can't import pycolmap: run "pnpm host:setup"` },
+      alpha: alpha.ok ? { ok: true, detail: "cutout training images are built here from frames and masks" } : { ok: false, detail: `${opts.python} can't import numpy and pillow` },
+    };
+    if (opts.fake) for (const k of Object.keys(s)) if (!s[k].ok) s[k] = { ok: true, detail: "a stand-in, for developing the integration" };
+    return (stagesCache = s);
+  }
+
+  /** Command, pinned environment and line parser of a cutout or poses job. */
+  function stageOf(job, gpu) {
+    if (job.backend === "fake") return { cmd: process.execPath, args: [join(here, "fake-stage.mjs"), job.kind, job.data], env: {}, parse: parseGsplatLine };
+    const env = { ...pinEnv("cuda", gpu), PYTHONUNBUFFERED: "1" };
+    if (job.kind === "cutout") return { cmd: opts.python, args: ["-u", ...cutoutArgs(join(here, "cutout.py"), job.data)], env, parse: parseGsplatLine };
+    return { cmd: opts.python, args: ["-u", ...posesArgs(join(here, "poses.py"), job.data, job.options)], env, parse: parseGsplatLine };
+  }
+
   /** Command, pinned environment and line parser of a job's trainer. */
   function trainerOf(job, gpu) {
     const out = join(job.dir, "out");
+    const dataset = job.alphaFromMasks && job.backend !== "fake" ? join(job.dir, "alpha") : job.data;
     const total = Math.max(1, Math.round(Number(job.options.totalSteps) || 1));
     const every = Math.round(Number(job.options.exportEvery) || 0) || total;
     switch (job.backend) {
       case "brush":
-        return { cmd: opts.brush, args: brushArgs(join(job.dir, "dataset"), out, job.brushConfig, every), env: { ...BRUSH_ENV, ...pinEnv("wgpu", gpu) }, parse: parseBrushLine };
+        return { cmd: opts.brush, args: brushArgs(dataset, out, job.brushConfig, every), env: { ...BRUSH_ENV, ...pinEnv("wgpu", gpu) }, parse: parseBrushLine };
       case "gsplat":
         return {
           cmd: opts.python,
-          args: ["-u", ...gsplatArgs(join(here, "train_gsplat.py"), join(job.dir, "dataset"), out, job.options, job.masked, job.gsplatStrategy, job.gsplatRefineCameras)],
+          args: ["-u", ...gsplatArgs(join(here, "train_gsplat.py"), dataset, out, job.options, job.masked, job.gsplatStrategy, job.gsplatRefineCameras)],
           env: { ...pinEnv("cuda", gpu), PYTHONUNBUFFERED: "1" },
           parse: parseGsplatLine,
         };
       case "fake":
-        return { cmd: process.execPath, args: [join(here, "fake-trainer.mjs"), join(job.dir, "dataset"), out, String(total), String(every)], env: {}, parse: parseGsplatLine };
+        return { cmd: process.execPath, args: [join(here, "fake-trainer.mjs"), dataset, out, String(total), String(every)], env: {}, parse: parseGsplatLine };
     }
     throw new Error(`unknown trainer "${job.backend}"`);
   }
@@ -136,7 +173,16 @@ export async function createHost(o = {}) {
 
   function remove(job) {
     jobs.delete(job.id);
-    const rm = () => rmSync(job.dir, { recursive: true, force: true });
+    const space = spaces.get(job.space);
+    space?.jobs.delete(job.id);
+    const rm = () => {
+      rmSync(job.dir, { recursive: true, force: true });
+      // The project's files go with its last job.
+      if (space && space.jobs.size === 0) {
+        spaces.delete(space.id);
+        rmSync(space.dir, { recursive: true, force: true });
+      }
+    };
     // A trainer still shutting down would write into the folder again.
     if (job.proc && job.proc.exitCode == null && job.proc.signalCode == null) job.proc.once("close", rm);
     else rm();
@@ -174,25 +220,61 @@ export async function createHost(o = {}) {
 
   async function start(job) {
     if (job.state !== "created") throw httpError(409, "job already started");
-    const available = await backends();
-    if (!available[job.backend]?.ok) throw httpError(400, available[job.backend]?.detail ?? `unknown trainer "${job.backend}"`);
-    if (!existsSync(join(job.dir, "dataset", "sparse", "0", "images.bin"))) throw httpError(400, "the dataset has no sparse/0/images.bin");
+    const hasImages = existsSync(join(job.data, "images")) && readdirSync(join(job.data, "images")).length > 0;
+    if (job.kind === "train") {
+      const available = await backends();
+      if (!available[job.backend]?.ok) throw httpError(400, available[job.backend]?.detail ?? `unknown trainer "${job.backend}"`);
+      if (!existsSync(join(job.data, "sparse", "0", "images.bin"))) throw httpError(400, "the dataset has no sparse/0/images.bin");
+      if (job.alphaFromMasks) {
+        if (!(await stages()).alpha.ok) throw httpError(400, (await stages()).alpha.detail);
+        if (!existsSync(join(job.data, "masks"))) throw httpError(400, "the dataset has no masks/ to cut the images out with");
+      }
+    } else {
+      if (job.backend !== "fake" && !(await stages())[job.kind].ok) throw httpError(400, (await stages())[job.kind].detail);
+      if (!hasImages) throw httpError(400, "the dataset has no images/");
+    }
     job.state = "queued";
     const gpuPromise = pool.acquire(job.id, job.gpuWanted);
     const ahead = pool.position(job.id);
     if (ahead >= 0) emit(job, { t: "queued", ahead });
     void gpuPromise.then(
-      (gpu) => launch(job, gpu),
+      (gpu) => launch(job, gpu).catch((e) => finish(job, "failed", { t: "failed", error: e.message })),
       () => {}, // cancelled while waiting
     );
   }
 
-  function launch(job, gpu) {
+  /** Runs one process of a job, its output lines parsed into events for
+   *  `onEvent`; resolves with how it ended and the last log lines. */
+  function runProcess(job, t, onEvent) {
+    return new Promise((done) => {
+      const proc = spawn(t.cmd, t.args, { env: { ...process.env, ...t.env }, stdio: ["ignore", "pipe", "pipe"] });
+      job.proc = proc;
+      const tail = [];
+      const onLine = (raw) => {
+        const e = t.parse(raw);
+        if (!e) return;
+        if (e.t === "log") {
+          tail.push(e.line);
+          if (tail.length > 30) tail.shift();
+        }
+        onEvent(e);
+      };
+      createInterface({ input: proc.stdout }).on("line", onLine);
+      createInterface({ input: proc.stderr }).on("line", onLine);
+      proc.on("error", (e) => done({ error: `couldn't start ${t.cmd}: ${e.message}`, tail }));
+      proc.on("close", (code, signal) => done({ code, signal, tail }));
+    });
+  }
+
+  const ended = (what, r) => r.error ?? [`${what} exited with ${r.signal ?? `code ${r.code}`}`, ...r.tail.slice(-8)].join("\n");
+
+  async function launch(job, gpu) {
     if (job.state !== "queued") return pool.release(job.id);
     job.state = "running";
     job.gpu = gpu.index;
     job.startedAt = Date.now();
-    emit(job, { t: "started", gpu: gpu.index, gpuName: gpu.name, backend: job.backend });
+    emit(job, { t: "started", gpu: gpu.index, gpuName: gpu.name, backend: job.backend, kind: job.kind });
+    if (job.kind !== "train") return launchStage(job, gpu);
     if (job.backend === "gsplat") {
       const ignored = gsplatIgnored(job.options);
       if (ignored.length) emit(job, { t: "log", line: `not available with gsplat, ignored: ${ignored.join(", ")}` });
@@ -204,16 +286,18 @@ export async function createHost(o = {}) {
       return finish(job, "failed", { t: "failed", error: e.message });
     }
     mkdirSync(join(job.dir, "out"), { recursive: true });
-    const proc = spawn(t.cmd, t.args, { env: { ...process.env, ...t.env }, stdio: ["ignore", "pipe", "pipe"] });
-    job.proc = proc;
-    const tail = [];
-    const onLine = (raw) => {
-      const e = t.parse(raw);
-      if (!e) return;
-      if (e.t === "log") {
-        tail.push(e.line);
-        if (tail.length > 30) tail.shift();
-      }
+    if (job.alphaFromMasks && job.backend !== "fake") {
+      // The cutout's training images, made here from the frames and masks
+      // instead of uploaded.
+      const made = await runProcess(job, { cmd: opts.python, args: ["-u", ...alphaArgs(join(here, "cutout.py"), job.data, join(job.dir, "alpha"))], env: {}, parse: parseGsplatLine }, (e) => {
+        if (e.t === "progress") emit(job, { ...e, phase: "alpha" });
+        else if (e.t === "log") emit(job, e);
+      });
+      if (job.state !== "running") return;
+      if (made.error || made.code !== 0) return finish(job, "failed", { t: "failed", error: ended("building the cutout images", made) });
+    }
+    const watch = setInterval(() => job.state === "running" && scanSnapshots(job), 500);
+    const r = await runProcess(job, t, (e) => {
       if (e.t === "step") {
         // A step line without a splat count keeps the last one known.
         if (e.splats != null) job.splats = e.splats;
@@ -223,29 +307,37 @@ export async function createHost(o = {}) {
       // Snapshots and the end are read from disk and the exit code instead.
       if (e.t === "snapshot" || e.t === "done") return;
       emit(job, e);
-    };
-    const watch = setInterval(() => job.state === "running" && scanSnapshots(job), 500);
-    createInterface({ input: proc.stdout }).on("line", onLine);
-    createInterface({ input: proc.stderr }).on("line", onLine);
-    proc.on("error", (e) => {
-      clearInterval(watch);
-      finish(job, "failed", { t: "failed", error: `couldn't start ${t.cmd}: ${e.message}` });
     });
-    proc.on("close", (code, signal) => {
-      clearInterval(watch);
-      if (job.state !== "running") return;
-      const last = scanSnapshots(job, true).at(-1);
-      // Both trainers export at the last step; the last file is the result.
-      if (code === 0 && last) {
-        job.result = last.path;
-        // Cameras the trainer refined, for the page to write back to its project.
-        const poses = join(job.dir, "out", "cameras_refined.json");
-        job.poses = existsSync(poses) ? poses : null;
-        return finish(job, "done", { t: "done", iter: last.iter, seconds: (Date.now() - job.startedAt) / 1000, bytes: statSync(last.path).size, poses: !!job.poses });
-      }
-      const why = code === 0 ? "the trainer ended without the final splat" : `the trainer exited with ${signal ?? `code ${code}`}`;
-      finish(job, "failed", { t: "failed", error: [why, ...tail.slice(-8)].join("\n") });
+    clearInterval(watch);
+    if (job.state !== "running") return;
+    if (r.error) return finish(job, "failed", { t: "failed", error: r.error });
+    const last = scanSnapshots(job, true).at(-1);
+    // Both trainers export at the last step; the last file is the result.
+    if (r.code === 0 && last) {
+      job.result = last.path;
+      // Cameras the trainer refined, for the page to write back to its project.
+      const poses = join(job.dir, "out", "cameras_refined.json");
+      job.poses = existsSync(poses) ? poses : null;
+      return finish(job, "done", { t: "done", iter: last.iter, seconds: (Date.now() - job.startedAt) / 1000, bytes: statSync(last.path).size, poses: !!job.poses });
+    }
+    finish(job, "failed", { t: "failed", error: r.code === 0 ? "the trainer ended without the final splat" : ended("the trainer", r) });
+  }
+
+  /** A cutout or poses job: the script writes into the project's files
+   *  (masks/, sparse/0) and prints what it made as its `result` line. */
+  async function launchStage(job, gpu) {
+    if (job.kind === "poses") {
+      const ignored = posesIgnored(job.options);
+      if (ignored.length) emit(job, { t: "log", line: `not available with COLMAP on the host, ignored: ${ignored.join(", ")}` });
+    }
+    let summary = null;
+    const r = await runProcess(job, stageOf(job, gpu), (e) => {
+      if (e.t === "result") summary = e;
+      else emit(job, e);
     });
+    if (job.state !== "running") return;
+    if (r.error || r.code !== 0 || !summary) return finish(job, "failed", { t: "failed", error: r.code === 0 && !r.error ? `the ${job.kind} script ended without a result` : ended(`the ${job.kind} script`, r) });
+    finish(job, "done", { ...summary, t: "done", kind: job.kind, seconds: (Date.now() - job.startedAt) / 1000 });
   }
 
   // Abandoned and expired jobs.
@@ -321,6 +413,7 @@ export async function createHost(o = {}) {
       jobsPerGpu: opts.perGpu,
       abandonAfterS: Math.round(opts.abandonedMs / 1000),
       backends: await backends(),
+      stages: await stages(),
       queued: pool.waiting.length,
     };
   }
@@ -369,30 +462,46 @@ export async function createHost(o = {}) {
 
     if (path === "/api/jobs" && req.method === "POST") {
       const b = JSON.parse((await body(req)).toString("utf8") || "{}");
+      const kind = b.kind ?? "train";
+      if (!["train", "cutout", "poses"].includes(kind)) throw httpError(400, `unknown kind of job "${kind}"`);
       if (!["brush", "gsplat", "fake"].includes(b.backend) || (b.backend === "fake" && !opts.fake)) throw httpError(400, `unknown trainer "${b.backend}"`);
-      if (!b.options || typeof b.options !== "object") throw httpError(400, "missing training options");
+      if (!b.options || typeof b.options !== "object") throw httpError(400, kind === "train" ? "missing training options" : "missing options");
       let gpuWanted;
       try {
         gpuWanted = pool.normalize(b.gpu);
       } catch (e) {
         throw httpError(400, e.message);
       }
+      // The project's files: an earlier job's, or new ones.
+      let space = null;
+      if (b.workspace != null) {
+        space = spaces.get(String(b.workspace));
+        if (!space) throw httpError(404, "no such workspace (the host forgets the files of jobs it restarted over, or left unattended)");
+      }
       const id = randomUUID();
       const dir = join(opts.work, id);
-      await mkdir(join(dir, "dataset"), { recursive: true });
+      if (!space) {
+        const sid = randomUUID();
+        space = { id: sid, dir: join(opts.work, `files-${sid}`), jobs: new Set() };
+        spaces.set(sid, space);
+      }
+      space.jobs.add(id);
+      await mkdir(dir, { recursive: true });
+      await mkdir(space.dir, { recursive: true });
       const job = {
-        id, dir, backend: b.backend, gpuWanted, masked: !!b.masked, options: b.options, brushConfig: b.brushConfig && typeof b.brushConfig === "object" ? b.brushConfig : {}, gsplatStrategy: b.gsplatStrategy === "classic" ? "classic" : "mcmc", gsplatRefineCameras: b.gsplatRefineCameras === true,
+        id, dir, kind, space: space.id, data: space.dir, alphaFromMasks: kind === "train" && b.alphaFromMasks === true,
+        backend: b.backend, gpuWanted, masked: !!b.masked, options: b.options, brushConfig: b.brushConfig && typeof b.brushConfig === "object" ? b.brushConfig : {}, gsplatStrategy: b.gsplatStrategy === "classic" ? "classic" : "mcmc", gsplatRefineCameras: b.gsplatRefineCameras === true,
         state: "created", events: [], waiters: [], seenAt: Date.now(), endedAt: null, startedAt: null, gpu: null, proc: null, iter: 0, splats: 0, lastSnapshot: 0, pendingSnapshot: null, result: null, poses: null,
       };
+      jobs.set(id, job);
       // Bad options fail here, not after the upload.
       try {
-        if (job.backend === "brush") brushArgs("", "", job.brushConfig, 1);
+        if (kind === "train" && job.backend === "brush") brushArgs("", "", job.brushConfig, 1);
       } catch (e) {
-        rmSync(dir, { recursive: true, force: true });
+        remove(job);
         throw httpError(400, e.message);
       }
-      jobs.set(id, job);
-      return json(req, res, 200, { id });
+      return json(req, res, 200, { id, workspace: space.id });
     }
 
     const m = /^\/api\/jobs\/([0-9a-f-]{36})(\/.*)?$/.exec(path);
@@ -409,7 +518,7 @@ export async function createHost(o = {}) {
 
     if (sub.startsWith("/files/") && req.method === "PUT") {
       if (job.state !== "created") throw httpError(409, "job already started");
-      const dest = inside(join(job.dir, "dataset"), decodeURIComponent(sub.slice("/files/".length)));
+      const dest = inside(job.data, decodeURIComponent(sub.slice("/files/".length)));
       if (Number(req.headers["content-length"] ?? 0) > MAX_UPLOAD) throw httpError(413, "file too large");
       await mkdir(dirname(dest), { recursive: true });
       await new Promise((ok, fail) => {
@@ -421,6 +530,41 @@ export async function createHost(o = {}) {
         req.on("aborted", () => fail(httpError(400, "upload interrupted")));
       });
       return json(req, res, 200, {});
+    }
+
+    // What the project's files hold, so that the page uploads only what is
+    // missing and downloads what a stage made.
+    if (sub === "/files" && req.method === "GET") {
+      const list = [];
+      const walk = (dir, prefix) => {
+        for (const d of readdirSync(dir, { withFileTypes: true })) {
+          if (d.isDirectory()) walk(join(dir, d.name), `${prefix}${d.name}/`);
+          else if (d.isFile()) list.push({ path: `${prefix}${d.name}`, size: statSync(join(dir, d.name)).size });
+        }
+      };
+      walk(job.data, "");
+      // With their contents' hash: a frame of the same size isn't always the same frame.
+      for (const f of list) f.sha1 = createHash("sha1").update(await readFile(join(job.data, f.path))).digest("hex");
+      return json(req, res, 200, { files: list });
+    }
+
+    if (sub.startsWith("/files/") && req.method === "GET") {
+      const file = inside(job.data, decodeURIComponent(sub.slice("/files/".length)));
+      if (!existsSync(file) || !statSync(file).isFile()) throw httpError(404, "no such file");
+      return sendFile(req, res, file, "application/octet-stream");
+    }
+
+    if (sub.startsWith("/files/") && req.method === "DELETE") {
+      if (job.state !== "created") throw httpError(409, "job already started");
+      await rm(inside(job.data, decodeURIComponent(sub.slice("/files/".length))), { force: true });
+      return json(req, res, 200, {});
+    }
+
+    // Stops the job; unlike DELETE, the job and its project files stay, for
+    // the next job of the same project.
+    if (sub === "/cancel" && req.method === "POST") {
+      cancel(job);
+      return json(req, res, 200, { state: job.state });
     }
 
     if (sub === "/start" && req.method === "POST") {
@@ -474,6 +618,8 @@ export async function createHost(o = {}) {
     jobs,
     info,
     backends,
+    stages,
+    spaces,
     close() {
       clearInterval(sweep);
       for (const job of [...jobs.values()]) {
@@ -514,6 +660,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   console.log(`Gausify Orbit training host ${VERSION}`);
   for (const g of host.gpus) console.log(`  GPU ${g.index}: ${g.name}${g.memoryMb ? ` · ${(g.memoryMb / 1024).toFixed(0)} GB` : ""}${g.pci ? ` · ${g.pci}` : ""}`);
   for (const [name, s] of Object.entries(b)) console.log(`  ${s.ok ? "✓" : "✗"} ${name}: ${s.detail}`);
+  for (const [name, s] of Object.entries(await host.stages())) if (name !== "alpha") console.log(`  ${s.ok ? "✓" : "✗"} ${name} on the host: ${s.detail}`);
 
   if (flag("check")) {
     const pin = await checkVulkanPin(host.gpus);

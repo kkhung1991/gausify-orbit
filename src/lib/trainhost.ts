@@ -6,7 +6,7 @@ import { GSPLAT_STRATEGIES, TRAIN_BACKENDS, type GsplatStrategy, type TrainHost 
 
 const STORE_KEY = "splatforge.trainHost.v1";
 
-export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true };
+export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false };
 
 export function parseTrainHost(raw: unknown): TrainHost {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<TrainHost>;
@@ -17,6 +17,7 @@ export function parseTrainHost(raw: unknown): TrainHost {
     gpu: typeof r.gpu === "number" && Number.isInteger(r.gpu) && r.gpu >= 0 ? r.gpu : "auto",
     gsplatStrategy: GSPLAT_STRATEGIES.includes(r.gsplatStrategy!) ? r.gsplatStrategy! : "mcmc",
     gsplatRefineCameras: r.gsplatRefineCameras !== false,
+    hostStages: r.hostStages === true,
   };
 }
 
@@ -71,6 +72,9 @@ export interface HostInfo {
   jobsPerGpu: number;
   /** Seconds the host keeps a job nobody asks about (absent on older hosts). */
   abandonAfterS?: number;
+  /** What the host can do besides training (absent on older hosts): the
+   *  cutout, the poses, and building a cutout's training images itself. */
+  stages?: Partial<Record<"cutout" | "poses" | "alpha", { ok: boolean; detail: string }>>;
   /** Trainers installed on the host; `detail` says what is missing. */
   backends: Record<string, { ok: boolean; detail: string }>;
   queued: number;
@@ -79,13 +83,16 @@ export interface HostInfo {
 /** What the host reports while a job runs (host/server.mjs). */
 export type HostEvent =
   | { t: "queued"; ahead: number }
-  | { t: "started"; gpu: number; gpuName: string; backend: string }
+  | { t: "started"; gpu: number; gpuName: string; backend: string; kind?: HostJobKind }
+  | { t: "progress"; phase?: string; i: number; n: number }
   | { t: "dataset"; train: number; eval: number }
   | { t: "step"; iter: number; splats: number }
   | { t: "eval"; iter: number; psnr: number; ssim: number; psnr_as_posed?: number }
   | { t: "snapshot"; iter: number }
   | { t: "log"; line: string }
-  | { t: "done"; iter: number; seconds: number; bytes: number; poses?: boolean }
+  | { t: "done"; kind?: undefined; iter: number; seconds: number; bytes: number; poses?: boolean }
+  | { t: "done"; kind: "cutout"; count: number; meanCoverage: number; backend: string; seconds: number }
+  | { t: "done"; kind: "poses"; registered: number; total: number; points: number; meanError: number; focal: number; mapper: string; seconds: number }
   | { t: "failed"; error: string }
   | { t: "cancelled" };
 
@@ -130,12 +137,30 @@ export class TrainHostError extends Error {
   }
 }
 
+/** What a job on the host does; missing = "train". */
+export type HostJobKind = "train" | "cutout" | "poses";
+
+/** A file among a job's project files on the host. */
+export interface HostFile {
+  path: string;
+  size: number;
+  sha1: string;
+}
+
 export interface NewHostJob {
+  kind?: HostJobKind;
+  /** Use the project files of an earlier job (what `openJob` returned)
+   *  instead of new, empty ones. */
+  workspace?: string;
+  /** Training a cutout: the images are the frames, and the host cuts them
+   *  out with the masks in masks/ (needs the host's `alpha` stage). */
+  alphaFromMasks?: boolean;
   backend: "brush" | "gsplat" | "fake";
   gpu: number | "auto";
   /** The images carry the mask in their alpha. */
   masked: boolean;
-  /** The app's TrainOptions. */
+  /** The app's TrainOptions; for a poses job, its pose settings (`window`,
+   *  `closedLoop`, `masks`, `flatOrbit`, `fillMissing`); for a cutout, {}. */
   options: object;
   /** The same options in Brush's own keys (trainConfig). */
   brushConfig: Record<string, unknown>;
@@ -187,8 +212,33 @@ export class TrainHostClient {
   }
 
   async createJob(job: NewHostJob, signal?: AbortSignal): Promise<string> {
+    return (await this.openJob(job, signal)).id;
+  }
+
+  /** A new job and the id of its project files, which a later job can use
+   *  (`workspace`) while this one is still on the host. */
+  async openJob(job: NewHostJob, signal?: AbortSignal): Promise<{ id: string; workspace: string }> {
     const res = await this.req("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(job), signal });
-    return ((await res.json()) as { id: string }).id;
+    return (await res.json()) as { id: string; workspace: string };
+  }
+
+  /** The job's project files. */
+  async files(id: string, signal?: AbortSignal): Promise<HostFile[]> {
+    return ((await (await this.req(`/api/jobs/${id}/files`, { signal })).json()) as { files: HostFile[] }).files;
+  }
+
+  async download(id: string, path: string, signal?: AbortSignal): Promise<Blob> {
+    return (await this.req(`/api/jobs/${id}/files/${path.split("/").map(encodeURIComponent).join("/")}`, { signal })).blob();
+  }
+
+  /** Removes one of the job's project files (before the job starts). */
+  async unlink(id: string, path: string, signal?: AbortSignal): Promise<void> {
+    await this.req(`/api/jobs/${id}/files/${path.split("/").map(encodeURIComponent).join("/")}`, { method: "DELETE", signal });
+  }
+
+  /** Stops the job and frees its GPU; its files stay for the next job. */
+  async cancel(id: string, leaving = false): Promise<void> {
+    await this.req(`/api/jobs/${id}/cancel`, { method: "POST", keepalive: leaving });
   }
 
   /** `path` inside the dataset, e.g. "images/00001.jpg". */
