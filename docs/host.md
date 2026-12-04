@@ -15,7 +15,9 @@ With the two host options, frames, cutout and poses still run in the browser
 you are using (your laptop is fine); when the Training stage starts, the page
 uploads the dataset to the host, shows its progress and previews, and
 downloads the splat. Everything after that (export, mesh, retouch, share)
-works as usual.
+works as usual. **Cutout and poses on the host** moves those two stages to
+the host as well, so the browser only extracts the frames
+([below](#cutout-and-poses-on-the-host)).
 
 None of them splits one training run across GPUs: an orbit is a small scene,
 and one GPU trains it in minutes. Two GPUs train **two videos at once**: the
@@ -43,6 +45,7 @@ rest:
 | Both | the app's packages (`pnpm install`) | NVIDIA driver, Node 22.18+, pnpm, a C/C++ compiler |
 | Native Brush | `host/bin/brush`, built from the pinned commit and patches (~15 min, once) | Rust (rustup) |
 | gsplat | `host/.venv` with a PyTorch build matching the machine's CUDA toolkit, gsplat and its CUDA code compiled | Python 3 with venv, **the CUDA toolkit (`nvcc`)** |
+| Cutout and poses on the host | `onnxruntime-gpu` (below 1.27: later ones are built for CUDA 13) and `pycolmap-cuda12` in the same `host/.venv` (skipped with a note when they don't install) | `libsm6 libice6 libx11-6 libxext6`, which COLMAP's package loads |
 | The app | `dist-web`, the page with the **Train on** setting (Brush as WebAssembly, ~25 min, once; fetches `wasm-pack` with cargo) | Rust (rustup) |
 | Headless Chrome per GPU | | Chrome, `mesa-vulkan-drivers`, `vulkan-tools` |
 
@@ -112,6 +115,54 @@ need the other two. `node host/server.mjs --check` verifies the Chrome one
 with `vulkaninfo`: under each GPU's environment, Vulkan's first device must
 be that GPU. To see which GPU a job landed on, watch `nvidia-smi` while it
 trains.
+
+### Cutout and poses on the host
+
+On a laptop the cutout and the camera poses can take longer than the
+training does on the host. With **Cutout and poses on the host** (under
+**Train on**, off by default) they run there too:
+
+| Stage | In the browser | On the host |
+|---|---|---|
+| Frames | here, always | |
+| Cutout | RMBG-1.4 in WebGPU or WebAssembly | the same model through onnxruntime (`host/cutout.py`), with the same erosion and edge unmixing |
+| Poses | the app's estimators (AKAZE, …) | COLMAP through pycolmap (`host/poses.py`): SIFT on the GPU, the app's own list of image pairs, COLMAP's incremental mapper |
+| Pose check | here, always | |
+| Training | | as before |
+
+- **The frames go up once.** The host keeps them in a workspace for the
+  project; the cutout, the poses and the training are jobs on the same
+  files. Before each job the page compares what the host has (name and
+  SHA-1) with the project and uploads only what changed, so running a stage
+  again, or training again with other settings, uploads next to nothing.
+  The masks and the cameras come back and are stored in the project, as if
+  they had been made in the browser: the 3D views, the pose check and
+  training in the browser work on them unchanged.
+- **Each stage is a job** like a training: it takes a GPU, waits in the
+  queue when they are busy, survives a lost connection the same way and
+  stops when the page cancels or closes.
+- **Only the RMBG cutout moves.** With the keyed (colour) cutout or with no
+  cutout that stage stays in the browser, and so does everything on a host
+  that lacks a package: the host says what it can do, and the setting shows
+  what is missing.
+- **The cameras are COLMAP's, not the app's.** Different features and a
+  different mapper give slightly different cameras; the app's **Flat orbit**
+  and **Fill in missing cameras** have no counterpart in COLMAP and are
+  ignored (the log says so). Frames COLMAP can't register are left out, as
+  with the app's estimators without filling in.
+- The workspace is deleted when the page closes the project's last job or
+  the host forgets it (as for an abandoned job); the page then uploads the
+  frames again.
+
+`node host/server.mjs --check` prints a line for each (`✓ cutout on the
+host…`, `✓ poses on the host…`) or what is missing. The cutout model
+(RMBG-1.4, 176 MB) is downloaded from Hugging Face at the first cutout, to
+`~/.cache/gausify-orbit`. Both scripts also run by themselves:
+
+```bash
+host/.venv/bin/python host/cutout.py <images> <masks>
+host/.venv/bin/python host/poses.py <dataset> --masks <masks> --window 20
+```
 
 ### With gsplat
 

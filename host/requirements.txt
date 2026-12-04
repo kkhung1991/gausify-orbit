@@ -5,3 +5,7 @@ torch>=2.1
 gsplat>=1.4
 numpy
 pillow
+# Optional, for "Cutout and poses on the host" (host/cutout.py, host/poses.py);
+# setup.sh installs them when it can, next to the PyTorch it has installed:
+# "onnxruntime-gpu[cuda,cudnn]<1.27" (later ones are for CUDA 13) and
+# pycolmap-cuda12, which also needs libsm6 libice6 libx11-6 libxext6.

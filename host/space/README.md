@@ -15,7 +15,9 @@ short_description: Orbit videos to Gaussian Splats, trained on this Space's GPU
 
 Turns an orbit video into a Gaussian Splat. Frames, cutout and camera poses
 run in your browser (desktop Chrome or Edge with WebGPU); training runs on
-this Space's GPU with gsplat, and the splat comes back to the page.
+this Space's GPU with gsplat, and the splat comes back to the page. With
+"Cutout and poses on the host" the Space's GPU does those two as well and
+the browser only extracts and uploads the frames.
 
 - **Hardware:** on the free CPU tier the app works and trains in your browser
   ("Train on → This browser"). For gsplat pick a GPU under Settings → Space

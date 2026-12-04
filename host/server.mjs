@@ -109,6 +109,9 @@ export async function createHost(o = {}) {
   /** Which stages besides training this host can run (cached). `alpha`:
    *  building a cutout's training images from frames and masks, so the page
    *  doesn't upload them. */
+  /** The shared library a failed Python import names, if that is why. */
+  const missingLibrary = (out) => /(\S+\.so[.\d]*): cannot open shared object file/.exec(out)?.[1] ?? null;
+
   async function stages(fresh = false) {
     if (stagesCache && !fresh) return stagesCache;
     const [cut, pose, alpha] = await Promise.all([
@@ -119,7 +122,9 @@ export async function createHost(o = {}) {
     const where = (r) => (r.out.split("\n").pop().split(" ")[1] === "1" ? "on the GPU" : "on the CPU (no CUDA build)");
     const s = {
       cutout: cut.ok ? { ok: true, detail: `RMBG-1.4 with onnxruntime ${cut.out.split("\n").pop().split(" ")[0]}, ${where(cut)}` } : { ok: false, detail: `${opts.python} can't import onnxruntime: run "pnpm host:setup"` },
-      poses: pose.ok ? { ok: true, detail: `COLMAP ${pose.out.split("\n").pop().split(" ")[0]}, features and matching ${where(pose)}` } : { ok: false, detail: `${opts.python} can't import pycolmap: run "pnpm host:setup"` },
+      poses: pose.ok
+        ? { ok: true, detail: `COLMAP ${pose.out.split("\n").pop().split(" ")[0]}, features and matching ${where(pose)}` }
+        : { ok: false, detail: missingLibrary(pose.out) ? `pycolmap is installed but ${missingLibrary(pose.out)} is missing: sudo apt install libsm6 libice6 libx11-6 libxext6` : `${opts.python} can't import pycolmap: run "pnpm host:setup"` },
       alpha: alpha.ok ? { ok: true, detail: "cutout training images are built here from frames and masks" } : { ok: false, detail: `${opts.python} can't import numpy and pillow` },
     };
     if (opts.fake) for (const k of Object.keys(s)) if (!s[k].ok) s[k] = { ok: true, detail: "a stand-in, for developing the integration" };

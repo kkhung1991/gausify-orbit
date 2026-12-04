@@ -92,7 +92,13 @@ def build(folder, out, model, with_cutout, evenly=0):
         print("cutout: RMBG-1.4 on", device, flush=True)
     coverage = []
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(folder, "video.mp4"), "-fps_mode", "passthrough", "-start_number", "0", os.path.join(tmp, "%05d.png")], check=True)
+        # Every frame once, whatever its timestamp: -fps_mode from ffmpeg 5.1, -vsync before.
+        for sync in (["-fps_mode", "passthrough"], ["-vsync", "0"]):
+            done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", os.path.join(folder, "video.mp4"), *sync, "-start_number", "0", os.path.join(tmp, "%05d.png")], capture_output=True, text=True)
+            if done.returncode == 0:
+                break
+        else:
+            raise SystemExit(f"ffmpeg: {done.stderr.strip()}")
         for i, f in enumerate(frames):
             rgb = np.asarray(Image.open(os.path.join(tmp, f"{f['frame']:05d}.png")).convert("RGB"))
             # Under the model's own image name, whatever that ends in: the

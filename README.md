@@ -127,7 +127,9 @@ pnpm host          # the training host and the app, on http://127.0.0.1:1441
 On your computer, forward the port (`ssh -L 1441:localhost:1441 user@gpu-host`),
 open `http://localhost:1441` and pick **Train on** in the advanced settings.
 Frames, cutout and poses still run in your browser; training runs on the host
-and its previews and splat come back to the page.
+and its previews and splat come back to the page. On a slow laptop, **Cutout
+and poses on the host** moves those two to the host's GPU as well: the
+browser then only extracts the frames and uploads them once.
 
 <p align="center">
   <img src="assets/host.png" width="900" alt="Gausify Orbit with training sent to a GPU host: the Train on setting with the host's address and GPU in the sidebar, and the training stage reporting native Brush on the host">

@@ -109,6 +109,7 @@ else
   gsplat_ready=0
 fi
 if has g++; then :; else miss "g++ (compiles gsplat's CUDA code)"; apt_missing+=(build-essential); gsplat_ready=0; fi
+if ldconfig -p 2>/dev/null | grep -q 'libSM\.so\.6'; then :; else note "X11 client libraries missing: only COLMAP needs them (the camera poses on the host)"; apt_missing+=(libsm6 libice6 libx11-6 libxext6); fi
 if [ -x host/.venv/bin/python ]; then ok "host/.venv exists"; else note "host/.venv not created yet"; fi
 
 # ---------- system packages ----------
@@ -237,6 +238,21 @@ if [ $want_gsplat = 1 ]; then
       if [ -n "$torch_cuda" ] && [ "${torch_cuda%%.*}" != "${cuda_ver%%.*}" ]; then
         note "PyTorch is built for CUDA $torch_cuda and the toolkit is $cuda_ver: if the test below fails,"
         note "install a matching pair (TORCH_INDEX_URL=https://download.pytorch.org/whl/cuXYZ pnpm host:setup --gsplat)"
+      fi
+      # Optional: the cutout and the camera poses on this machine as well
+      # ("Cutout and poses on the host"): RMBG through onnxruntime and COLMAP
+      # through pycolmap, both built for CUDA 12 (onnxruntime-gpu 1.27 and
+      # later are built for CUDA 13). PyTorch is named with its version so
+      # that pip picks CUDA libraries that fit it instead of replacing it.
+      torch_ver=$($py -c 'import torch; print(torch.__version__.split("+")[0])' 2>/dev/null)
+      if [ -n "$torch_ver" ] && $py -m pip install -q "onnxruntime-gpu[cuda,cudnn]<1.27" pycolmap-cuda12 "torch==$torch_ver" >/dev/null 2>&1; then
+        if $py -c 'import onnxruntime' 2>/dev/null; then ok "onnxruntime (the cutout on the host)"; else note "onnxruntime doesn't import; the cutout stays in the browser"; fi
+        if why=$($py -c 'import pycolmap' 2>&1); then ok "COLMAP (the poses on the host)"; else
+          note "pycolmap doesn't import ($(echo "$why" | grep -m1 -o '[^ ]*\.so[^:]*: cannot open[^,]*' || echo "$why" | tail -n1)); the poses stay in the browser"
+          note "it needs the X11 client libraries: sudo apt install libsm6 libice6 libx11-6 libxext6"
+        fi
+      else
+        note "onnxruntime-gpu or pycolmap-cuda12 didn't install; the cutout and the poses stay in the browser"
       fi
       echo "  Compiling gsplat's CUDA code and rendering a test image (a few minutes the first time)…"
       if out=$($py host/train_gsplat.py --self-test 2>&1); then
