@@ -44,6 +44,9 @@ def fake_rasterization(means, quats, scales, opacities, colors, viewmats, Ks, wi
     image = (weight @ rgb) / total.clamp_min(1e-6) * alpha
     if backgrounds is not None:
         image = image + (1 - alpha) * backgrounds[0][None]
+    if means2d.requires_grad:
+        # What gsplat's backward pass leaves for the absolute-gradient option.
+        means2d.register_hook(lambda g: setattr(means2d, "absgrad", g.abs()))
     info = {"means2d": means2d, "radii": torch.ones(C, N, 2, dtype=torch.int32), "width": width, "height": height, "n_cameras": C, "gaussian_ids": None}
     return image.reshape(1, height, width, 3), alpha.reshape(1, height, width, 1), info
 
@@ -140,10 +143,23 @@ def main():
         spacing = tg.knn_scale(torch.from_numpy(xyz)).clamp_min(1e-7).log().numpy()
         check(float(np.abs(rows[:, names.index("scale_0")] - spacing).max()) < 1e-2, "scales too")
 
-        for strategy in ("mcmc", "default"):
-            print(f"training, strategy {strategy}{', masked' if masked else ''}")
-            out = os.path.join(tmp, strategy)
-            argv = ["--data", data, "--out", out, "--steps", "60", "--export-every", "30", "--eval-split-every", "6", "--sh-degree", "1", "--max-resolution", "48", "--max-splats", "4000", "--mcmc-cap", "1800", "--growth-stop-iter", "50", "--strategy", strategy]
+        print("camera refinement and exposure compensation")
+        apply_pose, apply_exposure, optimizers, _ = tg.make_refiners(len(views), 100, "cpu", True, True)
+        w2c = torch.from_numpy(views[1]["w2c"])
+        check(float((apply_pose(w2c, 1) - w2c).detach().abs().max()) < 1e-6, "a camera starts where the dataset puts it")
+        picture = torch.rand(5, 7, 3)
+        check(float((apply_exposure(picture, 1) - picture).detach().abs().max()) < 1e-6, "a render starts unchanged")
+        K = torch.from_numpy(views[1]["K"])
+        image, _, _ = fake_rasterization(params["means"], params["quats"], params["scales"].exp(), params["opacities"].sigmoid(), torch.cat([params["sh0"], params["shN"]], 1), apply_pose(w2c, 1)[None], K[None], 48, 36)
+        apply_exposure(image[0], 1).sum().backward()
+        learned = [p for o in optimizers for g in o.param_groups for p in g["params"]]
+        check(all(p.grad is not None and bool(torch.isfinite(p.grad).all()) and float(p.grad[1].abs().sum()) > 0 and float(p.grad[0].abs().sum()) == 0 for p in learned), "the loss reaches that view's camera and colours, and no other view's")
+
+        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"])]
+        for strategy, options in runs:
+            print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
+            out = os.path.join(tmp, strategy + "".join(options))
+            argv = ["--data", data, "--out", out, "--steps", "60", "--export-every", "30", "--eval-split-every", "6", "--sh-degree", "1", "--max-resolution", "48", "--max-splats", "4000", "--mcmc-cap", "1800", "--growth-stop-iter", "50", "--strategy", strategy, *options]
             events = []
             say = tg.say
             tg.say = lambda **e: events.append(e)

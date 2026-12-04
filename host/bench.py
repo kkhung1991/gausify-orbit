@@ -10,12 +10,20 @@ next to the splats, which stay in <out>/<trainer>/ to be looked at.
       [--masks <folder>] [--steps 7000] [--max-resolution 1920]
       [--sh-degree 1] [--max-splats 1000000] [--ssim-weight 0.2]
       [--holdout 8] [--gpu 0] [--only brush,gsplat-mcmc,gsplat-classic]
-      [--brush host/bin/brush]
+      [--perturb-poses 0.3] [--perturb-exposure 0.08] [--brush host/bin/brush]
 
 - <dataset>: images/ + sparse/0 as the app lays it out, e.g. the dataset/
   folder of a project copied out by `headless.mjs video … --no-train --out`.
 - --masks: the project's masks/ folder (<image name>.png, 255 = subject), to
   train and score the cutout instead of the whole frame.
+- --only takes trainer names, each optionally followed by options of its
+  trainer after colons: "gsplat-mcmc:--pose-opt:--exposure-opt".
+- --perturb-poses and --perturb-exposure damage the training views only (the
+  held-out ones stay exact), to see how a trainer copes with what real and
+  generated videos get wrong: every training camera is turned by a random
+  angle of that many degrees (standard deviation) and moved by a matching
+  fraction of the orbit's size, and every training image's brightness and
+  tint are changed by up to that fraction.
 - Run it with the Python of host/.venv (it needs gsplat for the scoring), on
   an idle GPU, after `pnpm host:setup` (which compiles gsplat's CUDA code,
   so that doesn't count against the first run).
@@ -93,11 +101,55 @@ def write_records(path, records):
             f.write(head + name.encode("utf-8") + b"\0" + tail)
 
 
-def split_dataset(data, out, holdout, masks=None):
+def perturb_pose(head, rng, degrees, shift):
+    """An images.bin record head with its camera turned by a random rotation
+    (`degrees`: standard deviation of the angle) and moved by a random offset
+    (`shift`: standard deviation per axis, in scene units), both in the
+    camera's own frame."""
+    image_id, qw, qx, qy, qz, tx, ty, tz, camera = struct.unpack("<I4d3dI", head)
+    R = np.array([
+        [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz), 2 * (qx * qz + qw * qy)],
+        [2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx)],
+        [2 * (qx * qz - qw * qy), 2 * (qy * qz + qw * qx), 1 - 2 * (qx * qx + qy * qy)],
+    ])
+    axis = rng.normal(size=3)
+    axis /= np.linalg.norm(axis)
+    angle = np.radians(rng.normal(0, degrees))
+    X = np.array([[0, -axis[2], axis[1]], [axis[2], 0, -axis[0]], [-axis[1], axis[0], 0]])
+    D = np.eye(3) + np.sin(angle) * X + (1 - np.cos(angle)) * X @ X
+    R2 = D @ R
+    t2 = D @ np.array([tx, ty, tz]) + rng.normal(0, shift, 3)
+    w = np.sqrt(max(0.0, 1 + R2[0, 0] + R2[1, 1] + R2[2, 2])) / 2
+    if w > 1e-6:
+        q = [w, (R2[2, 1] - R2[1, 2]) / (4 * w), (R2[0, 2] - R2[2, 0]) / (4 * w), (R2[1, 0] - R2[0, 1]) / (4 * w)]
+    else:  # a half turn: never from a small perturbation of a valid pose, but stay defined
+        q = [qw, qx, qy, qz]
+    return struct.pack("<I4d3dI", image_id, *q, *t2, camera)
+
+
+def camera_centre_spread(records):
+    """Largest distance of a camera from the cameras' centre."""
+    centres = []
+    for _, head, _ in records:
+        _, qw, qx, qy, qz, tx, ty, tz, _ = struct.unpack("<I4d3dI", head)
+        R = np.array([
+            [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz), 2 * (qx * qz + qw * qy)],
+            [2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx)],
+            [2 * (qx * qz - qw * qy), 2 * (qy * qz + qw * qx), 1 - 2 * (qx * qx + qy * qy)],
+        ])
+        centres.append(-R.T @ np.array([tx, ty, tz]))
+    centres = np.array(centres)
+    return float(np.linalg.norm(centres - centres.mean(0), axis=1).max())
+
+
+def split_dataset(data, out, holdout, masks=None, perturb_poses=0.0, perturb_exposure=0.0):
     """<out>/train and <out>/eval: the dataset without and with only one image
     in every `holdout` (by name order). With `masks`, images become RGBA PNGs
-    with the mask as alpha, like the app's dataset_alpha."""
+    with the mask as alpha, like the app's dataset_alpha. The perturbations
+    (see the top of the file) go into the training views only."""
     from PIL import Image
+
+    rng = np.random.default_rng(0)
 
     model = os.path.join(data, "sparse", "0")
     records = sorted(image_records(os.path.join(model, "images.bin")), key=lambda r: r[0])
@@ -105,25 +157,41 @@ def split_dataset(data, out, holdout, masks=None):
     if len(records) < 2 * holdout:
         raise SystemExit(f"{len(records)} posed images are too few to hold out one in {holdout}")
     parts = {"train": [], "eval": []}
+    spread = camera_centre_spread(records)
+    for folder in ("train", "eval"):
+        shutil.rmtree(os.path.join(out, folder), ignore_errors=True)
     for i, (name, head, tail) in enumerate(records):
         part = "eval" if i % holdout == holdout // 2 else "train"
         folder = os.path.join(out, part, "images")
         os.makedirs(folder, exist_ok=True)
         source = os.path.abspath(os.path.join(data, "images", name))
+        gain = None
+        if part == "train":
+            if perturb_poses > 0:
+                # 0.3° comes with 0.5% of the orbit's size, about what the
+                # app's SfM is off by on a clean orbit (docs/web.md).
+                head = perturb_pose(head, rng, perturb_poses, spread * 0.005 * perturb_poses / 0.3)
+            if perturb_exposure > 0:
+                gain = (1 + rng.uniform(-perturb_exposure, perturb_exposure)) * (1 + rng.uniform(-perturb_exposure / 4, perturb_exposure / 4, 3))
+        rgb = None
+        if masks or gain is not None:
+            rgb = Image.open(source).convert("RGB")
+            if gain is not None:
+                rgb = Image.fromarray(np.clip(np.asarray(rgb, np.float32) * gain, 0, 255).astype(np.uint8))
         if masks:
             stem = os.path.splitext(name)[0]
             mask = os.path.join(masks, stem + ".png")
             if not os.path.exists(mask):
                 raise SystemExit(f"no mask for {name} in {masks}")
-            rgb = Image.open(source).convert("RGB")
             alpha = Image.open(mask).convert("L").resize(rgb.size, Image.BILINEAR)
             name = stem + ".png"
             rgb.putalpha(alpha)
             rgb.save(os.path.join(folder, name))
+        elif rgb is not None:
+            name = os.path.splitext(name)[0] + ".png"
+            rgb.save(os.path.join(folder, name))
         else:
-            target = os.path.join(folder, name)
-            if not os.path.lexists(target):
-                os.symlink(source, target)
+            os.symlink(source, os.path.join(folder, name))
         parts[part].append((name, head, tail))
     for part, recs in parts.items():
         sparse = os.path.join(out, part, "sparse", "0")
@@ -300,12 +368,17 @@ def main(argv=None, rasterize=None, device="cuda"):
     p.add_argument("--holdout", type=int, default=8)
     p.add_argument("--gpu", type=int, default=0)
     p.add_argument("--only")
+    p.add_argument("--perturb-poses", type=float, default=0.0)
+    p.add_argument("--perturb-exposure", type=float, default=0.0)
     p.add_argument("--brush", default=os.path.join(HERE, "bin", "brush"))
     a = p.parse_args(argv)
     names = a.only.split(",") if a.only else DEFAULT
-    unknown = [n for n in names if n not in CONFIGS]
-    if unknown:
-        raise SystemExit(f"unknown trainer {unknown[0]} (there are: {', '.join(CONFIGS)})")
+    configs = {}
+    for name in names:
+        base, *options = name.split(":")
+        if base not in CONFIGS:
+            raise SystemExit(f"unknown trainer {base} (there are: {', '.join(CONFIGS)})")
+        configs[name] = dict(kind=CONFIGS[base]["kind"], args=CONFIGS[base]["args"] + options)
 
     import torch
 
@@ -323,8 +396,9 @@ def main(argv=None, rasterize=None, device="cuda"):
 
     masked = bool(a.masks)
     os.makedirs(a.out, exist_ok=True)
-    train_dir, eval_dir, n_train, n_eval = split_dataset(a.data, a.out, a.holdout, a.masks)
-    print(f"{n_train} training views, {n_eval} held out · {a.steps} steps at up to {a.max_resolution} px · SH {a.sh_degree}{' · cutout' if masked else ''}", flush=True)
+    train_dir, eval_dir, n_train, n_eval = split_dataset(a.data, a.out, a.holdout, a.masks, a.perturb_poses, a.perturb_exposure)
+    damaged = [f"training poses off by {a.perturb_poses}°" if a.perturb_poses else "", f"training exposure off by up to {a.perturb_exposure:.0%}" if a.perturb_exposure else ""]
+    print(f"{n_train} training views, {n_eval} held out · {a.steps} steps at up to {a.max_resolution} px · SH {a.sh_degree}{' · cutout' if masked else ''}{''.join(' · ' + d for d in damaged if d)}", flush=True)
     views = tg.load_dataset(eval_dir, a.max_resolution, masked)
     for v in views:
         v["image"] = torch.from_numpy(v["image"]).to(device)
@@ -335,7 +409,7 @@ def main(argv=None, rasterize=None, device="cuda"):
     for name in names:
         print(f"{name} …", flush=True)
         try:
-            seconds, vram, ply = run_trainer(name, CONFIGS[name], a, train_dir, os.path.join(a.out, name), masked)
+            seconds, vram, ply = run_trainer(name, configs[name], a, train_dir, os.path.join(a.out, name.replace(":", "")), masked)
             psnr, ssim, lp, count = score(ply, views, masked, rasterize, device, lpips_net)
             results.append(dict(name=name, seconds=seconds, vram_mb=vram, gaussians=count, file_mb=os.path.getsize(ply) / 2**20, psnr=psnr, ssim=ssim, lpips=lp, ply=ply))
         except Exception as e:  # one trainer failing shouldn't lose the others

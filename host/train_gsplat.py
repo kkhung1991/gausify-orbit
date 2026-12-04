@@ -10,7 +10,8 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--sh-degree 1] [--max-splats 2000000] [--max-resolution 1920]
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
-      [--strategy mcmc|default] [--mcmc-cap N]
+      [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
+      [--pose-opt] [--exposure-opt]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
 Follows gsplat's examples/simple_trainer.py. What it does for the result:
@@ -340,6 +341,59 @@ def target_over(image, background):
 # ---------- training ----------
 
 
+def rotation_6d(d6):
+    """[..., 6] → rotation matrices [..., 3, 3] (Zhou et al., the continuous
+    6D representation): Gram-Schmidt on two vectors."""
+    import torch
+    import torch.nn.functional as F
+
+    a1, a2 = d6[..., :3], d6[..., 3:]
+    b1 = F.normalize(a1, dim=-1)
+    b2 = F.normalize(a2 - (b1 * a2).sum(-1, keepdim=True) * b1, dim=-1)
+    return torch.stack((b1, b2, torch.cross(b1, b2, dim=-1)), dim=-2)
+
+
+def make_refiners(n_views, steps, device, poses, exposure):
+    """Per training view, what is learned beside the splat to absorb what the
+    dataset gets wrong, as gsplat's and Inria's trainers do:
+    - poses: a small rigid correction of each camera (SfM is off by a
+      fraction of a degree, and more on generated videos, which doubles
+      contours);
+    - exposure: an affine colour transform of each render (frames of a video
+      drift in brightness and tint; without it the splat bakes the drift in
+      as view-dependent haze).
+    Both start as "no change", only act in training, and are not exported.
+    Returns (apply_pose, apply_exposure, optimizers, schedulers); the first
+    two are None when off."""
+    import torch
+
+    optimizers, schedulers, apply_pose, apply_exposure = [], [], None, None
+    if poses:
+        delta = torch.nn.Parameter(torch.zeros(n_views, 9, device=device))
+        identity = torch.tensor([1.0, 0, 0, 0, 1, 0], device=device)
+
+        def apply_pose(w2c, index):
+            # The correction acts in the camera's own frame: w2c' = D⁻¹ · w2c.
+            D = torch.eye(4, device=device)
+            D[:3, :3] = rotation_6d(delta[index, 3:] + identity)
+            D[:3, 3] = delta[index, :3]
+            return torch.linalg.inv(D) @ w2c
+
+        opt = torch.optim.Adam([delta], lr=1e-5, weight_decay=1e-6)
+        optimizers.append(opt)
+        schedulers.append(torch.optim.lr_scheduler.ExponentialLR(opt, gamma=0.01 ** (1.0 / steps)))
+    if exposure:
+        affine = torch.nn.Parameter(torch.eye(3, 4, device=device)[None].repeat(n_views, 1, 1))
+
+        def apply_exposure(image, index):
+            return image @ affine[index, :, :3].T + affine[index, :, 3]
+
+        opt = torch.optim.Adam([affine], lr=1e-3)
+        optimizers.append(opt)
+        schedulers.append(torch.optim.lr_scheduler.ExponentialLR(opt, gamma=0.1 ** (1.0 / steps)))
+    return apply_pose, apply_exposure, optimizers, schedulers
+
+
 def make_ssim(device):
     """(function, name) for the SSIM of the loss: the fused CUDA kernel of
     Taming-3DGS when it is installed, several times faster than convolutions
@@ -414,6 +468,11 @@ def train(args, rasterize=None, device="cuda"):
         stop = max(1, min(stop, steps))
         strategy = DefaultStrategy(
             verbose=False,
+            # AbsGS: split by the sum of absolute pixel gradients, which
+            # doesn't cancel out on fine texture; it needs a higher threshold.
+            absgrad=args.absgrad,
+            grow_grad2d=0.0008 if args.absgrad else 0.0002,
+            revised_opacity=args.revised_opacity,
             refine_start_iter=min(500, max(1, stop // 5)),
             refine_stop_iter=stop,
             refine_every=100 if stop >= 1000 else max(1, stop // 10),
@@ -424,23 +483,29 @@ def train(args, rasterize=None, device="cuda"):
         grow_threshold = strategy.grow_grad2d
     sh_interval = min(1000, max(1, steps // 10))
     loss_ssim, ssim_name = make_ssim(device)
-    say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}")
+    for i, v in enumerate(train_views):
+        v["index"] = i
+    apply_pose, apply_exposure, extra_optimizers, extra_schedulers = make_refiners(len(train_views), steps, device, args.pose_opt, args.exposure_opt)
+    extras = [name for name, on in (("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc), ("camera refinement", args.pose_opt), ("exposure compensation", args.exposure_opt)) if on]
+    say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
-    def render(view, sh_degree, background=None):
+    def render(view, sh_degree, background=None, training=False):
         height, width = view["image"].shape[:2]
+        w2c = apply_pose(view["w2c"], view["index"]) if training and apply_pose else view["w2c"]
         return rasterize(
             means=params["means"],
             quats=params["quats"],
             scales=torch.exp(params["scales"]),
             opacities=torch.sigmoid(params["opacities"]),
             colors=torch.cat([params["sh0"], params["shN"]], dim=1),
-            viewmats=view["w2c"][None],
+            viewmats=w2c[None],
             Ks=view["K"][None],
             width=width,
             height=height,
             sh_degree=sh_degree,
             backgrounds=background[None] if background is not None else None,
             packed=False,
+            absgrad=training and args.absgrad and not mcmc,
         )
 
     def evaluate(step):
@@ -473,8 +538,10 @@ def train(args, rasterize=None, device="cuda"):
             order = list(np.random.permutation(len(train_views)))
         view = train_views[order.pop()]
         background = torch.rand(3, device=device) if args.masked else None
-        colors, _alphas, info = render(view, min(args.sh_degree, (step - 1) // sh_interval), background)
+        colors, _alphas, info = render(view, min(args.sh_degree, (step - 1) // sh_interval), background, training=True)
         out = colors[0]
+        if apply_exposure:
+            out = apply_exposure(out, view["index"])
         gt = target_over(view["image"], background)
         loss = torch.abs(out - gt).mean()
         if args.ssim_weight > 0:
@@ -486,10 +553,12 @@ def train(args, rasterize=None, device="cuda"):
         else:
             strategy.step_pre_backward(params, optimizers, state, step, info)
         loss.backward()
-        for opt in optimizers.values():
+        for opt in [*optimizers.values(), *extra_optimizers]:
             opt.step()
             opt.zero_grad(set_to_none=True)
         means_schedule.step()
+        for schedule in extra_schedulers:
+            schedule.step()
         if mcmc:
             strategy.step_post_backward(params, optimizers, state, step, info, lr=means_schedule.get_last_lr()[0])
         else:
@@ -547,6 +616,12 @@ def parse_args(argv=None):
     # Opacity at or below which a Gaussian is left out of the .ply; gsplat's
     # strategies treat those as dead.
     p.add_argument("--min-opacity", type=float, default=0.005)
+    # Classic strategy only.
+    p.add_argument("--absgrad", action="store_true")
+    p.add_argument("--revised-opacity", action="store_true")
+    # Learned per training view, to absorb pose and colour errors of the dataset.
+    p.add_argument("--pose-opt", action="store_true")
+    p.add_argument("--exposure-opt", action="store_true")
     args = p.parse_args(argv)
     if args.export_every <= 0:
         args.export_every = args.steps
