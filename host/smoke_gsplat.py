@@ -187,7 +187,7 @@ def main():
         apply_exposure(image[0], 0).sum().backward()
         check(all(float(p.grad.abs().sum()) == 0 for p in learned), "the first view is the anchor: its camera and colours never move")
 
-        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "error", "--alpha-weight", "0.1"])]
+        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"])]
         for strategy, options in runs:
             print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
             out = os.path.join(tmp, strategy + "".join(options))

@@ -148,6 +148,8 @@ export const es: Messages = {
     gsplatClassic: "Clásico",
     gsplatMcmcHint: "presupuesto fijo (1M; 400k con recorte): los splats que mueren se reubican; mejor calidad en las pruebas, con cerca del doble de tiempo",
     gsplatClassicHint: "densificación de 3DGS: crece por gradiente hasta el máx. de splats y poda; más rápido y con splats mucho más pequeños",
+    gsplatRefineCameras: "Refinar las cámaras",
+    gsplatRefineCamerasHint: "cada cámara se ajusta un poco durante el entrenamiento; recupera calidad cuando las poses están ligeramente mal (videos generados por IA)",
     hostUrl: "Dirección del host",
     hostUrlHint: "dónde está corriendo host/server.mjs",
     hostTest: "Probar",

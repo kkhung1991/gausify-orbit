@@ -243,6 +243,9 @@ export interface TrainHost {
    *  budget and moves the ones that died, "classic" grows by gradient and
    *  prunes. Missing = "mcmc". */
   gsplatStrategy?: GsplatStrategy;
+  /** gsplat lets each training camera move a little while it trains, for
+   *  poses that are slightly off (generated videos above all). Missing = off. */
+  gsplatRefineCameras?: boolean;
 }
 
 export type GsplatStrategy = "mcmc" | "classic";

@@ -154,6 +154,8 @@ export const ptBR = {
     gsplatClassic: "Clássico",
     gsplatMcmcHint: "orçamento fixo (1M; 400k com recorte): os splats que morrem são realocados; melhor qualidade nos testes, com cerca do dobro do tempo",
     gsplatClassicHint: "densificação do 3DGS: cresce pelo gradiente até o máx. de splats e poda; mais rápido e com splats bem menores",
+    gsplatRefineCameras: "Refinar as câmeras",
+    gsplatRefineCamerasHint: "cada câmera se ajusta um pouco durante o treino; recupera a qualidade quando as poses estão levemente erradas (vídeos gerados por IA)",
     hostUrl: "Endereço do host",
     hostUrlHint: "onde host/server.mjs está rodando",
     hostTest: "Testar",

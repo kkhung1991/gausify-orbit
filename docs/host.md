@@ -113,14 +113,23 @@ steps, SH degree, maximum splats, maximum resolution, SSIM, preview interval
 and PSNR evaluation, and trains cutouts over a background colour drawn every
 step, like the app's Brush. What it does for the result:
 
-- **Splat growth: MCMC** (the default, chosen under **Train on**). gsplat's
-  MCMC strategy keeps a fixed budget of Gaussians and moves the ones that
-  die to where they are needed. The budget is the app's maximum splats, at
-  most 1M, or 400k for cutouts (`--mcmc-cap`), since MCMC always fills it;
-  short runs refine more often so that the budget fills early. **Classic** is
-  3DGS's densification (grow by gradient, prune, reset opacity), held to the
-  maximum splats. The measurements below are why MCMC is the default and
-  where Classic is the better deal.
+- **Splat growth: MCMC** (the default, chosen under **Train on**). MCMC
+  keeps a fixed budget of Gaussians and moves the ones that die to where they
+  are needed; here it places them where the render is still wrong, not just
+  where Gaussians are already opaque (`--mcmc-parents error`, after
+  [Budget-3DGS](https://github.com/BrunooCS/budget-3dgs)). The budget is the
+  app's maximum splats, at most 1M, or 400k for cutouts (`--mcmc-cap`), since
+  MCMC always fills it; short runs refine more often so that the budget fills
+  early. **Classic** is 3DGS's densification (grow by gradient, prune, reset
+  opacity), held to the maximum splats.
+- **Refine cameras** (a switch under **Train on**, off by default): each
+  training camera may move a little while the splat trains, the first one
+  excepted. Poses that are slightly off cost more quality than anything else
+  measured here, and this wins most of it back. Turn it on for generated
+  videos and whenever contours come out doubled.
+- **Cutouts tie opacity to the matte**: besides training over a background
+  colour drawn every step, the rendered opacity is pulled towards the mask
+  (`--alpha-weight 0.1`).
 - **A normalized frame.** Training happens with the cameras centred and their
   spread scaled to 1, and the splat is written back in the dataset's units.
   gsplat's learning rates, regularizers and near plane assume a scene of
@@ -160,8 +169,60 @@ Cutout (the `--green` orbit with its masks), 5,000 steps:
 Cutout, 15,000 steps: Classic 195 s, 49k, 40.11 dB, LPIPS 0.0194; MCMC with
 200k 267 s, 153k, 40.43 dB, LPIPS 0.0172.
 
+A second round measured options that a survey of recent work pointed to
+(same card, scenes and steps; the cutout MCMC rows use the 400k budget):
+
+| Clean cutout | Time | Gaussians | PSNR | LPIPS |
+|---|---|---|---|---|
+| MCMC, as above | 111 s | 258k | 40.18 dB | 0.0165 |
+| + opacity tied to the matte | 112 s | 272k | 40.34 dB | 0.0159 |
+| + placement by error | 130 s | 292k | 40.32 dB | 0.0160 |
+| + both (the default now) | 128 s | 300k | 40.41 dB | 0.0155 |
+| Classic + absolute gradients | 66 s | 19k | 39.05 dB | 0.0244 |
+| Classic + absolute gradients + revised opacity | 66 s | 19k | 39.05 dB | 0.0247 |
+
+Placement by error on the other tests: full frame at a 400k budget 41.83 →
+**42.37 dB** (LPIPS 0.0185 → 0.0176) for 133 s against 103 s; cutout at 200k
+39.87 → 39.94 dB. With one continuous tenth of the orbit held out instead of
+scattered frames, Classic scored 36.84 dB, MCMC 38.81 dB and MCMC with
+placement by error 38.93 dB.
+
+Then the training views were damaged on purpose, the held-out ones left
+exact: every training camera turned by a random angle and moved a little,
+and every training image's brightness and tint changed by up to 8%. Before
+scoring, each held-out camera is fitted to the finished splat and each render
+colour-matched to its photo, for every row alike.
+
+| Cutout, MCMC | Poses off by 0.3° | Poses off by 1° |
+|---|---|---|
+| Undamaged, for reference | 40.18 dB | 40.18 dB |
+| No correction | 28.54 dB, LPIPS 0.149 | 21.01 dB, LPIPS 0.329 |
+| Refine cameras, rate 1e-5 | 30.59 dB | |
+| Refine cameras, rate 3e-5 | 33.41 dB, LPIPS 0.050 | 23.78 dB (with exposure) |
+| Refine cameras, rate 1e-4 (the rate used) | **36.37 dB, LPIPS 0.027** | **29.25 dB** (with exposure), LPIPS 0.130 |
+| Exposure compensation only | 28.57 dB | |
+| Refine cameras 3e-5 + exposure | 33.44 dB | |
+
+Classic at 0.3°: 28.29 dB without correction, 33.30 dB with cameras refined
+at 3e-5 and exposure compensation. (The colour-matching in this round also
+shifted the black around the subject, which lowers every row a little and
+makes its SSIM meaningless; it is fixed in `bench.py` since.)
+
 What they say, for this one scene:
 
+- Wrong poses are the big loss: a third of a degree costs 12 dB, and
+  refining the cameras wins 8 of them back. The fastest rate tried was the
+  best at both damage levels, so the best rate may be higher still. It was
+  not measured on undamaged poses, which is why the switch is off by default.
+- Tying opacity to the matte and placing Gaussians by error each add a
+  little on the cutout and add up; placement by error gives most on a full
+  frame at a small budget, where it brings 400k Gaussians close to what 1M
+  scored. Both are the default now.
+- Absolute gradients, revised opacity and exposure compensation changed
+  nothing measurable here. They stay available as options of
+  `train_gsplat.py` (`--absgrad`, `--revised-opacity`, `--exposure-opt`),
+  off. Exposure compensation may still matter on real footage: this test
+  colour-matches before scoring, and random brightness errors average out.
 - On a cutout MCMC is ahead at every budget and stops gaining around 400k:
   with 1M, two thirds of the Gaussians ended transparent. Hence that default.
 - On a full frame Classic is the economical one: MCMC needs the whole 1M and
@@ -170,11 +231,12 @@ What they say, for this one scene:
 - Three times the steps bought 0.5 dB (MCMC) to 1.1 dB (Classic) on the cutout.
 - Memory is nowhere near a limit: 1.6 GB at most, on a 24 GB card.
 
-It is a clean synthetic scene with exact poses at half the resolution of a
-1920 px job, so real videos, and generated ones above all, may rank
-differently: run `host/bench.py` on one of yours. The fused SSIM kernel
-didn't build in that container, so these runs used SSIM in PyTorch, and
-gsplat 1.6 was not measured.
+It is a clean synthetic scene at half the resolution of a 1920 px job, its
+damage is random where a generated video's is not, and every figure is one
+run, so real videos, and generated ones above all, may rank differently: run `host/bench.py` on one of yours. The fused SSIM kernel
+didn't build in that container (pip built it against another PyTorch; the
+setup script now builds it against the installed one, untested), so these
+runs used SSIM in PyTorch, and gsplat 1.6 was not measured.
 
 The options that are patches to Brush don't exist there: **Reduce haze** and
 the experimental opacity, volume and contribution options are ignored, and

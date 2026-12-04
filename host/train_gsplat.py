@@ -11,8 +11,8 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
-      [--pose-opt] [--pose-opt-lr 3e-5] [--exposure-opt] [--alpha-weight 0.1]
-      [--mcmc-parents opacity|error]
+      [--pose-opt] [--pose-opt-lr 1e-4] [--exposure-opt] [--alpha-weight 0.1]
+      [--mcmc-parents error|opacity]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
 Follows gsplat's examples/simple_trainer.py. What it does for the result:
@@ -21,11 +21,14 @@ Follows gsplat's examples/simple_trainer.py. What it does for the result:
   and writes the splat back in the dataset's own units: gsplat's learning
   rates, regularizers and near plane assume a scene of about that size, and
   an SfM model can come out at any scale.
-- Strategy "mcmc" (default): gsplat's MCMCStrategy with a fixed budget of
-  Gaussians (1M, or 400k for cutouts). On the test orbits of docs/host.md it
-  gave the best scores of the two, at about twice the time and several times
-  the Gaussians. "default" keeps the classic densification (grow by gradient,
-  prune, reset), which was the more economical on a full frame.
+- Strategy "mcmc" (default): gsplat's MCMC with a fixed budget of Gaussians
+  (1M, or 400k for cutouts), placing new ones where the render is still
+  wrong. On the test orbits of docs/host.md it gave the best scores, at
+  about twice the time and several times the Gaussians of "default", the
+  classic densification (grow by gradient, prune, reset).
+- Cutouts also tie the rendered opacity to the matte.
+- --pose-opt lets each training camera move a little: on poses off by a
+  third of a degree it won back most of the lost quality.
 - Gaussians that end up transparent are left out of the .ply.
 - Uses the fused-ssim CUDA kernel when that package is installed.
 - Masked runs train over a background colour drawn every step, like the
@@ -484,7 +487,7 @@ def rotation_6d(d6):
     return torch.stack((b1, b2, torch.cross(b1, b2, dim=-1)), dim=-2)
 
 
-def make_refiners(n_views, steps, device, poses, exposure, pose_lr=3e-5):
+def make_refiners(n_views, steps, device, poses, exposure, pose_lr=1e-4):
     """Per training view, what is learned beside the splat to absorb what the
     dataset gets wrong, as gsplat's and Inria's trainers do:
     - poses: a small rigid correction of each camera (SfM is off by a
@@ -793,13 +796,16 @@ def parse_args(argv=None):
     p.add_argument("--revised-opacity", action="store_true")
     # Learned per training view, to absorb pose and colour errors of the dataset.
     p.add_argument("--pose-opt", action="store_true")
-    p.add_argument("--pose-opt-lr", type=float, default=3e-5)
+    # 1e-4 recovered the most on damaged poses of the rates measured
+    # (1e-5, 3e-5, 1e-4; docs/host.md).
+    p.add_argument("--pose-opt-lr", type=float, default=1e-4)
     p.add_argument("--exposure-opt", action="store_true")
-    # Cutouts: weight of |rendered opacity − matte|.
-    p.add_argument("--alpha-weight", type=float, default=0.0)
-    # MCMC: where new Gaussians go, by parents' opacity (gsplat's) or by the
-    # render error inside their footprint.
-    p.add_argument("--mcmc-parents", choices=["opacity", "error"], default="opacity")
+    # Cutouts: weight of |rendered opacity − matte| (0 = off).
+    p.add_argument("--alpha-weight", type=float, default=0.1)
+    # MCMC: where new Gaussians go, by the render error inside their parents'
+    # footprint (measured better everywhere it was tried, for about a sixth
+    # more time) or by the parents' opacity (gsplat's own rule).
+    p.add_argument("--mcmc-parents", choices=["opacity", "error"], default="error")
     args = p.parse_args(argv)
     if args.export_every <= 0:
         args.export_every = args.steps

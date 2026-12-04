@@ -226,7 +226,9 @@ if [ $want_gsplat = 1 ]; then
       fi
       # Optional: the fused SSIM kernel, several times faster than SSIM in
       # PyTorch. It compiles with nvcc; training works without it.
-      if $py -c 'import fused_ssim' 2>/dev/null || $py -m pip install -q "git+https://github.com/rahul-goel/fused-ssim" >/dev/null 2>&1; then
+      # Built against the PyTorch already installed: in pip's isolated build
+      # it picks another PyTorch, whose CUDA doesn't match the toolkit's.
+      if $py -c 'import fused_ssim' 2>/dev/null || { $py -m pip install -q ninja setuptools wheel >/dev/null 2>&1 && $py -m pip install -q --no-build-isolation "git+https://github.com/rahul-goel/fused-ssim" >/dev/null 2>&1; }; then
         ok "fused-ssim"
       else
         note "fused-ssim didn't build; training will use the slower SSIM in PyTorch"

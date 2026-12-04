@@ -91,8 +91,9 @@ const num = (v, def) => (typeof v === "number" && Number.isFinite(v) ? v : def);
  * @param {Record<string, unknown>} o the app's TrainOptions
  * @param {"mcmc" | "classic"} [strategy] how Gaussians are added: a fixed
  *   budget that MCMC fills and rearranges (default), or 3DGS's densification
+ * @param {boolean} [refineCameras] let each training camera move a little
  */
-export function gsplatArgs(script, dataset, outDir, o, masked, strategy = "mcmc") {
+export function gsplatArgs(script, dataset, outDir, o, masked, strategy = "mcmc", refineCameras = false) {
   const steps = Math.max(1, Math.round(num(o.totalSteps, 7000)));
   const args = [
     script,
@@ -109,6 +110,7 @@ export function gsplatArgs(script, dataset, outDir, o, masked, strategy = "mcmc"
   if (o.lrMean != null) args.push("--lr-mean", String(num(o.lrMean, 1.6e-4)));
   if (o.growthStopIter != null) args.push("--growth-stop-iter", String(Math.round(num(o.growthStopIter, steps / 2))));
   args.push("--strategy", strategy === "classic" ? "default" : "mcmc");
+  if (refineCameras === true) args.push("--pose-opt");
   if (masked) args.push("--masked");
   return args;
 }

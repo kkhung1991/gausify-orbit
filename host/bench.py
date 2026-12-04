@@ -375,7 +375,10 @@ def fit_colors(image, target, weight=None):
     else:
         x_fit, y_fit = x, y
     solution = torch.linalg.lstsq(x_fit, y_fit).solution
-    return (x @ solution).reshape(image.shape)
+    fitted = (x @ solution).reshape(image.shape)
+    # On a cutout only the subject is mapped: the offset of the map would
+    # tint the black around it, which is no error of the splat's.
+    return fitted if weight is None else torch.where(weight[..., None] > 0.5, fitted, image)
 
 
 def score(ply, views, masked, rasterize, device, lpips_net=None, align_steps=0, color_correct=False):

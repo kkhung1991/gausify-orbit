@@ -3,7 +3,7 @@ import { useI18n } from "../i18n";
 import type { Messages } from "../i18n/pt-BR";
 import type { GsplatStrategy, TrainBackend, TrainHost } from "../lib/api";
 import { TrainHostClient, TrainHostError, type HostInfo } from "../lib/trainhost";
-import { Field, Segmented, Select } from "./fields";
+import { Field, Segmented, Select, Toggle } from "./fields";
 
 function errorText(t: Messages, e: unknown): string {
   const te = t.sidebar.hostErrors;
@@ -89,6 +89,9 @@ export function TrainHostFields({ value, onChange }: { value: TrainHost; onChang
             onChange={(gsplatStrategy) => onChange({ ...value, gsplatStrategy })}
           />
         </Field>
+      )}
+      {value.backend === "gsplat" && (
+        <Toggle label={ts.gsplatRefineCameras} hint={ts.gsplatRefineCamerasHint} checked={value.gsplatRefineCameras === true} onChange={(gsplatRefineCameras) => onChange({ ...value, gsplatRefineCameras })} />
       )}
       {remote && (
         <>

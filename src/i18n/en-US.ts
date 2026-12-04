@@ -148,6 +148,8 @@ export const enUS: Messages = {
     gsplatClassic: "Classic",
     gsplatMcmcHint: "fixed budget (1M; 400k with the cutout): splats that die are moved where they're needed; best quality in tests, at about twice the time",
     gsplatClassicHint: "3DGS densification: grows by gradient up to the max. splats, and prunes; faster, and much smaller splats",
+    gsplatRefineCameras: "Refine cameras",
+    gsplatRefineCamerasHint: "each camera adjusts a little during training; wins back quality when the poses are slightly off (AI-generated videos)",
     hostUrl: "Host address",
     hostUrlHint: "where host/server.mjs is running",
     hostTest: "Test",

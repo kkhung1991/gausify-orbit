@@ -91,7 +91,7 @@ export async function trainRemote(
     const trainer = info.backends[host.backend];
     if (!trainer?.ok) throw new TrainHostError("http", trainer?.detail ?? `it has no "${host.backend}" trainer`);
 
-    const jobId = (id = await client.createJob({ backend: host.backend, gpu: host.gpu, masked, options: opts, brushConfig: trainConfig(opts, masked), gsplatStrategy: host.gsplatStrategy }, signal));
+    const jobId = (id = await client.createJob({ backend: host.backend, gpu: host.gpu, masked, options: opts, brushConfig: trainConfig(opts, masked), gsplatStrategy: host.gsplatStrategy, gsplatRefineCameras: host.gsplatRefineCameras }, signal));
 
     const paths = await files.list();
     let sent = 0;
