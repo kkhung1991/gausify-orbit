@@ -3,7 +3,7 @@
     python host/poses.py <dataset> [--masks <folder>] [--window 8] [--open]
                          [--max-side 1600] [--max-features 8192] [--cpu]
                          [--threads N] [--mapper incremental|global]
-                         [--gpu-ba]
+                         [--gpu-ba] [--mapper-opt name=value ...]
     python host/poses.py --self-test
 
 Reads <dataset>/images and writes <dataset>/sparse/0/{cameras,images,
@@ -17,6 +17,8 @@ every image, the registered images only, nothing rescaled or recentred.
   instead of one after another, faster and usually a little less exact.
   --gpu-ba asks the incremental mapper to solve its bundle adjustment on the
   GPU, which a COLMAP built without that keeps on the CPU.
+  --mapper-opt sets any other option of COLMAP's incremental mapper
+  (pycolmap.IncrementalPipelineOptions), for trying faster settings.
 - Pairs are the page's (orbitPairs in web/src/sfm/index.ts): each image
   with its next --window neighbours and a few farther ones, wrapping around
   unless --open.
@@ -89,7 +91,7 @@ def watched(phase, database, table, total, work):
     say(t="progress", phase=phase, i=total, n=total)
 
 
-def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=8192, cpu=False, threads=-1, mapper_kind="incremental", gpu_ba=False):
+def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=8192, cpu=False, threads=-1, mapper_kind="incremental", gpu_ba=False, mapper_opts=()):
     import pycolmap
 
     pycolmap.logging.minloglevel = 2  # COLMAP's own progress lines stay out of the log
@@ -163,6 +165,11 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
             mapper.multiple_models = False
             mapper.num_threads = threads
             mapper.ba_use_gpu = bool(gpu and gpu_ba)
+            for item in mapper_opts:
+                name, _, text = item.partition("=")
+                setattr(mapper, name, type(getattr(mapper, name))(float(text) if "." in text else int(text)))
+            if mapper_opts:
+                say(t="log", line=f"poses: mapper options {', '.join(mapper_opts)}")
             registered = [0]
 
             def next_image():
@@ -220,6 +227,7 @@ if __name__ == "__main__":
             threads=value("--threads", -1),
             mapper_kind=value("--mapper", "incremental"),
             gpu_ba="--gpu-ba" in argv,
+            mapper_opts=[argv[i + 1] for i, a in enumerate(argv) if a == "--mapper-opt"],
         )
     else:
         raise SystemExit(__doc__)
