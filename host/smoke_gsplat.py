@@ -29,7 +29,9 @@ import train_gsplat as tg  # noqa: E402
 
 def fake_rasterization(means, quats, scales, opacities, colors, viewmats, Ks, width, height, sh_degree=None, backgrounds=None, packed=False, **_):
     """A differentiable splatter with gsplat's inputs and the outputs the
-    trainer and the strategies read. Isotropic blobs, no sorting."""
+    trainer and the strategies read. Isotropic blobs, no sorting. Colours are
+    SH coefficients [N, K, 3] (only the constant term is used) or, without
+    `sh_degree`, any number of plain channels [N, D]."""
     C, N = viewmats.shape[0], means.shape[0]
     cam = torch.einsum("cij,nj->cni", viewmats[:, :3, :3], means) + viewmats[:, :3, 3][:, None]
     z = cam[..., 2:3].clamp_min(0.05)
@@ -38,17 +40,17 @@ def fake_rasterization(means, quats, scales, opacities, colors, viewmats, Ks, wi
     pixels = torch.stack([xs, ys], -1).reshape(-1, 2)
     sigma = (scales.mean(-1) * Ks[0, 0, 0] / z[0, :, 0]).clamp(1.0, 30.0)
     weight = torch.exp(-((pixels[:, None, :] - means2d[0][None]) ** 2).sum(-1) / (2 * sigma[None] ** 2)) * opacities[None] * (quats.norm(dim=-1)[None] * 0 + 1)
-    rgb = (colors[:, 0, :] * tg.SH_C0 + 0.5).clamp(0, 1) + 0 * colors[:, 1:, :].sum(1)
+    values = colors if sh_degree is None else (colors[:, 0, :] * tg.SH_C0 + 0.5).clamp(0, 1) + 0 * colors[:, 1:, :].sum(1)
     total = weight.sum(-1, keepdim=True)
     alpha = 1 - torch.exp(-total)
-    image = (weight @ rgb) / total.clamp_min(1e-6) * alpha
+    image = (weight @ values) / total.clamp_min(1e-6) * alpha
     if backgrounds is not None:
         image = image + (1 - alpha) * backgrounds[0][None]
     if means2d.requires_grad:
         # What gsplat's backward pass leaves for the absolute-gradient option.
         means2d.register_hook(lambda g: setattr(means2d, "absgrad", g.abs()))
     info = {"means2d": means2d, "radii": torch.ones(C, N, 2, dtype=torch.int32), "width": width, "height": height, "n_cameras": C, "gaussian_ids": None}
-    return image.reshape(1, height, width, 3), alpha.reshape(1, height, width, 1), info
+    return image.reshape(1, height, width, values.shape[-1]), alpha.reshape(1, height, width, 1), info
 
 
 def compute_relocation(opacities, scales, ratios, binoms, min_opacity=None):
@@ -143,6 +145,31 @@ def main():
         spacing = tg.knn_scale(torch.from_numpy(xyz)).clamp_min(1e-7).log().numpy()
         check(float(np.abs(rows[:, names.index("scale_0")] - spacing).max()) < 1e-2, "scales too")
 
+        print("spherical harmonics and the extra render channels")
+        from gsplat.cuda._torch_impl import _spherical_harmonics
+
+        dirs = torch.nn.functional.normalize(torch.randn(200, 3), dim=-1)
+        for degree in range(4):
+            coeffs = torch.randn(200, 16, 3) * 0.3
+            reference = torch.clamp_min(_spherical_harmonics(degree, dirs, coeffs[:, : (degree + 1) ** 2]) + 0.5, 0)
+            check(float((tg.eval_sh(degree, dirs, coeffs) - reference).abs().max()) < 1e-5, f"colours of degree {degree} match gsplat's own formula")
+        # The sums the extra channels return, against a direct computation.
+        some = slice(0, 300)
+        w2c0, K0 = torch.from_numpy(views[0]["w2c"]), torch.from_numpy(views[0]["K"])
+        probe = torch.zeros(300, tg.GuidedMCMC.CHANNELS, requires_grad=True)
+        splat = dict(means=params["means"][some].detach(), quats=params["quats"][some].detach(), scales=params["scales"][some].detach().exp(), opacities=params["opacities"][some].detach().sigmoid())
+        image, _, _ = fake_rasterization(**splat, colors=torch.cat([torch.rand(300, 3), probe], -1), viewmats=w2c0[None], Ks=K0[None], width=40, height=30)
+        residual = torch.rand(30, 40, 3) - 0.5
+        (image[0][..., 3:] * tg.GuidedMCMC.fields(residual)).sum().backward()
+        one_hot = torch.zeros(300, 1)
+        one_hot[7] = 1.0
+        footprint = fake_rasterization(**splat, colors=one_hot, viewmats=w2c0[None], Ks=K0[None], width=40, height=30)[0][0, ..., 0]
+        direct = torch.stack([*(footprint[..., None] * residual).sum((0, 1)), (footprint * residual.square().sum(-1)).sum(), footprint.sum()])
+        check(float((probe.grad[7] - direct).abs().max()) < 1e-4 * max(1.0, float(direct.abs().max())), "a Gaussian's channel gradients are its blending weights times the per-pixel fields")
+        guide = tg.GuidedMCMC(1000, 0, 10, 1, "cpu")
+        guide.accumulate(probe.grad)
+        check(bool((guide.score >= 0).all()) and float(guide.score.max()) > 0, "and give a non-negative score per Gaussian")
+
         print("camera refinement and exposure compensation")
         apply_pose, apply_exposure, optimizers, _ = tg.make_refiners(len(views), 100, "cpu", True, True)
         w2c = torch.from_numpy(views[1]["w2c"])
@@ -150,12 +177,17 @@ def main():
         picture = torch.rand(5, 7, 3)
         check(float((apply_exposure(picture, 1) - picture).detach().abs().max()) < 1e-6, "a render starts unchanged")
         K = torch.from_numpy(views[1]["K"])
-        image, _, _ = fake_rasterization(params["means"], params["quats"], params["scales"].exp(), params["opacities"].sigmoid(), torch.cat([params["sh0"], params["shN"]], 1), apply_pose(w2c, 1)[None], K[None], 48, 36)
+        image, _, _ = fake_rasterization(params["means"], params["quats"], params["scales"].exp(), params["opacities"].sigmoid(), torch.cat([params["sh0"], params["shN"]], 1), apply_pose(w2c, 1)[None], K[None], 48, 36, sh_degree=1)
         apply_exposure(image[0], 1).sum().backward()
         learned = [p for o in optimizers for g in o.param_groups for p in g["params"]]
         check(all(p.grad is not None and bool(torch.isfinite(p.grad).all()) and float(p.grad[1].abs().sum()) > 0 and float(p.grad[0].abs().sum()) == 0 for p in learned), "the loss reaches that view's camera and colours, and no other view's")
+        image, _, _ = fake_rasterization(params["means"], params["quats"], params["scales"].exp(), params["opacities"].sigmoid(), torch.cat([params["sh0"], params["shN"]], 1), apply_pose(torch.from_numpy(views[0]["w2c"]), 0)[None], K[None], 48, 36, sh_degree=1)
+        for p in learned:
+            p.grad = None
+        apply_exposure(image[0], 0).sum().backward()
+        check(all(float(p.grad.abs().sum()) == 0 for p in learned), "the first view is the anchor: its camera and colours never move")
 
-        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"])]
+        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "error", "--alpha-weight", "0.1"])]
         for strategy, options in runs:
             print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
             out = os.path.join(tmp, strategy + "".join(options))

@@ -10,7 +10,8 @@ next to the splats, which stay in <out>/<trainer>/ to be looked at.
       [--masks <folder>] [--steps 7000] [--max-resolution 1920]
       [--sh-degree 1] [--max-splats 1000000] [--ssim-weight 0.2]
       [--holdout 8] [--gpu 0] [--only brush,gsplat-mcmc,gsplat-classic]
-      [--perturb-poses 0.3] [--perturb-exposure 0.08] [--brush host/bin/brush]
+      [--perturb-poses 0.3] [--perturb-exposure 0.08] [--holdout-arc 0.1]
+      [--align-eval N] [--color-correct] [--brush host/bin/brush]
 
 - <dataset>: images/ + sparse/0 as the app lays it out, e.g. the dataset/
   folder of a project copied out by `headless.mjs video … --no-train --out`.
@@ -24,6 +25,18 @@ next to the splats, which stay in <out>/<trainer>/ to be looked at.
   angle of that many degrees (standard deviation) and moved by a matching
   fraction of the orbit's size, and every training image's brightness and
   tint are changed by up to that fraction.
+- --holdout-arc holds out one continuous stretch of the orbit (that fraction
+  of the frames) instead of one frame in every few: the splat is then judged
+  where it has to extrapolate, not between two training frames a few degrees
+  apart.
+- A splat trained on damaged or refined cameras sits in a slightly different
+  frame from the exact held-out cameras, and one trained on drifting colours
+  may carry a common tint. Scoring that as error would punish the very
+  options that cope best. So with --perturb-poses each held-out camera is
+  first nudged to fit the finished splat (--align-eval steps, 100 by
+  default then), and with --perturb-exposure each render gets the affine
+  colour map that fits its photo best (--color-correct), as gsplat's and
+  Lookaround's evaluations do. Both apply to every trainer alike.
 - Run it with the Python of host/.venv (it needs gsplat for the scoring), on
   an idle GPU, after `pnpm host:setup` (which compiles gsplat's CUDA code,
   so that doesn't count against the first run).
@@ -143,7 +156,7 @@ def camera_centre_spread(records):
     return float(np.linalg.norm(centres - centres.mean(0), axis=1).max())
 
 
-def split_dataset(data, out, holdout, masks=None, perturb_poses=0.0, perturb_exposure=0.0):
+def split_dataset(data, out, holdout, masks=None, perturb_poses=0.0, perturb_exposure=0.0, holdout_arc=0.0):
     """<out>/train and <out>/eval: the dataset without and with only one image
     in every `holdout` (by name order). With `masks`, images become RGBA PNGs
     with the mask as alpha, like the app's dataset_alpha. The perturbations
@@ -155,14 +168,15 @@ def split_dataset(data, out, holdout, masks=None, perturb_poses=0.0, perturb_exp
     model = os.path.join(data, "sparse", "0")
     records = sorted(image_records(os.path.join(model, "images.bin")), key=lambda r: r[0])
     records = [r for r in records if os.path.exists(os.path.join(data, "images", r[0]))]
-    if len(records) < 2 * holdout:
+    if holdout_arc <= 0 and len(records) < 2 * holdout:
         raise SystemExit(f"{len(records)} posed images are too few to hold out one in {holdout}")
     parts = {"train": [], "eval": []}
     spread = camera_centre_spread(records)
     for folder in ("train", "eval"):
         shutil.rmtree(os.path.join(out, folder), ignore_errors=True)
+    arc = range(len(records) // 3, len(records) // 3 + max(2, round(holdout_arc * len(records)))) if holdout_arc > 0 else None
     for i, (name, head, tail) in enumerate(records):
-        part = "eval" if i % holdout == holdout // 2 else "train"
+        part = "eval" if (i in arc if arc is not None else i % holdout == holdout // 2) else "train"
         folder = os.path.join(out, part, "images")
         os.makedirs(folder, exist_ok=True)
         source = os.path.abspath(os.path.join(data, "images", name))
@@ -315,7 +329,56 @@ def read_ply(path):
     )
 
 
-def score(ply, views, masked, rasterize, device, lpips_net=None):
+def fit_camera(render, w2c, target, steps, device):
+    """The camera near `w2c` from which the frozen splat looks most like
+    `target` [H, W, 3]: a small rigid correction, by gradient descent on L1."""
+    import torch
+
+    delta = torch.zeros(9, device=device, requires_grad=True)
+    identity = torch.tensor([1.0, 0, 0, 0, 1, 0], device=device)
+    # Translation in units of the camera's distance from the world origin,
+    # so one learning rate suits a scene of any scale.
+    reach = float(torch.linalg.norm(w2c[:3, 3])) or 1.0
+    optimizer = torch.optim.Adam([delta], lr=1e-3)
+
+    def camera():
+        D = torch.eye(4, device=device)
+        D[:3, :3] = tg.rotation_6d(delta[3:] + identity)
+        D[:3, 3] = delta[:3] * reach
+        return torch.linalg.inv(D) @ w2c
+
+    best, best_loss = w2c, float("inf")
+    for _ in range(steps + 1):
+        current = camera()
+        loss = torch.abs(render(current) - target).mean()
+        if float(loss.detach()) < best_loss:
+            best, best_loss = current.detach(), float(loss.detach())
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+    return best
+
+
+def fit_colors(image, target, weight=None):
+    """`image` [H, W, 3] through the affine colour map that brings it closest
+    to `target` (least squares; `weight` [H, W] picks the pixels that count)."""
+    import torch
+
+    x = torch.cat([image.reshape(-1, 3), torch.ones(image.shape[0] * image.shape[1], 1, device=image.device)], 1)
+    y = target.reshape(-1, 3)
+    if weight is not None:
+        keep = weight.reshape(-1) > 0.5
+        if int(keep.sum()) >= 16:
+            x_fit, y_fit = x[keep], y[keep]
+        else:
+            x_fit, y_fit = x, y
+    else:
+        x_fit, y_fit = x, y
+    solution = torch.linalg.lstsq(x_fit, y_fit).solution
+    return (x @ solution).reshape(image.shape)
+
+
+def score(ply, views, masked, rasterize, device, lpips_net=None, align_steps=0, color_correct=False):
     """Mean PSNR, SSIM and LPIPS (None without the package) of `views`
     rendered from the splat."""
     import torch
@@ -325,16 +388,24 @@ def score(ply, views, masked, rasterize, device, lpips_net=None):
     degree = int(round(colors.shape[1] ** 0.5)) - 1
     black = torch.zeros(3, device=device)
     psnr, ssim, lp = [], [], []
-    with torch.no_grad():
-        for v in views:
-            height, width = v["image"].shape[:2]
-            image, _, _ = rasterize(
+    for v in views:
+        height, width = v["image"].shape[:2]
+
+        def render(w2c):
+            return rasterize(
                 means=g["means"], quats=g["quats"], scales=torch.exp(g["scales"]), opacities=torch.sigmoid(g["opacities"]), colors=colors,
-                viewmats=v["w2c"][None], Ks=v["K"][None], width=width, height=height, sh_degree=degree,
+                viewmats=w2c[None], Ks=v["K"][None], width=width, height=height, sh_degree=degree,
                 backgrounds=black[None] if masked else None, packed=False,
-            )
-            out = image[0].clamp(0, 1).permute(2, 0, 1)[None]
-            gt = tg.target_over(v["image"], black).permute(2, 0, 1)[None]
+            )[0][0]
+
+        target = tg.target_over(v["image"], black)
+        w2c = fit_camera(render, v["w2c"], target, align_steps, device) if align_steps > 0 else v["w2c"]
+        with torch.no_grad():
+            image = render(w2c)
+            if color_correct:
+                image = fit_colors(image, target, v["image"][..., 3].float() / 255.0 if v["image"].shape[-1] == 4 else None)
+            out = image.clamp(0, 1).permute(2, 0, 1)[None]
+            gt = target.permute(2, 0, 1)[None]
             psnr.append(float(-10 * torch.log10(torch.mean((out - gt) ** 2).clamp_min(1e-10))))
             ssim.append(float(tg.ssim(out, gt)))
             if lpips_net is not None:
@@ -371,6 +442,9 @@ def main(argv=None, rasterize=None, device="cuda"):
     p.add_argument("--only")
     p.add_argument("--perturb-poses", type=float, default=0.0)
     p.add_argument("--perturb-exposure", type=float, default=0.0)
+    p.add_argument("--holdout-arc", type=float, default=0.0)
+    p.add_argument("--align-eval", type=int, default=None)
+    p.add_argument("--color-correct", action="store_true")
     p.add_argument("--brush", default=os.path.join(HERE, "bin", "brush"))
     a = p.parse_args(argv)
     names = a.only.split(",") if a.only else DEFAULT
@@ -397,8 +471,14 @@ def main(argv=None, rasterize=None, device="cuda"):
 
     masked = bool(a.masks)
     os.makedirs(a.out, exist_ok=True)
-    train_dir, eval_dir, n_train, n_eval = split_dataset(a.data, a.out, a.holdout, a.masks, a.perturb_poses, a.perturb_exposure)
-    damaged = [f"training poses off by {a.perturb_poses}°" if a.perturb_poses else "", f"training exposure off by up to {a.perturb_exposure:.0%}" if a.perturb_exposure else ""]
+    train_dir, eval_dir, n_train, n_eval = split_dataset(a.data, a.out, a.holdout, a.masks, a.perturb_poses, a.perturb_exposure, a.holdout_arc)
+    align_steps = a.align_eval if a.align_eval is not None else (100 if a.perturb_poses > 0 else 0)
+    color_correct = a.color_correct or a.perturb_exposure > 0
+    damaged = [
+        "held out: one continuous arc" if a.holdout_arc > 0 else "",
+        f"training poses off by {a.perturb_poses}°" if a.perturb_poses else "", f"training exposure off by up to {a.perturb_exposure:.0%}" if a.perturb_exposure else "",
+        "held-out cameras fitted to each splat" if align_steps else "", "renders colour-matched before scoring" if color_correct else "",
+    ]
     print(f"{n_train} training views, {n_eval} held out · {a.steps} steps at up to {a.max_resolution} px · SH {a.sh_degree}{' · cutout' if masked else ''}{''.join(' · ' + d for d in damaged if d)}", flush=True)
     views = tg.load_dataset(eval_dir, a.max_resolution, masked)
     for v in views:
@@ -411,7 +491,7 @@ def main(argv=None, rasterize=None, device="cuda"):
         print(f"{name} …", flush=True)
         try:
             seconds, vram, ply = run_trainer(name, configs[name], a, train_dir, os.path.join(a.out, name.replace(":", "")), masked)
-            psnr, ssim, lp, count = score(ply, views, masked, rasterize, device, lpips_net)
+            psnr, ssim, lp, count = score(ply, views, masked, rasterize, device, lpips_net, align_steps, color_correct)
             results.append(dict(name=name, seconds=seconds, vram_mb=vram, gaussians=count, file_mb=os.path.getsize(ply) / 2**20, psnr=psnr, ssim=ssim, lpips=lp, ply=ply))
         except Exception as e:  # one trainer failing shouldn't lose the others
             print(f"  {e}", flush=True)

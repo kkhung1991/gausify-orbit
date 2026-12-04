@@ -11,7 +11,8 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
-      [--pose-opt] [--exposure-opt]
+      [--pose-opt] [--pose-opt-lr 3e-5] [--exposure-opt] [--alpha-weight 0.1]
+      [--mcmc-parents opacity|error]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
 Follows gsplat's examples/simple_trainer.py. What it does for the result:
@@ -341,6 +342,136 @@ def target_over(image, background):
 # ---------- training ----------
 
 
+SH_C1 = 0.4886025119029199
+SH_C2 = (1.0925484305920792, -1.0925484305920792, 0.31539156525252005, -1.0925484305920792, 0.5462742152960396)
+SH_C3 = (-0.5900435899266435, 2.890611442640554, -0.4570457994644658, 0.3731763325901154, -0.4570457994644658, 1.445305721320277, -0.5900435899266435)
+
+
+def eval_sh(degree, dirs, coeffs):
+    """Colours [N, 3] of spherical-harmonics coefficients [N, K, 3] seen along
+    unit directions [N, 3], in 3DGS's convention (and gsplat's: the --self-test
+    compares the two), with the +0.5 and the clamp gsplat applies."""
+    import torch
+
+    x, y, z = dirs.unbind(-1)
+    c = coeffs
+    out = SH_C0 * c[:, 0]
+    if degree >= 1:
+        out = out + SH_C1 * (-y[:, None] * c[:, 1] + z[:, None] * c[:, 2] - x[:, None] * c[:, 3])
+    if degree >= 2:
+        xx, yy, zz, xy, yz, xz = x * x, y * y, z * z, x * y, y * z, x * z
+        out = out + (SH_C2[0] * xy[:, None] * c[:, 4] + SH_C2[1] * yz[:, None] * c[:, 5] + SH_C2[2] * (2 * zz - xx - yy)[:, None] * c[:, 6]
+                     + SH_C2[3] * xz[:, None] * c[:, 7] + SH_C2[4] * (xx - yy)[:, None] * c[:, 8])
+        if degree >= 3:
+            out = out + (SH_C3[0] * (y * (3 * xx - yy))[:, None] * c[:, 9] + SH_C3[1] * (xy * z)[:, None] * c[:, 10]
+                         + SH_C3[2] * (y * (4 * zz - xx - yy))[:, None] * c[:, 11] + SH_C3[3] * (z * (2 * zz - 3 * xx - 3 * yy))[:, None] * c[:, 12]
+                         + SH_C3[4] * (x * (4 * zz - xx - yy))[:, None] * c[:, 13] + SH_C3[5] * (z * (xx - yy))[:, None] * c[:, 14]
+                         + SH_C3[6] * (x * (xx - 3 * yy))[:, None] * c[:, 15])
+    return torch.clamp_min(out + 0.5, 0.0)
+
+
+class GuidedMCMC:
+    """3DGS-MCMC with its Gaussians placed where the image is still wrong.
+
+    MCMC moves dead Gaussians next to live "parents" and, below its budget,
+    adds 5% more; it picks parents in proportion to opacity, which piles
+    Gaussians onto what is already well reconstructed. Here a parent is
+    picked in proportion to the render error that varies inside its
+    footprint, the part its single colour can't cancel: edges, texture, thin
+    structures. Everything else is MCMC as gsplat does it.
+
+    The method and its bookkeeping are Budget-3DGS's residual-variance
+    relocation (github.com/BrunooCS/budget-3dgs, MIT, © 2026 Bruno Corcuera
+    Sánchez), which measured +0.4 to +0.6 dB over MCMC at budgets of 50k to
+    200k. The sums come from five extra render channels whose per-Gaussian
+    values are zero: they add nothing to the image or to any other gradient,
+    and their own gradient is, per Gaussian, the sum over its pixels of
+    blending weight × a per-pixel field.
+    """
+
+    CHANNELS = 5
+
+    def __init__(self, cap, start, stop, every, device, min_opacity=0.005, noise_lr=5e5):
+        import torch
+
+        self.cap, self.start, self.stop, self.every = cap, start, stop, every
+        self.min_opacity, self.noise_lr = min_opacity, noise_lr
+        self.binoms = torch.tensor([[math.comb(n, k) if k <= n else 0 for k in range(51)] for n in range(51)], dtype=torch.float32, device=device)
+        self.score = None
+
+    @staticmethod
+    def fields(residual):
+        """[H, W, 5] per-pixel fields for a residual [H, W, 3]: r, |r|², 1."""
+        import torch
+
+        return torch.cat([residual, residual.square().sum(-1, keepdim=True), torch.ones_like(residual[..., :1])], -1)
+
+    def accumulate(self, grad):
+        """One view's sums [N, 5] (the gradient of the extra channels)."""
+        import torch
+
+        with torch.no_grad():
+            mass = grad[:, 4]
+            # Σw|r|² − |Σw r|² / Σw: the weighted variance of the residual
+            # inside the footprint, times its weight.
+            unexplained = (grad[:, 3] - grad[:, :3].square().sum(-1) / mass.clamp_min(1e-6)).clamp_min(0)
+            self.score = unexplained if self.score is None or self.score.shape != unexplained.shape else self.score + unexplained
+
+    def step(self, params, optimizers, step, lr):
+        import torch
+        from gsplat.strategy import ops
+
+        with torch.no_grad():
+            if self.start < step < self.stop and step % self.every == 0:
+                n = params["means"].shape[0]
+                # The floor keeps Gaussians no view has reached from making
+                # the weights sum to zero.
+                weights = (self.score if self.score is not None and self.score.shape[0] == n else torch.zeros(n, device=params["means"].device)) + 1e-12
+                dead = torch.sigmoid(params["opacities"]) <= self.min_opacity
+                dead_idx, alive_idx = dead.nonzero(as_tuple=True)[0], (~dead).nonzero(as_tuple=True)[0]
+                if len(dead_idx) and len(alive_idx):
+                    parents = alive_idx[torch.multinomial(weights[alive_idx], len(dead_idx), replacement=True)]
+                    self._split(params, optimizers, ops, parents, dead_idx)
+                n = params["means"].shape[0]
+                grow = min(self.cap, int(1.05 * n)) - n
+                if grow > 0:
+                    self._split(params, optimizers, ops, torch.multinomial(weights, grow, replacement=True), None)
+                self.score = None
+            ops.inject_noise_to_position(params=params, optimizers=optimizers, state={}, scaler=lr * self.noise_lr)
+
+    def _split(self, params, optimizers, ops, parents, slots):
+        """MCMC's split, which preserves what the parent rendered: into
+        `slots` (dead Gaussians), or appended when `slots` is None."""
+        import torch
+
+        eps = torch.finfo(torch.float32).eps
+        opacity, scales = torch.sigmoid(params["opacities"]), torch.exp(params["scales"])
+        new_opacity, new_scales = ops.compute_relocation(opacities=opacity[parents], scales=scales[parents], ratios=torch.bincount(parents)[parents] + 1, binoms=self.binoms)
+        new_opacity = new_opacity.clamp(self.min_opacity, 1 - eps)
+
+        def param_fn(name, p):
+            if name == "opacities":
+                p[parents] = torch.logit(new_opacity)
+            elif name == "scales":
+                p[parents] = torch.log(new_scales)
+            if slots is None:
+                return torch.nn.Parameter(torch.cat([p, p[parents]]), requires_grad=p.requires_grad)
+            p[slots] = p[parents]
+            return torch.nn.Parameter(p, requires_grad=p.requires_grad)
+
+        def optimizer_fn(key, v):
+            # Adam's moments as in the 3DGS-MCMC reference: copies appended
+            # start at zero and leave their parents alone, a relocation
+            # resets the parents. Resetting parents while growing cost
+            # Budget-3DGS about 0.8 dB on one scene.
+            if slots is None:
+                return torch.cat([v, torch.zeros((len(parents), *v.shape[1:]), device=v.device)])
+            v[parents] = 0
+            return v
+
+        ops._update_param_with_optimizer(param_fn, optimizer_fn, params, optimizers)
+
+
 def rotation_6d(d6):
     """[..., 6] → rotation matrices [..., 3, 3] (Zhou et al., the continuous
     6D representation): Gram-Schmidt on two vectors."""
@@ -353,7 +484,7 @@ def rotation_6d(d6):
     return torch.stack((b1, b2, torch.cross(b1, b2, dim=-1)), dim=-2)
 
 
-def make_refiners(n_views, steps, device, poses, exposure):
+def make_refiners(n_views, steps, device, poses, exposure, pose_lr=3e-5):
     """Per training view, what is learned beside the splat to absorb what the
     dataset gets wrong, as gsplat's and Inria's trainers do:
     - poses: a small rigid correction of each camera (SfM is off by a
@@ -363,13 +494,21 @@ def make_refiners(n_views, steps, device, poses, exposure):
       drift in brightness and tint; without it the splat bakes the drift in
       as view-dependent haze).
     Both start as "no change", only act in training, and are not exported.
+    The first view keeps its camera and its colours: without a fixed one the
+    cameras can drift together, away from the frame the app shows the splat
+    in, and the colours can trade a common tint with the splat. The pose rate
+    warms up over the first steps, while the Gaussians are still too sparse
+    to tell a wrong pose from a missing surface.
     Returns (apply_pose, apply_exposure, optimizers, schedulers); the first
     two are None when off."""
     import torch
 
     optimizers, schedulers, apply_pose, apply_exposure = [], [], None, None
+    free = torch.ones(n_views, device=device)
+    free[0] = 0.0
     if poses:
         delta = torch.nn.Parameter(torch.zeros(n_views, 9, device=device))
+        delta.register_hook(lambda g: g * free[:, None])
         identity = torch.tensor([1.0, 0, 0, 0, 1, 0], device=device)
 
         def apply_pose(w2c, index):
@@ -379,11 +518,13 @@ def make_refiners(n_views, steps, device, poses, exposure):
             D[:3, 3] = delta[index, :3]
             return torch.linalg.inv(D) @ w2c
 
-        opt = torch.optim.Adam([delta], lr=1e-5, weight_decay=1e-6)
+        opt = torch.optim.Adam([delta], lr=pose_lr, weight_decay=1e-6)
+        warm = max(1, min(1000, steps // 10))
         optimizers.append(opt)
-        schedulers.append(torch.optim.lr_scheduler.ExponentialLR(opt, gamma=0.01 ** (1.0 / steps)))
+        schedulers.append(torch.optim.lr_scheduler.LambdaLR(opt, lambda step: min(1.0, (step + 1) / warm) * 0.01 ** (step / steps)))
     if exposure:
         affine = torch.nn.Parameter(torch.eye(3, 4, device=device)[None].repeat(n_views, 1, 1))
+        affine.register_hook(lambda g: g * free[:, None, None])
 
         def apply_exposure(image, index):
             return image @ affine[index, :, :3].T + affine[index, :, 3]
@@ -455,12 +596,15 @@ def train(args, rasterize=None, device="cuda"):
     optimizers = {k: torch.optim.Adam([{"params": params[k], "lr": lr, "name": k}], eps=1e-15) for k, lr in lrs.items()}
     means_schedule = torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / steps))
 
+    guided = None
     if mcmc:
         start, stop, every = mcmc_schedule(steps, args.growth_stop_iter, params["means"].shape[0], cap)
         strategy = MCMCStrategy(cap_max=cap, refine_start_iter=start, refine_stop_iter=stop, refine_every=every, verbose=False)
         strategy.check_sanity(params, optimizers)
         state = strategy.initialize_state()
         grow_threshold = None
+        if args.mcmc_parents == "error":
+            guided = GuidedMCMC(cap, start, stop, every, device)
     else:
         # 3DGS grows for the first half of 30k steps and resets opacity every
         # 3k; shorter runs keep the proportions.
@@ -485,19 +629,35 @@ def train(args, rasterize=None, device="cuda"):
     loss_ssim, ssim_name = make_ssim(device)
     for i, v in enumerate(train_views):
         v["index"] = i
-    apply_pose, apply_exposure, extra_optimizers, extra_schedulers = make_refiners(len(train_views), steps, device, args.pose_opt, args.exposure_opt)
-    extras = [name for name, on in (("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc), ("camera refinement", args.pose_opt), ("exposure compensation", args.exposure_opt)) if on]
+    apply_pose, apply_exposure, extra_optimizers, extra_schedulers = make_refiners(len(train_views), steps, device, args.pose_opt, args.exposure_opt, args.pose_opt_lr)
+    alpha_weight = args.alpha_weight if args.masked else 0.0
+    extras = [name for name, on in (
+        ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
+        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0),
+    ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
-    def render(view, sh_degree, background=None, training=False):
+    def render(view, sh_degree, background=None, training=False, probe=None):
+        """(image, alpha, info); with `probe` ([N, k] zeros), the image carries
+        k more channels blended with the same weights as the colours."""
         height, width = view["image"].shape[:2]
         w2c = apply_pose(view["w2c"], view["index"]) if training and apply_pose else view["w2c"]
+        colors = torch.cat([params["sh0"], params["shN"]], dim=1)
+        if probe is not None:
+            # The colours are worked out here, so that the extra channels can
+            # ride along with them in one rasterization.
+            eye = -w2c[:3, :3].T @ w2c[:3, 3]
+            dirs = torch.nn.functional.normalize(params["means"] - eye, dim=-1)
+            colors = torch.cat([eval_sh(sh_degree, dirs, colors), probe], dim=-1)
+            if background is not None:
+                background = torch.cat([background, torch.zeros(probe.shape[1], device=device)])
+            sh_degree = None
         return rasterize(
             means=params["means"],
             quats=params["quats"],
             scales=torch.exp(params["scales"]),
             opacities=torch.sigmoid(params["opacities"]),
-            colors=torch.cat([params["sh0"], params["shN"]], dim=1),
+            colors=colors,
             viewmats=w2c[None],
             Ks=view["K"][None],
             width=width,
@@ -538,14 +698,22 @@ def train(args, rasterize=None, device="cuda"):
             order = list(np.random.permutation(len(train_views)))
         view = train_views[order.pop()]
         background = torch.rand(3, device=device) if args.masked else None
-        colors, _alphas, info = render(view, min(args.sh_degree, (step - 1) // sh_interval), background, training=True)
-        out = colors[0]
+        probe = torch.zeros(params["means"].shape[0], GuidedMCMC.CHANNELS, device=device, requires_grad=True) if guided and step < stop else None
+        colors, alphas, info = render(view, min(args.sh_degree, (step - 1) // sh_interval), background, training=True, probe=probe)
+        out = colors[0][..., :3]
         if apply_exposure:
             out = apply_exposure(out, view["index"])
         gt = target_over(view["image"], background)
         loss = torch.abs(out - gt).mean()
         if args.ssim_weight > 0:
             loss = (1 - args.ssim_weight) * loss + args.ssim_weight * (1 - loss_ssim(out.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None]))
+        if alpha_weight > 0 and view["image"].shape[-1] == 4:
+            # The colours alone leave the subject's opacity loose where the
+            # random background happens to match: tie it to the matte.
+            loss = loss + alpha_weight * torch.abs(alphas[0, ..., 0] - view["image"][..., 3].float() / 255.0).mean()
+        if probe is not None:
+            # Worth zero, and leaves every other gradient as it was.
+            loss = loss + (colors[0][..., 3:] * GuidedMCMC.fields((out - gt).detach())).sum()
         if mcmc:
             # What makes MCMC's Gaussians die where they aren't needed, to be
             # moved to where they are.
@@ -553,13 +721,17 @@ def train(args, rasterize=None, device="cuda"):
         else:
             strategy.step_pre_backward(params, optimizers, state, step, info)
         loss.backward()
+        if probe is not None:
+            guided.accumulate(probe.grad)
         for opt in [*optimizers.values(), *extra_optimizers]:
             opt.step()
             opt.zero_grad(set_to_none=True)
         means_schedule.step()
         for schedule in extra_schedulers:
             schedule.step()
-        if mcmc:
+        if guided:
+            guided.step(params, optimizers, step, means_schedule.get_last_lr()[0])
+        elif mcmc:
             strategy.step_post_backward(params, optimizers, state, step, info, lr=means_schedule.get_last_lr()[0])
         else:
             # At the cap the strategy only prunes.
@@ -621,7 +793,13 @@ def parse_args(argv=None):
     p.add_argument("--revised-opacity", action="store_true")
     # Learned per training view, to absorb pose and colour errors of the dataset.
     p.add_argument("--pose-opt", action="store_true")
+    p.add_argument("--pose-opt-lr", type=float, default=3e-5)
     p.add_argument("--exposure-opt", action="store_true")
+    # Cutouts: weight of |rendered opacity − matte|.
+    p.add_argument("--alpha-weight", type=float, default=0.0)
+    # MCMC: where new Gaussians go, by parents' opacity (gsplat's) or by the
+    # render error inside their footprint.
+    p.add_argument("--mcmc-parents", choices=["opacity", "error"], default="opacity")
     args = p.parse_args(argv)
     if args.export_every <= 0:
         args.export_every = args.steps
@@ -676,6 +854,17 @@ def self_test():
     image.sum().backward()
     if not (float(alpha.sum()) > 0 and means.grad is not None and bool(torch.isfinite(means.grad).all())):
         print("gsplat rendered an empty image")
+        return 1
+    # eval_sh must give the colours gsplat's rasterizer computes from the
+    # same coefficients, or error-guided MCMC would train a different splat.
+    with torch.no_grad():
+        coeffs = torch.randn(n, 16, 3, device=device) * 0.2
+        common = dict(means=means, quats=quats, scales=torch.full((n, 3), 0.05, device=device), opacities=torch.full((n,), 0.5, device=device), viewmats=view[None], Ks=K[None], width=64, height=64, packed=False)
+        eye = -view[:3, :3].T @ view[:3, 3]
+        dirs = torch.nn.functional.normalize(means - eye, dim=-1)
+        worst = max(float((rasterization(colors=coeffs[:, : (d + 1) ** 2], sh_degree=d, **common)[0] - rasterization(colors=eval_sh(d, dirs, coeffs), **common)[0]).abs().max()) for d in range(4))
+    if worst > 2e-3:
+        print(f"eval_sh disagrees with gsplat's spherical harmonics by {worst:.4f}")
         return 1
     print(f"gsplat {gsplat.__version__}, torch {torch.__version__} (CUDA {torch.version.cuda}) on {torch.cuda.get_device_name(0)}: rendering and gradients work")
     return 0
