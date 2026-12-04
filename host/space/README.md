@@ -20,6 +20,9 @@ this Space's GPU with gsplat, and the splat comes back to the page.
 - **Hardware:** on the free CPU tier the app works and trains in your browser
   ("Train on → This browser"). For gsplat pick a GPU under Settings → Space
   hardware, and set a sleep time there: a GPU Space bills while it runs.
+- **Each start on a GPU** compiles gsplat's CUDA code for that GPU, a few
+  minutes (Logs → Container shows `[warm-up]` lines). The page is up
+  meanwhile; a training started early waits for it.
 - **Use it in its own tab** (the ⋮ menu → "Open in new tab", or the
   `*.hf.space` address) if the embedded page gets in the way of dropping
   files or of WebGPU.

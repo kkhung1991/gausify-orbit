@@ -337,6 +337,29 @@ To use the app interactively with Chrome on the host, any remote desktop
 works. If `chrome://gpu` shows WebGPU disabled, start Chrome with
 `--enable-unsafe-webgpu --enable-features=Vulkan`.
 
+## As a Hugging Face Space
+
+`host/space/` holds a `Dockerfile` and a `README.md` that make a Docker
+Space out of the app and its training host: the Space serves the page, and
+on GPU hardware the page trains with gsplat on the Space's GPU (it offers
+that by itself: the host tells the page which trainer it has). Put the two
+files at the root of a new Docker Space, private if it is for you alone;
+the image builds from this repository (`GAUSIFY_REF` in the Dockerfile picks
+the commit).
+
+- **Free CPU hardware:** the app works and trains in your browser, as on any
+  static host.
+- **GPU hardware** (Settings → Space hardware): bills while the Space runs,
+  so set a sleep time on the same page. At each start the Space compiles
+  gsplat's CUDA code and the fused-ssim kernel for its GPU
+  (`host/space/start.sh`, a few minutes, visible under Logs → Container as
+  `[warm-up]` lines); the page is up meanwhile, and a job started early
+  waits for the compile. They are not compiled into the image because
+  Hugging Face's build machines run out of memory doing it.
+- The server runs with `--behind-proxy`: no token, because Hugging Face
+  decides who reaches a private Space. Don't make such a Space public: anyone
+  could then train on your GPU.
+
 ## What has been run, and what hasn't
 
 Developed on a machine without a GPU, on software Vulkan (Mesa's llvmpipe,
@@ -369,6 +392,10 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
 - **The benchmark:** `host/bench.py` ran with native Brush, unmasked and
   masked, scoring with a stand-in renderer; its gsplat runs and its real
   scores need a GPU.
+- **The Space:** the image was built and started without a GPU, as the
+  Space's user: the page and the API answer, and `start.sh` compiled gsplat's
+  CUDA code and fused-ssim into places that user can write. On GPU hardware
+  it has not run.
 - **Not run at all:** native Brush and Chrome on an NVIDIA GPU, GPU
   selection on a real two-GPU machine (all three mechanisms), and any real
   video.
