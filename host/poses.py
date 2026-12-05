@@ -24,10 +24,11 @@ every image, the registered images only, nothing rescaled or recentred.
   and how long the global bundle adjustment runs.
 - The focal length is COLMAP's to find, starting from an ordinary lens (1.2
   × the picture's longer side). When that places fewer than half of the
-  images, it is run again with a long lens (4 ×) that is held and not
-  refined: a turntable filmed or generated from far away, where the
-  pictures hardly tie the focal length down. --focal-factor F holds F ×
-  and tries nothing else.
+  images, the mapper runs again on the same matches with a long lens (4 ×)
+  that is held and not refined, and may start again from another pair
+  when a model stalls: a turntable filmed or generated from far away,
+  where the pictures hardly tie the focal length down and the start is a
+  matter of luck. --focal-factor F holds F × and tries nothing else.
 - Pairs are the page's (orbitPairs in web/src/sfm/index.ts): each image
   with its next --window neighbours and a few farther ones, wrapping around
   unless --open.
@@ -118,17 +119,14 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
     say(t="log", line=f"poses: COLMAP {pycolmap.__version__}, SIFT on the {'GPU' if gpu else 'CPU'}; {len(names)} images")
     started = time.time()
 
-    def attempt(tmp, factor):
-        """One run of COLMAP: (the largest model, its times) or None. `factor`:
-        the focal length, in longer sides of the picture, held there
-        (0: COLMAP's own start of 1.2, an ordinary lens, and free to move)."""
+    def match(tmp):
+        """Features and matches of every image, once: (COLMAP's database,
+        the number of pairs, seconds for the features, for the matching)."""
         nonlocal gpu, device
         began = time.time()
         database = os.path.join(tmp, "database.db")
         reader = pycolmap.ImageReaderOptions()
         reader.camera_model = "SIMPLE_PINHOLE"
-        if factor > 0:
-            reader.default_focal_length_factor = factor
         if masks:
             # COLMAP looks for <image name>.png.
             linked = os.path.join(tmp, "masks")
@@ -172,9 +170,19 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
         pairing.match_list_path = pair_list
         t0 = time.time()
         watched("matching", database, "two_view_geometries", len(pairs), lambda: pycolmap.match_image_pairs(database, matching, pairing, device=device))
-        t_matching = time.time() - t0
+        return database, len(pairs), t_features, time.time() - t0
 
-        t0 = time.time()
+    def mapped(database, tmp, factor):
+        """One run of COLMAP's mapper on those matches: its largest model, or
+        None. `factor`: the focal length, in longer sides of the picture,
+        held there (0: COLMAP's own start of 1.2, an ordinary lens, and free
+        to move)."""
+        if factor > 0:
+            store = pycolmap.Database.open(database)
+            for camera in store.read_all_cameras():
+                camera.params = [factor * max(camera.width, camera.height), *list(camera.params)[1:]]
+                store.update_camera(camera)
+            store.close()
         if mapper_kind == "global":
             mapper = pycolmap.GlobalPipelineOptions()
             mapper.multiple_models = False
@@ -199,8 +207,14 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
                 # A long lens is close to no perspective at all, and there the
                 # focal length is hardly tied down by the pictures: left free
                 # it runs away (55,984 px on a 1604 px picture) and the images
-                # stop fitting. Held, they are all placed.
+                # stop fitting. And the start is a matter of luck there: the
+                # same matches gave a model of all the images one time and
+                # one that stalled at three or four the next. So the focal
+                # length is held, and COLMAP may start again from another
+                # pair when a model stalls; the largest model is the one kept.
                 mapper.ba_refine_focal_length = False
+                mapper.multiple_models = True
+                mapper.max_num_models = 8
             for item in mapper_opts:
                 name, _, text = item.partition("=")
                 setattr(mapper, name, type(getattr(mapper, name))(float(text) if "." in text else int(text)))
@@ -213,33 +227,37 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
                 say(t="progress", phase="mapping", i=min(registered[0] + 2, len(names)), n=len(names))
 
             models = pycolmap.incremental_mapping(database, images, os.path.join(tmp, "sparse"), mapper, next_image_callback=next_image)
-        t_mapping = time.time() - t0
         if not models:
             return None
-        return max(models.values(), key=lambda m: m.num_reg_images()), (t_features, len(pairs), t_matching, t_mapping)
+        if len(models) > 1:
+            say(t="log", line=f"poses: COLMAP started {len(models)} times (models of {', '.join(str(m.num_reg_images()) for m in models.values())} images); the largest is kept")
+        return max(models.values(), key=lambda m: m.num_reg_images())
 
     with tempfile.TemporaryDirectory(prefix="gausify-poses-") as tmp:
+        database, n_pairs, t_features, t_matching = match(tmp)
         # A turntable video shot (or generated) from far away has a lens
         # several times longer than COLMAP assumes to start with, and from
         # there it can lose its way: three images placed and a focal length
         # ten times too long (a smooth grey head, 2026-12). So when fewer than
-        # half of the images are placed, it is run again with a long lens,
-        # held: 3 of 220 images became all of them.
+        # half of the images are placed, the mapper runs again on the same
+        # matches with a long lens, held: 3 of 220 images became all of them.
         tries = [focal_factor] if focal_factor > 0 else [0.0, LONG_LENS]
         best, placed = None, -1
+        t0 = time.time()
         for i, factor in enumerate(tries):
             folder = os.path.join(tmp, str(i))
             os.makedirs(folder)
-            got = attempt(folder, factor)
-            count = got[0].num_reg_images() if got else 0
+            got = mapped(database, folder, factor)
+            count = got.num_reg_images() if got else 0
             if count > placed:
                 best, placed = got, count
             if count >= 0.5 * len(names) or i + 1 == len(tries):
                 break
             say(t="log", line=f"poses: {count} of {len(names)} images placed from an ordinary lens; again with a long one, held (focal length {tries[i + 1]:g} × the picture's longer side)")
+        t_mapping = time.time() - t0
         if best is None:
             raise SystemExit("COLMAP found no pair of images to start from: too little overlap or texture between neighbouring frames")
-        model, (t_features, n_pairs, t_matching, t_mapping) = best
+        model = best
         out = os.path.join(dataset, "sparse", "0")
         shutil.rmtree(os.path.join(dataset, "sparse"), ignore_errors=True)
         os.makedirs(out)
