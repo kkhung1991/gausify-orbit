@@ -1,7 +1,7 @@
 """Apple's SHARP, a splat from one photo, beside splats trained from the video.
 
     python sharp_view.py predict <frame> <focal px> <out.ply>
-    python sharp_view.py fuse <sharp.ply> <mask.png> <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>]
+    python sharp_view.py fuse <sharp.ply> <mask.png> <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25]
     python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder or .ply> ... --data <dataset>
 
 `predict` runs SHARP (github.com/apple/ml-sharp, in its own Python
@@ -29,7 +29,9 @@ training frames is dropped, SHARP's or the trained splat's own haze.
 With --mesh (a closed mesh of the trained splat, from `splat_mesh.py`),
 SHARP is wrapped onto the mesh instead of the splat's blended depth, its
 Gaussians lie flat on the mesh's faces, and what is far from the mesh goes:
-SHARP's on either side, the trained splat's outside it.
+SHARP's on either side, the trained splat's outside it. --side-on is the
+least cosine of the angle a surface is seen at for SHARP's Gaussians on it
+to be kept: 0.5 keeps the half of the subject the frame sees best.
 Written in the trained splat's frame: `sharp_wrapped.ply`, SHARP's
 Gaussians alone, and `fused.ply`, the trained splat with them in place of
 its own front surface as that frame sees it.
@@ -615,8 +617,9 @@ if __name__ == "__main__":
         if argv[0] == "fuse":
             masks = argv[argv.index("--masks") + 1] if "--masks" in argv else None
             mesh = argv[argv.index("--mesh") + 1] if "--mesh" in argv else None
-            rest = [a for a in rest if a not in ("--masks", masks, "--mesh", mesh)]
-            fuse(rest[0], rest[1], rest[2], rest[3], data, masks=masks, mesh=mesh)
+            side_on = argv[argv.index("--side-on") + 1] if "--side-on" in argv else "0.25"
+            rest = [a for a in rest if a not in ("--masks", masks, "--mesh", mesh, "--side-on", side_on)]
+            fuse(rest[0], rest[1], rest[2], rest[3], data, masks=masks, mesh=mesh, side_on=float(side_on))
         else:
             sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
     else:
