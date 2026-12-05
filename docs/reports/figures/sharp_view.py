@@ -1,7 +1,7 @@
 """Apple's SHARP, a splat from one photo, beside splats trained from the video.
 
     python sharp_view.py predict <frame> <focal px> <out.ply>
-    python sharp_view.py fuse <sharp.ply> <mask.png> <training's --out folder> <out folder> --data <dataset>
+    python sharp_view.py fuse <sharp.ply> <mask.png> <training's --out folder> <out folder> --data <dataset> [--masks <folder>]
     python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder or .ply> ... --data <dataset>
 
 `predict` runs SHARP (github.com/apple/ml-sharp, in its own Python
@@ -14,10 +14,16 @@ splat trained from the whole video. SHARP's is the whole photo, backdrop
 included, with a shape guessed from that one photo; so its Gaussians outside
 the frame's cutout mask are dropped, and the rest slide along their rays
 from the camera until SHARP's surface lies on the trained splat's (by the
-ratio of the two depths, smoothed, which keeps SHARP's fine relief). Written
-in the trained splat's frame: `sharp_wrapped.ply`, those Gaussians alone,
-and `fused.ply`, the trained splat with them in place of its own front
-surface as that frame sees it.
+ratio of the two depths, smoothed, which keeps SHARP's fine relief). What
+SHARP leaves around the subject goes too: Gaussians that still hang in
+front of or behind the trained surface (it stretches some from the subject
+to the backdrop), ones too large or reaching over the outline, and the
+nearly transparent. With --masks, every frame's mask carves both splats:
+a Gaussian outside the subject's outline in more than a tenth of the
+training frames is dropped, SHARP's or the trained splat's own haze.
+Written in the trained splat's frame: `sharp_wrapped.ply`, SHARP's
+Gaussians alone, and `fused.ply`, the trained splat with them in place of
+its own front surface as that frame sees it.
 
 `sheet` renders SHARP's splat and each trained one (a training's folder:
 its last `splat_*.ply` and `cameras_refined.json`, so it needs --pose-opt;
@@ -225,7 +231,7 @@ def write_ply(path, names, rows):
         f.write(np.ascontiguousarray(rows, "<f4").tobytes())
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6):
     import torch
     from PIL import Image
 
@@ -277,9 +283,25 @@ def fuse(sharp_ply, mask_path, folder, out, data, rasterize=None, device="cuda",
 
         # SHARP's Gaussians on the subject, a few pixels in from its outline
         # (at the outline they hang between the subject and the backdrop).
-        inner = -torch.nn.functional.max_pool2d(-mask.float()[None, None], 2 * edge + 1, stride=1, padding=edge)[0, 0] > 0.5
+        shrunk = lambda r: -torch.nn.functional.max_pool2d(-mask.float()[None, None], 2 * r + 1, stride=1, padding=r)[0, 0] > 0.5
+        inner = shrunk(edge)
         u, v, inside = pixels(sharp["means"], torch.as_tensor(K_sharp, device=device))
-        keep = inside & inner[v, u] & (weight[v, u] > 1e-3)
+        on_subject = inside & inner[v, u] & (weight[v, u] > 1e-3)
+        # Not the ones that are nearly transparent, nor those whose own
+        # extent (two standard deviations, in pixels) reaches the outline
+        # or is larger than any detail of a photo: SHARP's smears.
+        radius = 2 * sharp["scales"].max(-1).values / sharp["means"][:, 2].clamp_min(1e-9) * f
+        fits = radius <= edge
+        for r in (8, 16, 32):
+            fits = fits | ((radius <= r) & shrunk(r)[v, u])
+        solid = sharp["opacities"] > 0.05
+        # Nor those that, wrapped, still aren't on the trained surface: by
+        # a few times what the wrapping leaves of the two shapes' difference.
+        slack = max(0.005, 4 * float((relief - 1).abs().median()))
+        on_surface = ((sharp["means"][:, 2] * smoothed[v, u]) / depth_trained[v, u].clamp_min(1e-9) - 1).abs() < slack
+        keep = on_subject & fits & solid & on_surface
+        count = lambda m: f"{int((on_subject & ~m).sum()):,}"
+        print(f"fuse {stem}: of SHARP's {int(on_subject.sum()):,} Gaussians on the subject, dropped as too large or over the outline {count(fits)}, nearly transparent {count(solid)}, more than {100 * slack:.2f}% of the distance off the trained surface {count(on_surface)}", flush=True)
         k = smoothed[v, u][keep]
         R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
         # Along its ray, and as much larger as it is farther: the frame's
@@ -288,10 +310,40 @@ def fuse(sharp_ply, mask_path, folder, out, data, rasterize=None, device="cuda",
         scales = torch.log(sharp["scales"][keep] * k[:, None])
 
         # The trained splat's front surface as this frame sees it, which
-        # SHARP's Gaussians take the place of.
+        # SHARP's Gaussians take the place of where they cover it: under
+        # the ones that were dropped, the trained splat stays.
+        covered = torch.zeros_like(mask, dtype=torch.float32)
+        covered[v[keep], u[keep]] = 1.0
+        covered = torch.nn.functional.max_pool2d(covered[None, None], 5, stride=1, padding=2)[0, 0] > 0.5
         cam = trained["means"] @ R.T + t
         tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
-        replaced = t_inside & inner[tv, tu] & (cam[:, 2] <= depth_trained[tv, tu] * (1 + front))
+        replaced = t_inside & covered[tv, tu] & (cam[:, 2] <= depth_trained[tv, tu] * (1 + front))
+
+        # Every frame's mask, from its own camera: what lies outside the
+        # subject's outline (a few pixels wider) in too many of them is
+        # in neither splat's subject.
+        carve = lambda points: torch.zeros(len(points), dtype=torch.bool, device=device)
+        if masks:
+            seen = [(os.path.join(masks, name + ".png"), m) for name, m in sorted(cameras.items()) if os.path.exists(os.path.join(masks, name + ".png"))]
+            wide = []
+            for path, m in seen:
+                one = torch.from_numpy(np.asarray(Image.open(path).convert("L")) > 127).to(device).float()
+                wide.append((torch.nn.functional.max_pool2d(one[None, None], 2 * reach + 1, stride=1, padding=reach)[0, 0] > 0.5, m))
+
+            def carve(points):
+                misses = torch.zeros(len(points), device=device)
+                for outline, m in wide:
+                    Rm, tm = torch.as_tensor(m[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(m[:3, 3], dtype=torch.float32, device=device)
+                    pu, pv, p_inside = pixels(points @ Rm.T + tm, torch.as_tensor(K, device=device))
+                    misses += (~(p_inside & outline[pv, pu])).float()
+                return misses > outside * len(wide)
+
+        carved_sharp, carved_own = carve(means), carve(trained["means"])
+        if masks:
+            print(f"fuse {stem}: {len(wide)} frames' masks carve away {int(carved_sharp.sum()):,} more of SHARP's Gaussians and {int((carved_own & ~replaced).sum()):,} of the trained splat's", flush=True)
+        means, scales = means[~carved_sharp], scales[~carved_sharp]
+        keep[keep.clone()] = ~carved_sharp
+        replaced = replaced | carved_own
 
     raw, own = read_ply(sharp_ply), read_ply(trained_path)
     names = list(own)
@@ -309,7 +361,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, rasterize=None, device="cuda",
     write_ply(os.path.join(out, "sharp_wrapped.ply"), names, rows)
     rest = np.stack([own[n] for n in names], 1)[~replaced.cpu().numpy()]
     write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
-    print(f"fuse {stem}: {len(rows):,} of SHARP's {len(keep_np):,} Gaussians are on the subject; they replace {int(replaced.sum()):,} of the trained splat's {len(replaced):,}; fused.ply has {len(rest) + len(rows):,}", flush=True)
+    print(f"fuse {stem}: {len(rows):,} of SHARP's {len(keep_np):,} Gaussians are kept; {int(replaced.sum()):,} of the trained splat's {len(replaced):,} make way; fused.ply has {len(rest) + len(rows):,}", flush=True)
 
 
 def sheet(frame, sharp_ply, out, runs, data, rasterize=None, device="cuda", tile=640, crop=720):
@@ -414,7 +466,9 @@ if __name__ == "__main__":
         data = argv[argv.index("--data") + 1]
         rest = [a for i, a in enumerate(argv[1:]) if a != "--data" and argv[i] != "--data"]
         if argv[0] == "fuse":
-            fuse(rest[0], rest[1], rest[2], rest[3], data)
+            masks = argv[argv.index("--masks") + 1] if "--masks" in argv else None
+            rest = [a for a in rest if a not in ("--masks", masks)]
+            fuse(rest[0], rest[1], rest[2], rest[3], data, masks=masks)
         else:
             sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
     else:
