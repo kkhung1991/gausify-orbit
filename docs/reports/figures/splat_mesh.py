@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sharp_view as sv
 
 
-def build(folder, masks, out, data, rasterize=None, device="cuda", stride=4, depth=9):
+def build(folder, masks, out, data, rasterize=None, device="cuda", stride=4, depth=8, soft=2.0, triangles=200_000):
     import open3d as o3d
     import torch
     from PIL import Image
@@ -38,6 +38,10 @@ def build(folder, masks, out, data, rasterize=None, device="cuda", stride=4, dep
     ply = os.path.join(folder, sorted(n for n in os.listdir(folder) if n.startswith("splat_") and n.endswith(".ply"))[-1])
     camera = next(iter(tg.read_cameras(os.path.join(data, "sparse", "0", "cameras.bin")).values()))
     points, normals = [], []
+    taps = torch.arange(-int(3 * soft) - 1, int(3 * soft) + 2, device=device, dtype=torch.float32)
+    kernel = torch.exp(-(taps**2) / (2 * max(soft, 1e-3) ** 2))
+    kernel = kernel / kernel.sum()
+    blur = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
     with torch.no_grad():
         splat = sv.load_splat(ply, device, linear=False)
         for name, w2c in sorted(cameras.items()):
@@ -50,6 +54,12 @@ def build(folder, masks, out, data, rasterize=None, device="cuda", stride=4, dep
             cx, cy = camera["cx"] * width / camera["width"], camera["cy"] * height / camera["height"]
             K = np.array([[f, 0, cx], [0, f, cy], [0, 0, 1]])
             z, alpha = sv.depth_map(splat, w2c, K, width, height, rasterize)
+            # A splat's depth is rough from one pixel to the next (it is a
+            # blend of Gaussians, some of them needles): a little smoothing
+            # where the subject is, or the mesh comes out crumpled.
+            if soft > 0:
+                shown = (mask & (alpha > 0.5)).float()
+                z = torch.where(shown > 0, blur(z * shown) / blur(shown).clamp_min(1e-6), z)
             normal, facing = sv.normals_from_depth(z, f, cx, cy)
             # Not the outline, where the depth is a blend with nothing, nor
             # surfaces seen from the side.
@@ -68,9 +78,19 @@ def build(folder, masks, out, data, rasterize=None, device="cuda", stride=4, dep
     cloud.normals = o3d.utility.Vector3dVector(np.concatenate(normals).astype(np.float64))
     extent = float(np.linalg.norm(cloud.get_max_bound() - cloud.get_min_bound()))
     # Many frames see each bit of surface: their average, a voxel at a time.
-    cloud = cloud.voxel_down_sample(extent / 400)
+    cloud = cloud.voxel_down_sample(extent / 300)
     cloud.normalize_normals()
     mesh, _ = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(cloud, depth=depth, scale=1.5, linear_fit=False)
+    # The one piece that is the subject, smoothed without shrinking it, and
+    # no more triangles than its shape needs.
+    piece, sizes, _ = mesh.cluster_connected_triangles()
+    mesh.remove_triangles_by_mask(np.asarray(piece) != int(np.argmax(np.asarray(sizes))))
+    mesh.remove_unreferenced_vertices()
+    mesh = mesh.filter_smooth_taubin(number_of_iterations=10)
+    if len(mesh.triangles) > triangles:
+        mesh = mesh.simplify_quadric_decimation(triangles)
+    mesh.remove_degenerate_triangles()
+    mesh.remove_unreferenced_vertices()
     mesh.compute_vertex_normals()
     os.makedirs(out, exist_ok=True)
     o3d.io.write_triangle_mesh(os.path.join(out, "mesh.ply"), mesh)
@@ -94,7 +114,7 @@ def build(folder, masks, out, data, rasterize=None, device="cuda", stride=4, dep
             shade = np.where(z > 0, 40 + 200 * np.clip(lit, 0, 1), 128).astype(np.uint8)
             picture.paste(Image.fromarray(shade).convert("RGB"), (column * tile, row * th))
     picture.save(os.path.join(out, "mesh.jpg"), quality=90)
-    print(f"mesh: {len(points)} frames, {len(cloud.points):,} points, {len(mesh.vertices):,} vertices and {len(mesh.triangles):,} triangles, {'closed' if mesh.is_watertight() else 'not closed'}", flush=True)
+    print(f"mesh: {len(points)} frames, {len(cloud.points):,} points, {len(mesh.vertices):,} vertices and {len(mesh.triangles):,} triangles, {'closed' if mesh.is_edge_manifold(allow_boundary_edges=False) else f'not closed ({len(mesh.get_non_manifold_edges(allow_boundary_edges=False))} open or shared edges)'}", flush=True)
 
 
 if __name__ == "__main__":

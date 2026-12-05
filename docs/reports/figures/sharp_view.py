@@ -321,13 +321,15 @@ def offset_between(a, b, mask, reach=3):
 
 def mesh_scene(path):
     """A mesh ready for rays (Open3D), the length of its bounding box's
-    diagonal, and whether it is closed."""
+    diagonal, and whether it is closed: every edge between two triangles.
+    (Open3D's "watertight" also asks that no two triangles cross, which a
+    smoothed mesh may do here and there without its inside being in doubt.)"""
     import open3d as o3d
 
     mesh = o3d.io.read_triangle_mesh(path)
     scene = o3d.t.geometry.RaycastingScene()
     scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
-    return scene, float(np.linalg.norm(mesh.get_max_bound() - mesh.get_min_bound())), mesh.is_watertight()
+    return scene, float(np.linalg.norm(mesh.get_max_bound() - mesh.get_min_bound())), mesh.is_edge_manifold(allow_boundary_edges=False)
 
 
 def mesh_view(scene, w2c, K, width, height):
