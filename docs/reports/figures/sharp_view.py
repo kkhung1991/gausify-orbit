@@ -1,18 +1,32 @@
 """Apple's SHARP, a splat from one photo, beside splats trained from the video.
 
     python sharp_view.py predict <frame> <focal px> <out.ply>
-    python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder> ... --data <dataset>
+    python sharp_view.py fuse <sharp.ply> <mask.png> <training's --out folder> <out folder> --data <dataset>
+    python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder or .ply> ... --data <dataset>
 
 `predict` runs SHARP (github.com/apple/ml-sharp, in its own Python
 environment; its model is licensed for research only) on one frame of the
 video, with the focal length the poses found instead of SHARP's guess from
 the photo's metadata.
 
-`sheet` renders that splat and each trained one (its last `splat_*.ply` and
-`cameras_refined.json`, so the training needs --pose-opt) from the frame's
-own camera and from 15° and 30° below and above it, and writes
+`fuse` puts SHARP's splat of a frame (the mask's name says which) onto the
+splat trained from the whole video. SHARP's is the whole photo, backdrop
+included, with a shape guessed from that one photo; so its Gaussians outside
+the frame's cutout mask are dropped, and the rest slide along their rays
+from the camera until SHARP's surface lies on the trained splat's (by the
+ratio of the two depths, smoothed, which keeps SHARP's fine relief). Written
+in the trained splat's frame: `sharp_wrapped.ply`, those Gaussians alone,
+and `fused.ply`, the trained splat with them in place of its own front
+surface as that frame sees it.
 
-- `tilts.jpg`: one row per splat, the frame first;
+`sheet` renders SHARP's splat and each trained one (a training's folder:
+its last `splat_*.ply` and `cameras_refined.json`, so it needs --pose-opt;
+or a .ply in the same frame as the folder before it) from the frame's own
+camera and from around it, and writes
+
+- `tilts.jpg`: one row per splat, the frame first, then 30° and 15° lower,
+  the same angle, 15° and 30° higher;
+- `turns.jpg`: the same going 40° and 20° to the left and to the right;
 - `detail.jpg`: the middle of the picture at the video's own resolution,
   from the frame's camera and from 15° higher.
 
@@ -29,6 +43,7 @@ import sys
 import numpy as np
 
 TILTS = (-30, -15, 0, 15, 30)
+TURNS = (-40, -20, 20, 40)
 C0 = 0.28209479177387814
 
 
@@ -138,15 +153,16 @@ def looked_at(cameras):
     return np.linalg.solve(A + 1e-8 * np.eye(3), b)
 
 
-def swung(w2c, pivot, degrees):
+def swung(w2c, pivot, degrees, sideways=False):
     """The camera raised by `degrees` on a circle around `pivot`, still
-    looking at it (host/train_gsplat.py's off_orbit)."""
+    looking at it (host/train_gsplat.py's off_orbit); `sideways`, moved to
+    its right instead."""
     R, t = w2c[:3, :3], w2c[:3, 3]
     centre = -R.T @ t
-    x, y, z = R[0]
+    x, y, z = R[1] if sideways else R[0]
     K = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
     turn = lambda deg: np.eye(3) + math.sin(math.radians(deg)) * K + (1 - math.cos(math.radians(deg))) * (K @ K)
-    rises = float((turn(1.0) @ (centre - pivot) + pivot - centre) @ -R[1]) > 0
+    rises = float((turn(1.0) @ (centre - pivot) + pivot - centre) @ (R[0] if sideways else -R[1])) > 0
     Rm = turn(degrees if rises else -degrees)
     out = np.eye(4)
     out[:3, :3] = R @ Rm.T
@@ -178,6 +194,122 @@ def shoot(splat, w2c, K, width, height, rasterize, grey=0.5):
         eps2d=0.0 if splat["linear"] else 0.3,
     )[0][0][..., :3]
     return (to_srgb(image) if splat["linear"] else image).clamp(0, 1)
+
+
+def depth_map(splat, w2c, K, width, height, rasterize):
+    """(depth, opacity), [H, W] each: every pixel's blended distance along
+    the camera's axis, the Gaussians' own depths splatted as a colour."""
+    import torch
+
+    device = splat["means"].device
+    w2c = torch.as_tensor(w2c, dtype=torch.float32, device=device)
+    z = splat["means"] @ w2c[2, :3] + w2c[2, 3]
+    image, alpha, _ = rasterize(
+        means=splat["means"], quats=splat["quats"], scales=splat["scales"], opacities=splat["opacities"], colors=z[:, None],
+        viewmats=w2c[None], Ks=torch.as_tensor(K, dtype=torch.float32, device=device)[None], width=width, height=height, sh_degree=None, packed=False,
+    )
+    return image[0, ..., 0] / alpha[0, ..., 0].clamp_min(1e-6), alpha[0, ..., 0]
+
+
+def quat_product(a, b):
+    """a ⊗ b for (w, x, y, z), b an array of them."""
+    w, x, y, z = a
+    bw, bx, by, bz = b.T
+    return np.stack([w * bw - x * bx - y * by - z * bz, w * bx + x * bw + y * bz - z * by, w * by - x * bz + y * bw + z * bx, w * bz + x * by - y * bx + z * bw], 1)
+
+
+def write_ply(path, names, rows):
+    header = "ply\nformat binary_little_endian 1.0\n" + f"element vertex {len(rows)}\n" + "".join(f"property float {n}\n" for n in names) + "end_header\n"
+    with open(path, "wb") as f:
+        f.write(header.encode("ascii"))
+        f.write(np.ascontiguousarray(rows, "<f4").tobytes())
+
+
+def fuse(sharp_ply, mask_path, folder, out, data, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03):
+    import torch
+    from PIL import Image
+
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "host"))
+    import train_gsplat as tg
+
+    if rasterize is None:
+        from gsplat.rendering import rasterization as rasterize
+    stem = os.path.splitext(os.path.basename(mask_path))[0]
+    mask = torch.from_numpy(np.asarray(Image.open(mask_path).convert("L")) > 127).to(device)
+    height, width = mask.shape
+    camera = next(iter(tg.read_cameras(os.path.join(data, "sparse", "0", "cameras.bin")).values()))
+    f = camera["fx"] * width / camera["width"]
+    K = np.array([[f, 0, camera["cx"] * width / camera["width"]], [0, f, camera["cy"] * height / camera["height"]], [0, 0, 1]])
+    K_sharp = np.array([[f, 0, width / 2], [0, f, height / 2], [0, 0, 1]])
+    cameras = {os.path.splitext(c["name"])[0]: w2c_of(c["q"], c["t"]) for c in json.load(open(os.path.join(folder, "cameras_refined.json")))["images"]}
+    w2c = cameras[stem]
+    trained_path = os.path.join(folder, sorted(n for n in os.listdir(folder) if n.startswith("splat_") and n.endswith(".ply"))[-1])
+
+    def pixels(means, K):
+        """Each point's pixel in the frame, and whether it has one."""
+        z = means[:, 2]
+        u = torch.round(means[:, 0] / z.clamp_min(1e-9) * K[0, 0] + K[0, 2] - 0.5).long()
+        v = torch.round(means[:, 1] / z.clamp_min(1e-9) * K[1, 1] + K[1, 2] - 0.5).long()
+        inside = (z > 0) & (u >= 0) & (u < width) & (v >= 0) & (v < height)
+        return u.clamp(0, width - 1), v.clamp(0, height - 1), inside
+
+    with torch.no_grad():
+        trained = load_splat(trained_path, device, linear=False)
+        sharp = load_splat(sharp_ply, device, linear=True)
+        depth_trained, alpha_trained = depth_map(trained, w2c, K, width, height, rasterize)
+        depth_sharp, alpha_sharp = depth_map(sharp, np.eye(4), K_sharp, width, height, rasterize)
+        # Where both splats show the subject: how much farther the trained
+        # splat's surface is than SHARP's, in the trained splat's units.
+        both = (mask & (alpha_trained > 0.5) & (alpha_sharp > 0.5)).float()
+        ratio = depth_trained / depth_sharp.clamp_min(1e-9)
+        middle = float(ratio[both > 0].median())
+        # Smoothed over a few percent of the picture, counting only where it
+        # is known: the trained splat's shape in the large, SHARP's in the small.
+        sigma = max(1.0, smooth * width)
+        taps = torch.arange(-int(3 * sigma), int(3 * sigma) + 1, device=device, dtype=torch.float32)
+        kernel = torch.exp(-taps**2 / (2 * sigma**2))
+        kernel = kernel / kernel.sum()
+        blur = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
+        weight = blur(both)
+        smoothed = torch.where(weight > 1e-3, blur(ratio * both) / weight.clamp_min(1e-6), torch.full_like(ratio, middle))
+        relief = (ratio / smoothed)[both > 0]
+        print(f"fuse {stem}: SHARP's depths × {middle:.4f} reach the trained splat; before wrapping its shape is off by {100 * float((ratio[both > 0] / middle - 1).abs().median()):.1f}% of the distance (median), after by {100 * float((relief - 1).abs().median()):.2f}%", flush=True)
+
+        # SHARP's Gaussians on the subject, a few pixels in from its outline
+        # (at the outline they hang between the subject and the backdrop).
+        inner = -torch.nn.functional.max_pool2d(-mask.float()[None, None], 2 * edge + 1, stride=1, padding=edge)[0, 0] > 0.5
+        u, v, inside = pixels(sharp["means"], torch.as_tensor(K_sharp, device=device))
+        keep = inside & inner[v, u] & (weight[v, u] > 1e-3)
+        k = smoothed[v, u][keep]
+        R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
+        # Along its ray, and as much larger as it is farther: the frame's
+        # own view of it doesn't change.
+        means = ((sharp["means"][keep] * k[:, None]) - t) @ R
+        scales = torch.log(sharp["scales"][keep] * k[:, None])
+
+        # The trained splat's front surface as this frame sees it, which
+        # SHARP's Gaussians take the place of.
+        cam = trained["means"] @ R.T + t
+        tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
+        replaced = t_inside & inner[tv, tu] & (cam[:, 2] <= depth_trained[tv, tu] * (1 + front))
+
+    raw, own = read_ply(sharp_ply), read_ply(trained_path)
+    names = list(own)
+    keep_np = keep.cpu().numpy()
+    rows = np.zeros((int(keep_np.sum()), len(names)), np.float32)
+    col = lambda name: names.index(name)
+    rows[:, col("x") : col("x") + 3] = means.cpu().numpy()
+    for i in range(3):
+        rows[:, col(f"f_dc_{i}")] = raw[f"f_dc_{i}"][keep_np]  # sRGB, as the trained splat's colours are
+        rows[:, col(f"scale_{i}")] = scales[:, i].cpu().numpy()
+    rows[:, col("opacity")] = raw["opacity"][keep_np]
+    turned = quat_product(tg.quat_from_matrix(w2c[:3, :3].T), np.stack([raw[f"rot_{i}"][keep_np] for i in range(4)], 1).astype(np.float64))
+    rows[:, col("rot_0") : col("rot_0") + 4] = turned / np.linalg.norm(turned, axis=1, keepdims=True)
+    os.makedirs(out, exist_ok=True)
+    write_ply(os.path.join(out, "sharp_wrapped.ply"), names, rows)
+    rest = np.stack([own[n] for n in names], 1)[~replaced.cpu().numpy()]
+    write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
+    print(f"fuse {stem}: {len(rows):,} of SHARP's {len(keep_np):,} Gaussians are on the subject; they replace {int(replaced.sum()):,} of the trained splat's {len(replaced):,}; fused.ply has {len(rest) + len(rows):,}", flush=True)
 
 
 def sheet(frame, sharp_ply, out, runs, data, rasterize=None, device="cuda", tile=640, crop=720):
@@ -214,16 +346,25 @@ def sheet(frame, sharp_ply, out, runs, data, rasterize=None, device="cuda", tile
         pivot = np.array([0, 0, float(m[near if bool(near.any()) else m[:, 2] > 0, 2].median())])
         # SHARP's own intrinsics put the centre in the middle of the picture.
         K_sharp = np.array([[K[0, 0], 0, width / 2], [0, K[1, 1], height / 2], [0, 0, 1]])
-        rows.append((f"SHARP, from this one frame ({m.shape[0]:,} Gaussians)", {deg: shoot(sharp, swung(np.eye(4), pivot, deg), K_sharp, width, height, rasterize) for deg in TILTS}))
+        views = lambda splat, w2c, pivot, K: {
+            **{deg: shoot(splat, swung(w2c, pivot, deg), K, width, height, rasterize) for deg in TILTS},
+            **{("turn", deg): shoot(splat, swung(w2c, pivot, deg, sideways=True), K, width, height, rasterize) for deg in TURNS},
+        }
+        rows.append((f"SHARP, from this one frame ({m.shape[0]:,} Gaussians)", views(sharp, np.eye(4), pivot, K_sharp)))
         del sharp
-        for label, folder in runs:
-            ply = sorted(n for n in os.listdir(folder) if n.startswith("splat_") and n.endswith(".ply"))[-1]
-            cameras = {os.path.splitext(c["name"])[0]: w2c_of(c["q"], c["t"]) for c in json.load(open(os.path.join(folder, "cameras_refined.json")))["images"]}
-            if stem not in cameras:
-                raise SystemExit(f"{stem} is not a training frame of {folder}: it has {len(cameras)} others")
-            splat = load_splat(os.path.join(folder, ply), device, linear=False)
-            pivot = looked_at(cameras.values())
-            rows.append((f"{label} ({splat['means'].shape[0]:,} Gaussians)", {deg: shoot(splat, swung(cameras[stem], pivot, deg), K, width, height, rasterize) for deg in TILTS}))
+        cameras = None
+        for label, path in runs:
+            if os.path.isdir(path):
+                ply = os.path.join(path, sorted(n for n in os.listdir(path) if n.startswith("splat_") and n.endswith(".ply"))[-1])
+                cameras = {os.path.splitext(c["name"])[0]: w2c_of(c["q"], c["t"]) for c in json.load(open(os.path.join(path, "cameras_refined.json")))["images"]}
+                if stem not in cameras:
+                    raise SystemExit(f"{stem} is not a training frame of {path}: it has {len(cameras)} others")
+            elif cameras is None:
+                raise SystemExit(f"{path}: a .ply needs a training's folder before it, for its cameras")
+            else:
+                ply = path
+            splat = load_splat(ply, device, linear=False)
+            rows.append((f"{label} ({splat['means'].shape[0]:,} Gaussians)", views(splat, cameras[stem], looked_at(cameras.values()), K)))
             del splat
 
     def write(name, cells, w, h, captions=()):
@@ -250,6 +391,9 @@ def sheet(frame, sharp_ply, out, runs, data, rasterize=None, device="cuda", tile
     name_of = lambda deg: "same angle" if deg == 0 else f"{abs(deg)}° {'higher' if deg > 0 else 'lower'}"
     write("tilts.jpg", [[(f"the video's frame ({stem})", small(photo))] + [(name_of(deg), small(picture(images[deg]))) for deg in TILTS] for label, images in rows], tile, round(tile * height / width), [label for label, _ in rows])
 
+    side = lambda deg: f"{abs(deg)}° to the {'right' if deg > 0 else 'left'}"
+    write("turns.jpg", [[(side(deg), small(picture(images[("turn", deg)]))) for deg in TURNS[:2]] + [("same angle", small(picture(images[0])))] + [(side(deg), small(picture(images[("turn", deg)]))) for deg in TURNS[2:]] for label, images in rows], tile, round(tile * height / width), [label for label, _ in rows])
+
     crop = min(crop, width, height)
     left, top = (width - crop) // 2, (height - crop) // 2
     cut = lambda image: image.crop((left, top, left + crop, top + crop))
@@ -266,9 +410,12 @@ if __name__ == "__main__":
     argv = sys.argv[1:]
     if argv[:1] == ["predict"] and len(argv) == 4:
         predict(argv[1], float(argv[2]), argv[3])
-    elif argv[:1] == ["sheet"] and "--data" in argv:
+    elif argv[:1] in (["sheet"], ["fuse"]) and "--data" in argv:
         data = argv[argv.index("--data") + 1]
         rest = [a for i, a in enumerate(argv[1:]) if a != "--data" and argv[i] != "--data"]
-        sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
+        if argv[0] == "fuse":
+            fuse(rest[0], rest[1], rest[2], rest[3], data)
+        else:
+            sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
     else:
         raise SystemExit(__doc__)
