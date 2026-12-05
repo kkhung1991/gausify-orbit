@@ -173,6 +173,9 @@ def shoot(splat, w2c, K, width, height, rasterize, grey=0.5):
         sh_degree=splat["sh_degree"],
         backgrounds=background,
         packed=False,
+        # SHARP's renderer adds no blur to the projected Gaussians; the
+        # trainer's splats were fitted with gsplat's usual 0.3 pixels.
+        eps2d=0.0 if splat["linear"] else 0.3,
     )[0][0][..., :3]
     return (to_srgb(image) if splat["linear"] else image).clamp(0, 1)
 
