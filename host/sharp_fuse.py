@@ -104,6 +104,11 @@ blended as their frame sees them, and their own colour is set so that
 from that frame's camera they show what they showed. A frame's colours
 are right from its own camera only: leather shines more from the side,
 and a piece showed dark from 30° round (test 23).
+With `--even N` the fused splat is then looked at from N of the video's
+cameras round the subject beside the trained one, and SHARP's Gaussians
+take what they show too dark or too bright in the large from each: a
+frame's tone is matched from its own camera, and this matches it from all
+of them. What is finer than `--even-width` of the picture stays SHARP's.
 Written in the trained splat's frame: `sharp_wrapped.ply`, SHARP's
 Gaussians alone, and `fused.ply`, the trained splat with them in place of
 its own front surface as that frame sees it.
@@ -275,13 +280,12 @@ def shoot(splat, w2c, K, width, height, rasterize, grey=0.5):
     return (to_srgb(image) if splat["linear"] else image).clamp(0, 1)
 
 
-def view_light(coefficients, towards):
-    """[N, 3]: what spherical harmonics above the constant ([N, k, 3], k
-    = 0, 3, 8 or 15 of them, as a trained splat has) add to a colour seen
-    along `towards` ([N, 3], unit, from the camera to the Gaussian)."""
+def view_basis(towards, k):
+    """[N, 0, 3, 8 or 15]: the spherical harmonics above the constant (as
+    many of them as `k` holds whole degrees of) along `towards` ([N, 3],
+    unit, from the camera to the Gaussian), as gsplat evaluates them."""
     import torch
 
-    k = coefficients.shape[1]
     x, y, z = towards.unbind(-1)
     basis = []
     if k >= 3:
@@ -293,9 +297,103 @@ def view_light(coefficients, towards):
             -0.5900435899266435 * y * (3 * x * x - y * y), 2.890611442640554 * x * y * z, -0.4570457994644658 * y * (4 * z * z - x * x - y * y), 0.3731763325901154 * z * (2 * z * z - 3 * x * x - 3 * y * y),
             -0.4570457994644658 * x * (4 * z * z - x * x - y * y), 1.445305721320277 * z * (x * x - y * y), -0.5900435899266435 * x * (x * x - 3 * y * y),
         ]
-    if not basis:
-        return torch.zeros(len(towards), 3, device=towards.device)
-    return (torch.stack(basis, -1)[:, :, None] * coefficients[:, : len(basis)]).sum(1)
+    return torch.stack(basis, -1) if basis else torch.zeros(len(towards), 0, device=towards.device)
+
+
+def view_light(coefficients, towards):
+    """[N, 3]: what spherical harmonics above the constant ([N, k, 3], k
+    = 0, 3, 8 or 15 of them, as a trained splat has) add to a colour seen
+    along `towards` ([N, 3], unit, from the camera to the Gaussian)."""
+    basis = view_basis(towards, coefficients.shape[1])
+    return (basis[:, :, None] * coefficients[:, : basis.shape[1]]).sum(1)
+
+
+def even_out(fused, count, trained, views, between, K, width, height, rasterize, sigma, passes=2, ridge=0.01):
+    """The last `count` Gaussians of `fused` (SHARP's) with the trained
+    splat's tone from every camera in `views`: [count, 1 + k, 3], their
+    colours as load_splat() has them, changed, and what was measured.
+
+    From each camera the fused splat and the trained one are rendered, and
+    the difference, smoothed over `sigma` pixels where SHARP shows, is what
+    SHARP's Gaussians there show too dark or too bright in the large from
+    that side (divided by how much of the picture there is theirs: the
+    trained splat's haze in front of them is not theirs to correct). Each
+    Gaussian then has one such number from every camera that sees it, and
+    takes the constant and the harmonics that fit them best (least
+    squares; `ridge` keeps what the cameras don't pin down, the change
+    with height when they are all on one ring, near nothing). What is
+    finer than `sigma` stays SHARP's own. `between`: cameras the fit
+    doesn't use, to measure it on."""
+    import torch
+
+    device = fused["means"].device
+    first = len(fused["means"]) - count
+    means = fused["means"][first:]
+    colors = fused["colors"].clone()
+    k = view_basis(means[:1], colors.shape[1] - 1).shape[1]
+    theirs = torch.zeros(len(fused["means"]), 1, device=device)
+    theirs[first:] = 1
+    taps = torch.arange(-int(3 * sigma), int(3 * sigma) + 1, device=device, dtype=torch.float32)
+    kernel = torch.exp(-(taps**2) / (2 * sigma**2))
+    kernel = kernel / kernel.sum()
+    blur = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
+    f, cx, cy = float(K[0, 0]), float(K[0, 2]), float(K[1, 2])
+
+    def look(w2c):
+        """What the fused splat is off by in the large, where SHARP shows,
+        from one camera; and SHARP's Gaussians it sees, with their pixels."""
+        now = dict(fused, colors=colors)
+        want, have = shoot(trained, w2c, K, width, height, rasterize), shoot(now, w2c, K, width, height, rasterize)
+        depth, alpha, share = depth_map(now, w2c, K, width, height, rasterize, extra=theirs)
+        _, alpha_trained = depth_map(trained, w2c, K, width, height, rasterize)
+        share = share[..., 0] * alpha
+        there = ((alpha_trained > 0.9) & (alpha > 0.9) & (share > 0.5)).float()
+        known = blur(there).clamp_min(1e-6)
+        off = torch.stack([blur((want - have)[..., c] * there) for c in range(3)], -1) / known[..., None]
+        gain = blur(share * there) / known
+        R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
+        cam = means @ R.T + t
+        z = cam[:, 2]
+        u = torch.round(cam[:, 0] / z.clamp_min(1e-9) * f + cx - 0.5).long()
+        v = torch.round(cam[:, 1] / z.clamp_min(1e-9) * f + cy - 0.5).long()
+        inside = (z > 0) & (u >= 0) & (u < width) & (v >= 0) & (v < height)
+        u, v = u.clamp(0, width - 1), v.clamp(0, height - 1)
+        visible = inside & (there[v, u] > 0) & ((depth[v, u] / z.clamp_min(1e-9) - 1).abs() < 0.02)
+        towards = torch.nn.functional.normalize(means + R.T @ t, dim=-1)  # from the camera, at -R.T @ t, to the Gaussian
+        return off, gain, there, u, v, visible, towards
+
+    def measure(cameras):
+        """How far off the fused splat is in the large, where SHARP shows:
+        on average over the cameras, and from the worst of them."""
+        each = []
+        for w2c in cameras:
+            off, _, there, *_ = look(w2c)
+            if float(there.sum()) > 0:
+                each.append(float((off.abs().mean(-1) * there).sum() / there.sum()))
+        return (sum(each) / len(each), max(each)) if each else (0.0, 0.0)
+
+    before, before_between = measure(views), measure(between)
+    seen_from = torch.zeros(count, device=device)
+    for _ in range(passes):
+        A = torch.zeros(count, 1 + k, 1 + k, device=device, dtype=torch.float64)
+        b = torch.zeros(count, 1 + k, 3, device=device, dtype=torch.float64)
+        seen_from = torch.zeros(count, device=device)
+        for w2c in views:
+            off, gain, _, u, v, visible, towards = look(w2c)
+            basis = (torch.cat([torch.ones(count, 1, device=device), view_basis(towards, k)], 1) * visible[:, None]).double()
+            wanted = (off / gain.clamp_min(0.5)[..., None])[v, u].clamp(-0.25, 0.25).double()
+            A += basis[:, :, None] * basis[:, None, :]
+            b += basis[:, :, None] * wanted[:, None, :]
+            seen_from += visible.float()
+        # The constant is free to go where the cameras agree; the harmonics are held near what they were.
+        hold = torch.full((1 + k,), ridge, device=device, dtype=torch.float64)
+        hold[0] = 1e-4
+        A += torch.diag(hold)[None] * (seen_from.double()[:, None, None] + 1)
+        change = torch.linalg.solve(A, b).float()
+        colors[first:, 0] += change[:, 0] / C0
+        colors[first:, 1 : 1 + k] += change[:, 1:]
+    after, after_between = measure(views), measure(between)
+    return colors[first:], dict(before=before, after=after, before_between=before_between, after_between=after_between, seen=int((seen_from > 0).sum()), harmonics=k)
 
 
 def write_ply(path, names, rows):
@@ -444,6 +542,8 @@ SETTINGS = {
         ("--hidden", "hidden", float, "SHARP's second layer: what lies behind its own front by more than this share of the distance goes. 0.01."),
         ("--spill", "spill", float, "How near the backdrop's colour a Gaussian must be to go, where the trained splat isn't that colour. 0.10."),
         ("--shine", "shine", bool, "SHARP's Gaussians change with the view as the trained splat does there: they take its spherical harmonics. A frame's colours are right from its own camera only, and leather, brighter from the side, showed a third darker from 45° round (tests 24, 25). In the presets with several frames."),
+        ("--even", "even", int, "SHARP's Gaussians take the trained splat's tone from this many of the video's cameras round the subject, not from their own frame's alone: what the fused splat shows too dark or too bright in the large from each of them goes into their colours and into how these change with the view. 0: not at all."),
+        ("--even-width", "even_width", float, "Over what share of the picture's width that is measured; what is finer stays SHARP's own. 0.01."),
         ("--tone", "tone", float, "What is kept takes the trained splat's tone again, over this share of the picture's width. 0: not at all. Tested 0.1 to 0.004: nothing to see, what is kept was within 2% already (test 23)."),
     ],
     "Several frames: which frame gives which part": [
@@ -541,7 +641,7 @@ def frames_round(cameras, count, front=None):
     return [stems[i] for i in taken]
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, tone=0.0, shine=False, more=(), progress=None):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, tone=0.0, shine=False, even=0, even_width=0.01, more=(), progress=None):
     import torch
     from PIL import Image
 
@@ -1043,6 +1143,24 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         rest[:, col("opacity")] = np.where(left.cpu().numpy() < 0.98, np.log(thinned / (1 - thinned)), rest[:, col("opacity")]).astype(np.float32)
     rest = rest[~replaced.cpu().numpy()]
     write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
+    if even > 0 and len(rows):
+        # The fused splat as it is, seen from cameras all round, against
+        # the trained one: SHARP's Gaussians take what is missing.
+        ordered = [cameras[name] for name in sorted(cameras)]
+        step = max(1.0, len(ordered) / even)
+        views = [ordered[int(i * step)] for i in range(min(even, len(ordered)))]
+        between = [ordered[int((i + 0.5) * step) % len(ordered)] for i in range(0, len(views), max(1, len(views) // 8))] if step >= 2 else []
+        with torch.no_grad():
+            changed, found = even_out(load_splat(os.path.join(out, "fused.ply"), device, linear=False), len(rows), trained, views, between, K, width, height, rasterize, max(1.0, even_width * width))
+        changed = changed.cpu().numpy()
+        k = (changed.shape[1] - 1) if any(n.startswith("f_rest_") for n in names) else 0
+        for i in range(3):
+            rows[:, col(f"f_dc_{i}")] = changed[:, 0, i]
+            for j in range(k):
+                rows[:, col(f"f_rest_{i * k + j}")] = changed[:, 1 + j, i]  # each channel's coefficients together
+        write_ply(os.path.join(out, "sharp_wrapped.ply"), names, rows)
+        write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
+        note(f"fuse: evened out from {len(views)} cameras round the subject, over {max(1.0, even_width * width):.0f} pixels ({found['seen']:,} of SHARP's {len(rows):,} Gaussians are seen from one at least; a constant and {found['harmonics']} harmonics a colour). Where SHARP shows, the fused splat was off the trained one in the large by {found['before'][0]:.4f} of full brightness on average (from the worst camera {found['before'][1]:.4f}), and is by {found['after'][0]:.4f} ({found['after'][1]:.4f})" + (f"; from {len(between)} cameras between those, {found['before_between'][0]:.4f} ({found['before_between'][1]:.4f}) before and {found['after_between'][0]:.4f} ({found['after_between'][1]:.4f}) after" if between else ""))
     note(f"fuse: {len(rows):,} of SHARP's Gaussians from {len(parts)} frame{'s' if len(parts) > 1 else ''}; {int(replaced.sum()):,} of the trained splat's {len(replaced):,} make way; fused.ply has {len(rest) + len(rows):,}")
     return dict(sharp=len(rows), trained=len(rest), gaussians=len(rest) + len(rows))
 
