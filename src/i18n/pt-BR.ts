@@ -320,6 +320,9 @@ export const ptBR = {
     glb: "Malha (GLB)",
     formatHintGlb:
       "malha 3D com as cores das fotos (Blender, three.js, AR); refaz um ajuste do splat e leva ~10–20 min",
+    formatHintGlbHost: "malha 3D com as cores do splat por vértice, feita na GPU do host de treino em menos de um minuto; mais grosseira que a do navegador, sem textura das fotos",
+    meshOnHost: "Fazer no host de treino",
+    meshOnHostHint: "o splat treinado e as câmeras vão para o host, que renderiza a profundidade na GPU dele e a fecha numa superfície; desligado, este navegador reajusta o splat e projeta as fotos",
     meshTriangles: "Triângulos",
     meshTrianglesHint: "mais triângulos guardam mais detalhe de forma",
     runMesh: (count: string) => `Gerar malha de ~${count} triângulos`,

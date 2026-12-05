@@ -139,6 +139,16 @@ export function posesArgs(script, data, o) {
   return args;
 }
 
+/**
+ * host/mesh.py over the project's files (sparse/0, splat.ply, optionally
+ * masks/), writing mesh/mesh.ply and mesh/mesh.obj.
+ * @param {Record<string, unknown>} o `triangles`: how many the mesh is
+ *   brought down to
+ */
+export function meshArgs(script, data, o) {
+  return [script, data, "--triangles", String(Math.min(2_000_000, Math.max(1000, Math.round(num(o.triangles, 200_000)))))];
+}
+
 /** Pose settings of the page that COLMAP on the host doesn't have: reported
  *  in the log instead of silently dropped. */
 export function posesIgnored(o) {

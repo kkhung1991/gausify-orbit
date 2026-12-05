@@ -121,3 +121,10 @@ export function cameraToWorldXyzw(v: View): [number, number, number, number] {
   const n = Math.hypot(w, x, y, z) || 1;
   return [-x / n, -y / n, -z / n, w / n];
 }
+
+/** Cameras' mean "up" (−Y of the camera, in world space). */
+export function camerasUp(views: View[]): [number, number, number] {
+  const u = [0, 0, 0];
+  for (const v of views) for (let k = 0; k < 3; k++) u[k] -= v.R[3 + k];
+  return u as [number, number, number];
+}

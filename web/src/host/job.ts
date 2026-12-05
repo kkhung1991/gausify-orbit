@@ -24,6 +24,11 @@ const cancelled = () => new DOMException("cancelled", "AbortError");
  *  what its last job there left, for the next one to take over. Lost with
  *  the page; the next job then uploads again. */
 const hostSessions = new Map<string, HostSession>();
+/** The session of project `root` on the host at `url`, started if need be. */
+export function hostSession(url: string, root: string): HostSession {
+  const key = `${url}|${root}`;
+  return hostSessions.get(key) ?? hostSessions.set(key, {}).get(key)!;
+}
 
 /** Events for one stage, with progress throttled to ~15 per second. */
 function reporter(emit: (e: JobEvent) => void, stage: Stage, signal: AbortSignal) {
@@ -109,8 +114,7 @@ async function run(cfg: JobConfig, emit: (e: JobEvent) => void, signal: AbortSig
   // job on the host over frames uploaded once. Frames, the pose check and
   // everything after training stay in the browser.
   const remote = cfg.trainHost && cfg.trainHost.backend !== "browser" ? cfg.trainHost : null;
-  const sessionKey = `${remote?.url}|${l.root}`;
-  const session = remote?.hostStages ? (hostSessions.get(sessionKey) ?? hostSessions.set(sessionKey, {}).get(sessionKey)!) : null;
+  const session = remote?.hostStages ? hostSession(remote.url, l.root) : null;
   let asked: Awaited<ReturnType<typeof hostStages>> | undefined;
   /** Can the host run this stage? Says in the log when it was asked to and can't. */
   const onHost = async (stage: "cutout" | "poses" | "alpha", log: (line: string) => void) => {

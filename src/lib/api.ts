@@ -349,6 +349,11 @@ export interface ExportOptions {
   meshTriangles?: number;
   /** Mesh: bake the photos into a texture (default) instead of vertex colours. */
   meshTexture?: boolean;
+  /** Mesh: build it on the training host's GPU (host/mesh.py) instead of
+   *  this browser: seconds, vertex colours, no fine-tune of the splat. */
+  meshOnHost?: boolean;
+  /** The training host `meshOnHost` means; set when the export starts. */
+  trainHost?: TrainHost;
 }
 
 export interface ExportStats {

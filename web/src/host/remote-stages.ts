@@ -1,7 +1,8 @@
 // The cutout and the camera poses on a training host (host/cutout.py and
 // host/poses.py, docs/host.md) instead of this browser: the frames go up
 // once, each stage runs there as a job on the same files, and what it made
-// comes back to be stored in the project as if it had been made here.
+// comes back to be stored in the project as if it had been made here. A
+// polygon mesh of the trained splat (host/mesh.py) is made the same way.
 
 import type { MaskStats, ModelStats, Msg, TrainHost } from "../../../src/lib/api";
 import { TrainHostClient, type HostInfo } from "../../../src/lib/trainhost.ts";
@@ -26,9 +27,9 @@ export async function hostStages(host: TrainHost, signal: AbortSignal, client = 
   }
 }
 
-/** A cutout or poses job from creation to its `done` event; the job stays
- *  on the host afterwards, holding the files for the next one. */
-async function runStage<K extends "cutout" | "poses">(
+/** A cutout, poses or mesh job from creation to its `done` event; the job
+ *  stays on the host afterwards, holding the files for the next one. */
+async function runStage<K extends "cutout" | "poses" | "mesh">(
   kind: K,
   options: object,
   files: DatasetFiles,
@@ -168,4 +169,47 @@ export async function posesRemote(
     stats: { registered: done.registered, total: done.total, points: done.points, reprojectionError: done.meanError, mapper: done.mapper, inferred: 0, refined: 0 },
     files: { "cameras.bin": out["cameras.bin"], "images.bin": out["images.bin"], "points3D.bin": out["points3D.bin"] },
   };
+}
+
+/**
+ * A polygon mesh of the trained splat on the host's GPU (host/mesh.py): the
+ * splat's depth from every camera, closed into one surface, coloured per
+ * vertex. Seconds instead of the browser export's minutes; no fine-tune of
+ * the splat and no photo texture.
+ * @param splat the trained splat, in the frame of `model`
+ * @param model the project's COLMAP model ("cameras.bin", "images.bin", …)
+ * @param masks the project's masks ("00001.png"), to keep to the subject;
+ *   null to mesh everything the cameras see
+ * @returns the mesh as host/mesh.py writes it (web/src/mesh/ply.ts reads it)
+ */
+export async function meshRemote(
+  splat: Blob,
+  model: DatasetFiles,
+  masks: DatasetFiles | null,
+  triangles: number,
+  host: TrainHost,
+  session: HostSession,
+  rep: StageReport,
+  signal: AbortSignal,
+  client = new TrainHostClient(host),
+  retryForMs?: number,
+): Promise<{ ply: Blob; stats: { vertices: number; triangles: number; frames: number; openEdges: number; backend: string; seconds: number } }> {
+  const stages = (await client.info(signal).catch((e) => Promise.reject(signal.aborted ? cancelled() : explain(e, host)))).stages;
+  if (!stages?.mesh) throw new Error("this training host is from before it could build meshes: update it (git pull, pnpm host:setup)");
+  if (!stages.mesh.ok) throw new Error(`the training host can't build meshes yet: ${stages.mesh.detail}`);
+  const files: DatasetFiles = {
+    list: async () => ["splat.ply", ...(await model.list()).map((n) => `sparse/0/${n}`), ...(masks ? (await masks.list()).map((n) => `masks/${n}`) : [])],
+    read: async (p) => (p === "splat.ply" ? splat : p.startsWith("sparse/0/") ? model.read(p.slice("sparse/0/".length)) : masks!.read(p.slice("masks/".length))),
+  };
+  // Cameras a training refined are in the project's model already; the
+  // host's own copy of them, and an earlier mesh, would only be stale.
+  const prune = ["sparse/", "masks/", "mesh/", "cameras_refined.json"];
+  const { jobId, done } = await runStage("mesh", { triangles }, files, prune, host, session, rep, signal, client, (phase, i, n) => {
+    if (phase === "writing") rep.progress(0.95, { key: "mesh.writing" });
+    else if (i >= n) rep.progress(0.6, { key: "mesh.extracting" });
+    else rep.progress((0.6 * i) / Math.max(n, 1), { key: "mesh.depth", args: { i, n } });
+  }, retryForMs);
+  rep.progress(1, { key: "host.downloading" });
+  const ply = await client.download(jobId, "mesh/mesh.ply", signal);
+  return { ply, stats: { vertices: done.vertices, triangles: done.triangles, frames: done.frames, openEdges: done.openEdges, backend: done.backend, seconds: done.seconds } };
 }

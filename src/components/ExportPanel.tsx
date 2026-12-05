@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, host, type ExportOptions, type ExportStats, type Msg, type SceneFrame, type SplatInfo } from "../lib/api";
+import { api, host, type ExportOptions, type ExportStats, type Msg, type SceneFrame, type SplatInfo, type TrainHost } from "../lib/api";
 import { fmtBytes, fmtCount, fmtDuration } from "../lib/format";
 import { basename, revealLabel } from "../lib/platform";
 import { Field, NumField, Segmented, Select, Toggle } from "./fields";
@@ -32,6 +32,8 @@ interface Props {
   onPreview: (on: boolean) => void;
   /** Video framing, passed along with the share link. */
   frame: SceneFrame | null;
+  /** Where training runs: a host with a GPU can build the mesh too. */
+  trainHost: TrainHost;
   /** Batch: "Export all" with these options; missing with a single item. */
   bulk?: {
     /** Trained items it would export. */
@@ -72,6 +74,10 @@ export function ExportPanel(p: Props) {
 
   // A degree above the trained one becomes "keep".
   const mesh = opts.format === "glb";
+  const remote = p.trainHost.backend !== "browser";
+  const meshOnHost = mesh && remote && opts.meshOnHost === true;
+  /** The options as the export takes them: the host, when it builds the mesh. */
+  const resolved = (): ExportOptions => ({ ...opts, shDegree, meshOnHost, trainHost: meshOnHost ? p.trainHost : undefined });
   const abort = useRef<AbortController | null>(null);
   const trained = info?.shDegree ?? 3;
   const shDegree = opts.shDegree != null && opts.shDegree < trained ? opts.shDegree : null;
@@ -82,8 +88,7 @@ export function ExportPanel(p: Props) {
     setProgress({ fraction: 0, message: { key: "stage.starting" } });
     abort.current = new AbortController();
     try {
-      const format = opts.format;
-      const stats = await api.exportSplat(p.projectDir, { ...opts, format, shDegree }, setProgress, abort.current.signal);
+      const stats = await api.exportSplat(p.projectDir, resolved(), setProgress, abort.current.signal);
       p.onExported(stats);
     } catch (e) {
       if (!(e instanceof DOMException && e.name === "AbortError")) setError(String(e));
@@ -119,7 +124,7 @@ export function ExportPanel(p: Props) {
       <fieldset className="export-fields" disabled={busy}>
         <Field
           label={te.format}
-          hint={mesh ? te.formatHintGlb : opts.format === "ply" ? te.formatHintPly : te.formatHintSog}
+          hint={meshOnHost ? te.formatHintGlbHost : mesh ? te.formatHintGlb : opts.format === "ply" ? te.formatHintPly : te.formatHintSog}
         >
           <Segmented
             value={opts.format}
@@ -140,12 +145,15 @@ export function ExportPanel(p: Props) {
                 options={MESH_TRIANGLES.map((n) => ({ value: n, label: fmtCount(n) }))}
               />
             </Field>
-            <Toggle
-              label={te.meshTexture}
-              hint={te.meshTextureHint}
-              checked={opts.meshTexture ?? true}
-              onChange={(meshTexture) => set({ meshTexture })}
-            />
+            {remote && <Toggle label={te.meshOnHost} hint={te.meshOnHostHint} checked={opts.meshOnHost === true} onChange={(meshOnHost) => set({ meshOnHost })} />}
+            {!meshOnHost && (
+              <Toggle
+                label={te.meshTexture}
+                hint={te.meshTextureHint}
+                checked={opts.meshTexture ?? true}
+                onChange={(meshTexture) => set({ meshTexture })}
+              />
+            )}
           </>
         ) : (
           <>
@@ -216,7 +224,7 @@ export function ExportPanel(p: Props) {
       {p.bulk && !bulk?.running && (
         <button
           className="btn-sm export-run"
-          onClick={() => p.bulk!.onRun({ ...opts, format: opts.format })}
+          onClick={() => p.bulk!.onRun(resolved())}
           disabled={busy || p.bulk.count === 0}
           title={te.exportAllTitle}
         >

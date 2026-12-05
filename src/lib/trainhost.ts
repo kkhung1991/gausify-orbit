@@ -73,8 +73,9 @@ export interface HostInfo {
   /** Seconds the host keeps a job nobody asks about (absent on older hosts). */
   abandonAfterS?: number;
   /** What the host can do besides training (absent on older hosts): the
-   *  cutout, the poses, and building a cutout's training images itself. */
-  stages?: Partial<Record<"cutout" | "poses" | "alpha", { ok: boolean; detail: string }>>;
+   *  cutout, the poses, building a cutout's training images itself, and a
+   *  polygon mesh of a trained splat. */
+  stages?: Partial<Record<"cutout" | "poses" | "alpha" | "mesh", { ok: boolean; detail: string }>>;
   /** Trainers installed on the host; `detail` says what is missing. */
   backends: Record<string, { ok: boolean; detail: string }>;
   queued: number;
@@ -93,6 +94,7 @@ export type HostEvent =
   | { t: "done"; kind?: undefined; iter: number; seconds: number; bytes: number; poses?: boolean }
   | { t: "done"; kind: "cutout"; count: number; meanCoverage: number; backend: string; seconds: number }
   | { t: "done"; kind: "poses"; registered: number; total: number; points: number; meanError: number; focal: number; mapper: string; seconds: number }
+  | { t: "done"; kind: "mesh"; vertices: number; triangles: number; frames: number; points: number; openEdges: number; backend: string; seconds: number }
   | { t: "failed"; error: string }
   | { t: "cancelled" };
 
@@ -138,7 +140,7 @@ export class TrainHostError extends Error {
 }
 
 /** What a job on the host does; missing = "train". */
-export type HostJobKind = "train" | "cutout" | "poses";
+export type HostJobKind = "train" | "cutout" | "poses" | "mesh";
 
 /** A file among a job's project files on the host. */
 export interface HostFile {

@@ -938,6 +938,7 @@ function AppView() {
                 setTab("viewer");
               }}
               frame={frame}
+              trainHost={trainHost}
               previewing={!!previewExport}
               onPreview={(on) => {
                 setPreviewExport(on ? { version: Date.now() } : null);

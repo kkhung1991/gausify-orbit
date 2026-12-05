@@ -312,6 +312,9 @@ export const es: Messages = {
     glb: "Malla (GLB)",
     formatHintGlb:
       "malla 3D con los colores de las fotos (Blender, three.js, AR); reajusta el splat y tarda ~10–20 min",
+    formatHintGlbHost: "malla 3D con los colores del splat por vértice, hecha en la GPU del host de entrenamiento en menos de un minuto; más tosca que la del navegador, sin textura de fotos",
+    meshOnHost: "Hacerla en el host de entrenamiento",
+    meshOnHostHint: "el splat entrenado y las cámaras van al host, que renderiza la profundidad en su GPU y la cierra en una superficie; apagado, este navegador reajusta el splat y proyecta las fotos",
     meshTriangles: "Triángulos",
     meshTrianglesHint: "más triángulos conservan más detalle de forma",
     runMesh: (count: string) => `Generar malla de ~${count} triángulos`,

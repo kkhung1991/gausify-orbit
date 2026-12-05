@@ -9,10 +9,11 @@ import { readPly } from "../export/splats";
 import { dirAt, exists, readFile, remove, requestPersistence, storageLost, writeFile } from "../host/files";
 import { buildAlphaDataset } from "../host/job";
 import { layout, readState } from "../host/project";
-import { center, cameraToWorldXyzw, readViews, type View } from "./colmap";
+import { camerasUp, center, cameraToWorldXyzw, readViews, type View } from "./colmap";
 import { TextureBaker, type BakeStats } from "./bake";
 import { writeMeshGlb } from "./glb";
 import type { MeshReply, MeshRequest } from "./mesh.worker";
+import { plyUp } from "./ply";
 import type { BuildStats, BuiltMesh } from "./process";
 import { BlockSet, type DepthFrame, TsdfGpu } from "./tsdf";
 
@@ -62,21 +63,6 @@ const SHARE = { fineTune: 0.55, depth: 0.08, fuse: 0.12, worker: 0.1 };
 type Progress = (p: { fraction: number; message: Msg }) => void;
 
 const cancelled = () => new DOMException("cancelled", "AbortError");
-
-/** "Vertical axis: x y z" written by Brush in the .ply header. */
-function plyUp(bytes: Uint8Array): [number, number, number] | null {
-  const head = new TextDecoder().decode(bytes.subarray(0, 4096));
-  const m = /Vertical axis:\s*(\S+)\s+(\S+)\s+(\S+)/.exec(head);
-  const v = m ? [+m[1], +m[2], +m[3]] : null;
-  return v && v.every(Number.isFinite) && Math.hypot(...v) > 0 ? (v as [number, number, number]) : null;
-}
-
-/** Cameras' mean "up" (−Y of the camera, in world space). */
-function camerasUp(views: View[]): [number, number, number] {
-  const u = [0, 0, 0];
-  for (const v of views) for (let k = 0; k < 3; k++) u[k] -= v.R[3 + k];
-  return u as [number, number, number];
-}
 
 /** Voxel size from the opaque Gaussians' robust bounding box. */
 function voxelSize(ply: Uint8Array) {

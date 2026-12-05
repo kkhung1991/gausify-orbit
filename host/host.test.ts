@@ -11,13 +11,15 @@ import { after, before, test } from "node:test";
 import type { TrainHost, TrainOptions } from "../src/lib/api.ts";
 import { defaultTrainHost, parseRefinedPoses, parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
 import type { TrainEvents } from "../web/src/brush.ts";
-import { cutoutRemote, hostStages, posesRemote } from "../web/src/host/remote-stages.ts";
+import { cutoutRemote, hostStages, meshRemote, posesRemote } from "../web/src/host/remote-stages.ts";
 import { joined, syncFiles, trainRemote, type DatasetFiles, type HostSession } from "../web/src/host/remote-train.ts";
+import { writeMeshGlb } from "../web/src/mesh/glb.ts";
+import { readMeshPly } from "../web/src/mesh/ply.ts";
 import { trainConfig } from "../web/src/pipeline/train-config.ts";
 import { replacePoses, rewriteImages } from "../web/src/sfm/colmap.ts";
 import { GpuPool, parseNvidiaSmi, pciTag, pinEnv } from "./gpus.mjs";
 import { createHost } from "./server.mjs";
-import { alphaArgs, brushArgs, cutoutArgs, gsplatArgs, gsplatIgnored, parseBrushLine, parseGsplatLine, posesArgs, posesIgnored } from "./trainers.mjs";
+import { alphaArgs, brushArgs, cutoutArgs, gsplatArgs, gsplatIgnored, meshArgs, parseBrushLine, parseGsplatLine, posesArgs, posesIgnored } from "./trainers.mjs";
 
 const SMI = `0, NVIDIA GeForce RTX 4090, GPU-11111111-2222-3333-4444-555555555555, 00000000:01:00.0, 24564, 512
 1, NVIDIA GeForce RTX 4090, GPU-66666666-7777-8888-9999-aaaaaaaaaaaa, 00000000:41:00.0, 24564, 3
@@ -132,6 +134,9 @@ test("the cutout and the poses become command lines over the project's files", (
   assert.deepEqual(alphaArgs("cutout.py", "/w/files", "/w/job/alpha"), ["cutout.py", "--alpha", "/w/files/images", "/w/files/masks", "/w/job/alpha/images", "--rename", "/w/files/sparse/0", "/w/job/alpha/sparse/0"]);
   assert.deepEqual(posesIgnored({ flatOrbit: true, fillMissing: false }), ["Force flat orbit"]);
   assert.deepEqual(posesIgnored({}), []);
+  assert.deepEqual(meshArgs("mesh.py", "/w/files", { triangles: 50_000 }), ["mesh.py", "/w/files", "--triangles", "50000"]);
+  assert.deepEqual(meshArgs("mesh.py", "/w/files", {}).slice(2), ["--triangles", "200000"]);
+  assert.deepEqual(meshArgs("mesh.py", "/w/files", { triangles: 5 }).slice(2), ["--triangles", "1000"]);
 });
 
 test("the stored setting survives bad data", () => {
@@ -202,8 +207,8 @@ test("the host reports its GPUs and which trainers are installed", async () => {
   assert.equal(info.backends.gsplat.ok, false);
   assert.equal(info.abandonAfterS, 600);
   // No Python here: the stand-ins answer for the stages.
-  assert.deepEqual(Object.keys(info.stages ?? {}).sort(), ["alpha", "cutout", "poses"]);
-  assert.ok(info.stages?.cutout?.ok && info.stages.poses?.ok);
+  assert.deepEqual(Object.keys(info.stages ?? {}).sort(), ["alpha", "cutout", "mesh", "poses"]);
+  assert.ok(info.stages?.cutout?.ok && info.stages.poses?.ok && info.stages.mesh?.ok);
   assert.deepEqual(await hostStages(fake(), new AbortController().signal), info.stages);
   assert.equal(await hostStages({ ...fake(), url: "http://127.0.0.1:1" }, new AbortController().signal), null);
 });
@@ -449,6 +454,75 @@ test("cutout, poses and training on the host, with the frames uploaded once", as
   await client.remove(session.job!);
   assert.equal(host.spaces.size, 0);
   assert.ok(!existsSync(files));
+});
+
+test("a mesh of the trained splat on the host: splat, cameras and masks up, the mesh back", async () => {
+  const session: HostSession = {};
+  const client = new Counting();
+  const model = blobs(["cameras.bin", "images.bin", "points3D.bin"].map((name) => ({ name, data: bytes(name) })));
+  const masks = blobs([0, 1].map((i) => ({ name: `0000${i}.png`, data: bytes(`mask ${i}`) })));
+  const made = stageReport();
+  const { ply, stats } = await meshRemote(bytes("ply\nthe trained splat"), model, masks, 50_000, fake(), session, made.rep, none(), client);
+  assert.deepEqual(client.sent.sort(), ["masks/00000.png", "masks/00001.png", "sparse/0/cameras.bin", "sparse/0/images.bin", "sparse/0/points3D.bin", "splat.ply"]);
+  assert.ok(made.seen.log.some((l) => /21 bytes of splat, 2 masks/.test(l)), made.seen.log.join("\n"));
+  assert.ok(made.seen.keys.includes("mesh.depth") && made.seen.keys.includes("mesh.extracting") && made.seen.keys.includes("mesh.writing") && made.seen.keys.includes("host.downloading"), made.seen.keys.join());
+  assert.deepEqual({ ...stats, seconds: 0 }, { vertices: 4, triangles: 4, frames: 2, openEdges: 0, backend: "stand-in · host", seconds: 0 });
+  // What came back is a mesh the app reads, and writes as a .glb.
+  const mesh = readMeshPly(new Uint8Array(await ply.arrayBuffer()));
+  assert.deepEqual([...mesh.positions.subarray(0, 6)], [1, 1, 1, 1, -1, -1]);
+  assert.deepEqual([...mesh.indices], [0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2]);
+  assert.ok(Math.abs(mesh.normals[0] - 1 / Math.sqrt(3)) < 1e-6);
+  assert.deepEqual([...mesh.colors.subarray(3, 6)].map((c) => Math.round(c * 255)), [255, 128, 64]);
+  const glb = writeMeshGlb(mesh, [0, 0, 1]);
+  assert.equal(new TextDecoder().decode(glb.subarray(0, 4)), "glTF");
+
+  // Again without masks, fewer triangles: only what changed moves, and the
+  // masks of before leave the host.
+  client.sent = [];
+  const again = stageReport();
+  await meshRemote(bytes("ply\nthe trained splat"), model, null, 20_000, fake(), session, again.rep, none(), client);
+  assert.deepEqual(client.sent, []);
+  assert.ok(again.seen.log.some((l) => /21 bytes of splat, 0 masks/.test(l)), again.seen.log.join("\n"));
+  await client.remove(session.job!);
+});
+
+test("a mesh job needs the cameras and the trained splat, and a host that builds meshes", async () => {
+  const client = new TrainHostClient({ url, token: TOKEN });
+  const { id } = await client.openJob({ kind: "mesh", backend: "fake", gpu: "auto", masked: false, options: { triangles: 1000 }, brushConfig: {} });
+  await client.upload(id, "sparse/0/images.bin", bytes("i"));
+  await assert.rejects(client.start(id), /no splat\.ply/);
+  await client.remove(id);
+  const older = new (class extends TrainHostClient {
+    override async info(signal?: AbortSignal) {
+      const info = await super.info(signal);
+      return { ...info, stages: { cutout: info.stages!.cutout } };
+    }
+  })({ url, token: TOKEN });
+  await assert.rejects(meshRemote(bytes("ply"), blobs([]), null, 1000, fake(), {}, stageReport().rep, none(), older), /from before it could build meshes/);
+  process.env.FAKE_FAIL = "1";
+  try {
+    const model = blobs(["cameras.bin", "images.bin"].map((name) => ({ name, data: bytes(name) })));
+    const session: HostSession = {};
+    await assert.rejects(meshRemote(bytes("ply"), model, null, 1000, fake(), session, stageReport().rep, none()), /mesh on the host failed: .*exited with code 1[\s\S]*CUDA out of memory/);
+    await client.remove(session.job!);
+  } finally {
+    delete process.env.FAKE_FAIL;
+  }
+});
+
+test("a mesh .ply that isn't what the host writes is refused", () => {
+  const ply = (head: string, body: number[]) => new Uint8Array([...new TextEncoder().encode(head), ...body]);
+  const head = "ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n";
+  const corners = [...new Uint8Array(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]).buffer)];
+  const face = (a: number, b: number, c: number) => [3, ...new Uint8Array(new Int32Array([a, b, c]).buffer)];
+  // Without normals or colours: normals from the triangle, a plain grey.
+  const plain = readMeshPly(ply(head, [...corners, ...face(0, 1, 2)]));
+  assert.deepEqual([...plain.normals], [0, 0, 1, 0, 0, 1, 0, 0, 1]);
+  assert.ok(Math.abs(plain.colors[0] - 0.7) < 1e-6);
+  assert.throws(() => readMeshPly(ply(head, [...corners, ...face(0, 1, 3)])), /past its last vertex/);
+  assert.throws(() => readMeshPly(ply(head, corners)), /cut short/);
+  assert.throws(() => readMeshPly(ply(head.replace("binary_little_endian", "ascii"), [])), /not binary/);
+  assert.throws(() => readMeshPly(new TextEncoder().encode("<html>")), /not a \.ply/);
 });
 
 test("frames of an earlier extraction leave the host, and changed ones go up again", async () => {

@@ -5,7 +5,8 @@
 // the splat; each job gets a GPU of its own, so two GPUs train two jobs at
 // once. With "Cutout and poses on the host" the page uploads its frames once
 // and the host also cuts the subject out (host/cutout.py) and estimates the
-// cameras (host/poses.py), each as a job of its own on the same files.
+// cameras (host/poses.py), each as a job of its own on the same files. A
+// trained splat becomes a polygon mesh the same way (host/mesh.py).
 //
 //   node host/server.mjs [--port 1441] [--listen 127.0.0.1] [--token <secret>]
 //                        [--gpus 0,1] [--jobs-per-gpu 1] [--work <folder>]
@@ -36,7 +37,7 @@ import { dirname, extname, join, normalize, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { checkVulkanPin, detectGpus, GpuPool, pinEnv, refreshMemory } from "./gpus.mjs";
-import { alphaArgs, BRUSH_ENV, brushArgs, cutoutArgs, gsplatArgs, gsplatIgnored, listSnapshots, parseBrushLine, parseGsplatLine, posesArgs, posesIgnored } from "./trainers.mjs";
+import { alphaArgs, BRUSH_ENV, brushArgs, cutoutArgs, gsplatArgs, gsplatIgnored, listSnapshots, meshArgs, parseBrushLine, parseGsplatLine, posesArgs, posesIgnored } from "./trainers.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const VERSION = JSON.parse(await readFile(join(here, "..", "package.json"), "utf8")).version;
@@ -114,10 +115,11 @@ export async function createHost(o = {}) {
 
   async function stages(fresh = false) {
     if (stagesCache && !fresh) return stagesCache;
-    const [cut, pose, alpha] = await Promise.all([
+    const [cut, pose, alpha, mesh] = await Promise.all([
       run(opts.python, ["-c", "import onnxruntime as o, numpy, PIL; print('stage', o.__version__, int('CUDAExecutionProvider' in o.get_available_providers()))"]),
       run(opts.python, ["-c", "import pycolmap as p; print('stage', p.__version__, int(bool(getattr(p, 'has_cuda', False))))"]),
       run(opts.python, ["-c", "import numpy, PIL"]),
+      run(opts.python, ["-c", "import open3d as o, torch, gsplat; print('stage', o.__version__, int(torch.cuda.is_available()))"]),
     ]);
     // The line the check printed, whatever the libraries wrote around it
     // (onnxruntime warns on stderr about devices it can't identify).
@@ -129,16 +131,22 @@ export async function createHost(o = {}) {
         ? { ok: true, detail: `COLMAP ${said(pose)[1]}, features and matching ${where(pose)}` }
         : { ok: false, detail: missingLibrary(pose.out) ? `pycolmap is installed but ${missingLibrary(pose.out)} is missing: sudo apt install libsm6 libice6 libx11-6 libxext6` : `${opts.python} can't import pycolmap: run "pnpm host:setup"` },
       alpha: alpha.ok ? { ok: true, detail: "cutout training images are built here from frames and masks" } : { ok: false, detail: `${opts.python} can't import numpy and pillow` },
+      mesh: !mesh.ok
+        ? { ok: false, detail: missingLibrary(mesh.out) ? `Open3D is installed but ${missingLibrary(mesh.out)} is missing: sudo apt install libegl1 libgl1 libgomp1` : `${opts.python} can't import open3d, torch and gsplat: run "pnpm host:setup"` }
+        : said(mesh)[2] === "1"
+          ? { ok: true, detail: `a mesh from the trained splat, with gsplat and Open3D ${said(mesh)[1]}, on the GPU` }
+          : { ok: false, detail: "Open3D and gsplat are installed but torch sees no CUDA device" },
     };
     if (opts.fake) for (const k of Object.keys(s)) if (!s[k].ok) s[k] = { ok: true, detail: "a stand-in, for developing the integration" };
     return (stagesCache = s);
   }
 
-  /** Command, pinned environment and line parser of a cutout or poses job. */
+  /** Command, pinned environment and line parser of a cutout, poses or mesh job. */
   function stageOf(job, gpu) {
-    if (job.backend === "fake") return { cmd: process.execPath, args: [join(here, "fake-stage.mjs"), job.kind, job.data], env: {}, parse: parseGsplatLine };
+    if (job.backend === "fake") return { cmd: process.execPath, args: [join(here, "fake-stage.mjs"), job.kind, job.data, ...(job.kind === "mesh" ? meshArgs("", job.data, job.options).slice(2) : [])], env: {}, parse: parseGsplatLine };
     const env = { ...pinEnv("cuda", gpu), PYTHONUNBUFFERED: "1" };
     if (job.kind === "cutout") return { cmd: opts.python, args: ["-u", ...cutoutArgs(join(here, "cutout.py"), job.data)], env, parse: parseGsplatLine };
+    if (job.kind === "mesh") return { cmd: opts.python, args: ["-u", ...meshArgs(join(here, "mesh.py"), job.data, job.options)], env, parse: parseGsplatLine };
     return { cmd: opts.python, args: ["-u", ...posesArgs(join(here, "poses.py"), job.data, job.options)], env, parse: parseGsplatLine };
   }
 
@@ -239,7 +247,11 @@ export async function createHost(o = {}) {
       }
     } else {
       if (job.backend !== "fake" && !(await stages())[job.kind].ok) throw httpError(400, (await stages())[job.kind].detail);
-      if (!hasImages) throw httpError(400, "the dataset has no images/");
+      if (job.kind === "mesh") {
+        // The cameras and the trained splat; the frames aren't needed.
+        if (!existsSync(join(job.data, "sparse", "0", "images.bin"))) throw httpError(400, "the dataset has no sparse/0/images.bin");
+        if (!existsSync(join(job.data, "splat.ply"))) throw httpError(400, "the dataset has no splat.ply (the trained splat)");
+      } else if (!hasImages) throw httpError(400, "the dataset has no images/");
     }
     job.state = "queued";
     const gpuPromise = pool.acquire(job.id, job.gpuWanted);
@@ -331,8 +343,8 @@ export async function createHost(o = {}) {
     finish(job, "failed", { t: "failed", error: r.code === 0 ? "the trainer ended without the final splat" : ended("the trainer", r) });
   }
 
-  /** A cutout or poses job: the script writes into the project's files
-   *  (masks/, sparse/0) and prints what it made as its `result` line. */
+  /** A cutout, poses or mesh job: the script writes into the project's files
+   *  (masks/, sparse/0, mesh/) and prints what it made as its `result` line. */
   async function launchStage(job, gpu) {
     if (job.kind === "poses") {
       const ignored = posesIgnored(job.options);
@@ -471,7 +483,7 @@ export async function createHost(o = {}) {
     if (path === "/api/jobs" && req.method === "POST") {
       const b = JSON.parse((await body(req)).toString("utf8") || "{}");
       const kind = b.kind ?? "train";
-      if (!["train", "cutout", "poses"].includes(kind)) throw httpError(400, `unknown kind of job "${kind}"`);
+      if (!["train", "cutout", "poses", "mesh"].includes(kind)) throw httpError(400, `unknown kind of job "${kind}"`);
       if (!["brush", "gsplat", "fake"].includes(b.backend) || (b.backend === "fake" && !opts.fake)) throw httpError(400, `unknown trainer "${b.backend}"`);
       if (!b.options || typeof b.options !== "object") throw httpError(400, kind === "train" ? "missing training options" : "missing options");
       let gpuWanted;

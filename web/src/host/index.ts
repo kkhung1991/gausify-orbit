@@ -12,7 +12,9 @@ import {
   addPackage,
   addVideo,
   basename,
+  dirAt,
   download,
+  exists,
   groupName,
   inputImage,
   readFile,
@@ -23,7 +25,9 @@ import {
   writeFile,
 } from "./files";
 import { applyUpdate, onUpdate } from "./update";
-import { runJob } from "./job";
+import { hostSession, runJob } from "./job";
+import { meshRemote } from "./remote-stages";
+import { opfsFolder } from "./remote-train";
 import { maskPreview, previewIdle } from "./preview";
 import { packProject, pickPackageDest, unpackProject } from "./package";
 import { retouchApi } from "./retouch";
@@ -118,6 +122,41 @@ const api: Api = {
   async exportSplat(dir, options, onProgress, signal) {
     const t0 = performance.now();
     const l = layout(dir);
+    if (options.format === "glb" && options.meshOnHost && options.trainHost && options.trainHost.backend !== "browser") {
+      // On the training host's GPU: the splat and the cameras go up, the
+      // mesh comes back and becomes the same .glb the browser's export writes.
+      const remote = options.trainHost;
+      const state = await readState(dir);
+      if (!state.finalPly) throw new Error("the project has no trained splat yet");
+      if (!(await exists(`${l.model}/images.bin`))) throw new Error("the project has no camera poses");
+      const splat = await readFile(l.finalPly);
+      const masked = !!state.masks && (await exists(l.masks));
+      const { ply, stats } = await meshRemote(
+        splat,
+        opfsFolder(await dirAt(l.model), /\.bin$/),
+        masked ? opfsFolder(await dirAt(l.masks), /\.png$/i) : null,
+        options.meshTriangles ?? 50_000,
+        remote,
+        hostSession(remote.url, l.root),
+        { log: (line) => console.info(`[mesh] ${line}`), progress: (fraction, message) => onProgress({ fraction, message }) },
+        signal ?? new AbortController().signal,
+      );
+      const { readViews, camerasUp } = await import("../mesh/colmap");
+      const { readMeshPly, plyUp } = await import("../mesh/ply");
+      const { writeMeshGlb } = await import("../mesh/glb");
+      const views = readViews(await (await readFile(`${l.model}/cameras.bin`)).arrayBuffer(), await (await readFile(`${l.model}/images.bin`)).arrayBuffer());
+      const up = plyUp(new Uint8Array(await splat.slice(0, 4096).arrayBuffer())) ?? camerasUp(views);
+      const mesh = readMeshPly(new Uint8Array(await ply.arrayBuffer()));
+      const bytes = writeMeshGlb(mesh, up);
+      const triangles = mesh.indices.length / 3, vertices = mesh.positions.length / 3;
+      console.info(`[mesh] ${stats.backend}: ${triangles} triangles from ${stats.frames} views in ${stats.seconds.toFixed(1)} s on the host${stats.openEdges ? `, ${stats.openEdges} edges not between two triangles` : ""}`);
+      const path = `${l.exports}/mesh_${Math.round(triangles / 1000)}k_host.glb`;
+      publish(path, await writeFile(path, bytes as BufferSource));
+      const info = await splatInfo(splat);
+      const result = { path, inputCount: info.count, prunedCount: info.count, outputCount: triangles, inputBytes: splat.size, outputBytes: bytes.byteLength, shDegree: 0, seconds: (performance.now() - t0) / 1000, mesh: { triangles, vertices } };
+      await saveState(dir, { ...(await readState(dir)), lastExport: result });
+      return result;
+    }
     if (options.format === "glb") {
       const { exportMesh } = await import("../mesh/job");
       const { name, bytes, stats } = await exportMesh(
