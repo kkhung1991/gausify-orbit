@@ -22,8 +22,11 @@ doesn't, and from the frame's own camera it covers the same pixels. What
 SHARP leaves around the subject goes too: Gaussians on surfaces seen from
 nearly side-on (the rims of ears, where it stretches them towards whatever
 is behind), ones that still hang in front of or behind the trained
-surface, ones too large or reaching over the outline, and the
-nearly transparent. With --masks, every frame's mask carves both splats:
+surface, ones too large or reaching over the outline, the nearly
+transparent, SHARP's second layer (it makes two Gaussians a pixel, the
+second behind what the frame shows: its guess at the hidden side, often in
+the backdrop's colour), and any in the backdrop's colour where the trained
+splat, which never saw the backdrop, has another. With --masks, every frame's mask carves both splats:
 a Gaussian outside the subject's outline in more than a tenth of the
 training frames is dropped, SHARP's or the trained splat's own haze.
 With --mesh (a closed mesh of the trained splat, from `splat_mesh.py`),
@@ -352,7 +355,7 @@ def mesh_view(scene, w2c, K, width, height):
     return depth, normal.astype(np.float32)
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10):
     import torch
     from PIL import Image
 
@@ -469,6 +472,19 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         for r in (8, 16, 32):
             fits = fits | ((radius <= r) & shrunk(r)[v, u])
         solid = sharp["opacities"] > 0.05
+        # SHARP makes two Gaussians a pixel: the second lies behind what the
+        # frame shows, its guess at what is hidden, often in the backdrop's
+        # colour. Only the ones at SHARP's own front stay ...
+        in_front = sharp["means"][:, 2] <= depth_sharp[v, u] * (1 + hidden)
+        # ... and none that has the backdrop's colour (what the frame shows
+        # well outside the mask) where the trained splat, which never saw
+        # the backdrop, hasn't.
+        away_from_subject = torch.nn.functional.max_pool2d(mask.float()[None, None], 41, stride=1, padding=20)[0, 0] < 0.5
+        own_colour = torch.ones_like(solid)
+        if int(away_from_subject.sum()) > 100:
+            backdrop = seen_sharp[away_from_subject].median(0).values
+            like_backdrop = (to_srgb(sharp["colors"]) - backdrop).norm(dim=-1)
+            own_colour = ~((like_backdrop < spill) & ((seen_trained[v, u] - backdrop).norm(dim=-1) - like_backdrop > 0.6 * spill))
         # Nor those that, wrapped, still aren't on the trained surface: by
         # a few times what the wrapping leaves of the two shapes' difference.
         slack = max(0.005, 4 * float((relief - 1).abs().median()))
@@ -493,9 +509,9 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             face_on = face_on & (~on_mesh | (-(lie * towards).sum(-1) >= side_on))
         else:
             lie = normal[v, u]
-        keep = on_subject & fits & solid & on_surface & face_on
+        keep = on_subject & fits & solid & on_surface & face_on & in_front & own_colour
         count = lambda m: f"{int((on_subject & ~m).sum()):,}"
-        print(f"fuse {stem}: of SHARP's {int(on_subject.sum()):,} Gaussians on the subject, dropped as too large or over the outline {count(fits)}, nearly transparent {count(solid)}, more than {100 * slack:.2f}% of the distance off the trained surface {count(on_surface)}, on a surface seen from the side {count(face_on)}", flush=True)
+        print(f"fuse {stem}: of SHARP's {int(on_subject.sum()):,} Gaussians on the subject, dropped as too large or over the outline {count(fits)}, nearly transparent {count(solid)}, more than {100 * slack:.2f}% of the distance off the trained surface {count(on_surface)}, on a surface seen from the side {count(face_on)}, behind SHARP's own front {count(in_front)}, backdrop-coloured where the trained splat isn't {count(own_colour)}", flush=True)
         k = smoothed[v, u][keep]
         R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
         # Along its ray, and as much larger as it is farther: the frame's
