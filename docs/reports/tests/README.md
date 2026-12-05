@@ -8,7 +8,8 @@ test 16 are under `run16/` in the bucket named in its notes. `file_test.py` file
 The pictures here are no wider than 2,560 pixels, and a long strip of close-ups is folded
 in two, its right half under its left; the full-size sheets are in the bucket. The model
 files are listed in [MODELS.md](MODELS.md), and the whole of it is told in
-[the research PDF](../gausify-orbit-rs2-sharp-fusion-research.pdf).
+[the research PDF](../gausify-orbit-rs2-sharp-fusion-research.pdf). What is still to do is
+kept in [NEXT.md](NEXT.md).
 Tests with SHARP in them are research only: its model's licence allows nothing else.
 
 | Test | When (UTC) | What | Verdict | Cost | Pictures |
