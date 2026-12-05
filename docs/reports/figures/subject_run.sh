@@ -79,7 +79,10 @@ around = lambda a, b: min((a - b) % 220, (b - a) % 220)
 back = max(have, key=lambda s: around(s, front))
 after = lambda s: min((h for h in have if h != s), key=lambda h: (h - s) % 220)
 mid = lambda s: (s + ((after(s) - s) % 220) // 2) % 220
-print(' '.join(f'{s:05d}' for s in (front, (back - 5) % 220, mid(back), mid(front))))
+# Every 16th frame is held out of the training (--eval-split-every 16) and
+# has no camera of its own in it to draw a sheet from: the one after it.
+trained = lambda s: s if s % 16 else (s + 1) % 220
+print(' '.join(f'{trained(s):05d}' for s in (front, (back - 5) % 220, mid(back), mid(front))))
 PY
 )
 echo "sheets from frames: $FRAMES (the front frame, 5 frames before the back one, and two half-way between frames SHARP was given)"
