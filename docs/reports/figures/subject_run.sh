@@ -29,9 +29,15 @@ T0=$(date +%s); python host/cutout.py /work/v/images /work/v/masks 2>&1 | grep '
 [ "$(ls /work/v/masks | wc -l)" = 220 ] || { echo CUTOUT FAILED; return 1; }
 echo "=== cutout took $(( $(date +%s) - T0 )) s"
 wait $SELF_TEST
-T0=$(date +%s); timeout 1200 python host/poses.py /work/v --masks /work/v/masks --window 20 2>&1 | grep -v '"progress"' | tail -6 | cut -c1-400
+T0=$(date +%s); timeout 1200 python host/poses.py /work/v --masks /work/v/masks --window 20 2>&1 | grep -v '"progress"' | tail -8 | cut -c1-400 | tee /work/poses.txt
 echo "=== poses took $(( $(date +%s) - T0 )) s"
 [ -f /work/v/sparse/0/images.bin ] || { echo POSES FAILED; return 1; }
+# Training on a handful of placed frames is money for nothing.
+python - <<PY || { echo "POSES PLACED TOO FEW IMAGES"; return 1; }
+import json
+result = [json.loads(l) for l in open('/work/poses.txt') if l.startswith('{"t": "result"')][-1]
+raise SystemExit(0 if result['registered'] >= 0.8 * result['total'] else 1)
+PY
 mkdir -p /out/$RUN/sparse; cp -r /work/v/sparse/0 /out/$RUN/sparse/
 python - <<PY
 import sys

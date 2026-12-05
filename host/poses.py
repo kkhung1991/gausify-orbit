@@ -24,9 +24,10 @@ every image, the registered images only, nothing rescaled or recentred.
   and how long the global bundle adjustment runs.
 - The focal length is COLMAP's to find, starting from an ordinary lens (1.2
   × the picture's longer side). When that places fewer than half of the
-  images, it is run again starting from a long lens (4 ×): a turntable
-  filmed or generated from far away. --focal-factor F starts from F × and
-  tries nothing else.
+  images, it is run again with a long lens (4 ×) that is held and not
+  refined: a turntable filmed or generated from far away, where the
+  pictures hardly tie the focal length down. --focal-factor F holds F ×
+  and tries nothing else.
 - Pairs are the page's (orbitPairs in web/src/sfm/index.ts): each image
   with its next --window neighbours and a few farther ones, wrapping around
   unless --open.
@@ -119,8 +120,8 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
 
     def attempt(tmp, factor):
         """One run of COLMAP: (the largest model, its times) or None. `factor`:
-        the focal length it starts from, in longer sides of the picture
-        (0: COLMAP's own 1.2, an ordinary lens)."""
+        the focal length, in longer sides of the picture, held there
+        (0: COLMAP's own start of 1.2, an ordinary lens, and free to move)."""
         nonlocal gpu, device
         began = time.time()
         database = os.path.join(tmp, "database.db")
@@ -194,6 +195,12 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
             mapper.ba_global_points_ratio = 1.5
             mapper.ba_global_max_refinements = 2
             mapper.ba_local_max_refinements = 1
+            if factor > 0:
+                # A long lens is close to no perspective at all, and there the
+                # focal length is hardly tied down by the pictures: left free
+                # it runs away (55,984 px on a 1604 px picture) and the images
+                # stop fitting. Held, they are all placed.
+                mapper.ba_refine_focal_length = False
             for item in mapper_opts:
                 name, _, text = item.partition("=")
                 setattr(mapper, name, type(getattr(mapper, name))(float(text) if "." in text else int(text)))
@@ -216,7 +223,8 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
         # several times longer than COLMAP assumes to start with, and from
         # there it can lose its way: three images placed and a focal length
         # ten times too long (a smooth grey head, 2026-12). So when fewer than
-        # half of the images are placed, it is run again from a long lens.
+        # half of the images are placed, it is run again with a long lens,
+        # held: 3 of 220 images became all of them.
         tries = [focal_factor] if focal_factor > 0 else [0.0, LONG_LENS]
         best, placed = None, -1
         for i, factor in enumerate(tries):
@@ -228,7 +236,7 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
                 best, placed = got, count
             if count >= 0.5 * len(names) or i + 1 == len(tries):
                 break
-            say(t="log", line=f"poses: {count} of {len(names)} images placed from an ordinary lens; again from a long one (focal length {tries[i + 1]:g} × the picture's longer side)")
+            say(t="log", line=f"poses: {count} of {len(names)} images placed from an ordinary lens; again with a long one, held (focal length {tries[i + 1]:g} × the picture's longer side)")
         if best is None:
             raise SystemExit("COLMAP found no pair of images to start from: too little overlap or texture between neighbouring frames")
         model, (t_features, n_pairs, t_matching, t_mapping) = best
