@@ -98,6 +98,12 @@ With `--tone` what is kept after the clean-up takes that tone a second
 time, shown by itself and over a finer scale: on glossy parts the large,
 faint Gaussians that go carry the gloss, and what is left shows a fifth
 darker than the frame (test 22).
+With `--shine` SHARP's Gaussians change with the view as the trained splat
+does where they lie: they take its spherical harmonics above the constant,
+blended as their frame sees them, and their own colour is set so that
+from that frame's camera they show what they showed. A frame's colours
+are right from its own camera only: leather shines more from the side,
+and a piece showed dark from 30° round (test 23).
 Written in the trained splat's frame: `sharp_wrapped.ply`, SHARP's
 Gaussians alone, and `fused.ply`, the trained splat with them in place of
 its own front surface as that frame sees it.
@@ -269,6 +275,29 @@ def shoot(splat, w2c, K, width, height, rasterize, grey=0.5):
     return (to_srgb(image) if splat["linear"] else image).clamp(0, 1)
 
 
+def view_light(coefficients, towards):
+    """[N, 3]: what spherical harmonics above the constant ([N, k, 3], k
+    = 0, 3, 8 or 15 of them, as a trained splat has) add to a colour seen
+    along `towards` ([N, 3], unit, from the camera to the Gaussian)."""
+    import torch
+
+    k = coefficients.shape[1]
+    x, y, z = towards.unbind(-1)
+    basis = []
+    if k >= 3:
+        basis += [-0.4886025119029199 * y, 0.4886025119029199 * z, -0.4886025119029199 * x]
+    if k >= 8:
+        basis += [1.0925484305920792 * x * y, -1.0925484305920792 * y * z, 0.31539156525252005 * (2 * z * z - x * x - y * y), -1.0925484305920792 * x * z, 0.5462742152960396 * (x * x - y * y)]
+    if k >= 15:
+        basis += [
+            -0.5900435899266435 * y * (3 * x * x - y * y), 2.890611442640554 * x * y * z, -0.4570457994644658 * y * (4 * z * z - x * x - y * y), 0.3731763325901154 * z * (2 * z * z - 3 * x * x - 3 * y * y),
+            -0.4570457994644658 * x * (4 * z * z - x * x - y * y), 1.445305721320277 * z * (x * x - y * y), -0.5900435899266435 * x * (x * x - 3 * y * y),
+        ]
+    if not basis:
+        return torch.zeros(len(towards), 3, device=towards.device)
+    return (torch.stack(basis, -1)[:, :, None] * coefficients[:, : len(basis)]).sum(1)
+
+
 def write_ply(path, names, rows):
     header = "ply\nformat binary_little_endian 1.0\n" + f"element vertex {len(rows)}\n" + "".join(f"property float {n}\n" for n in names) + "end_header\n"
     with open(path, "wb") as f:
@@ -414,6 +443,7 @@ SETTINGS = {
         ("--edge", "edge", int, "Pixels: how far inside the frame's own outline SHARP is trusted, and the largest Gaussian kept. 4."),
         ("--hidden", "hidden", float, "SHARP's second layer: what lies behind its own front by more than this share of the distance goes. 0.01."),
         ("--spill", "spill", float, "How near the backdrop's colour a Gaussian must be to go, where the trained splat isn't that colour. 0.10."),
+        ("--shine", "shine", bool, "SHARP's Gaussians change with the view as the trained splat does there (they take its spherical harmonics): a frame's piece is right from its own camera only, and leather that shines more from the side showed dark from there (test 23)."),
         ("--tone", "tone", float, "What is kept takes the trained splat's tone again, over this share of the picture's width: the clean-up takes away light with what it takes away (gloss, on shiny parts). 0: not at all."),
     ],
     "Several frames: which frame gives which part": [
@@ -511,7 +541,7 @@ def frames_round(cameras, count, front=None):
     return [stems[i] for i in taken]
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, tone=0.0, more=(), progress=None):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, tone=0.0, shine=False, more=(), progress=None):
     import torch
     from PIL import Image
 
@@ -760,7 +790,26 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                     grey = again.mean(-1)[there > 0]
                     note(f"fuse {stem}: what is kept of SHARP shows the subject {float((own_light.mean(-1) * there).sum() / (seen_trained.mean(-1) * there).sum().clamp_min(1e-6)):.3f} times as bright as the trained splat does; its colours × {float(grey.mean()):.3f} on average (a tenth of the picture under {float(torch.quantile(grey[:: max(1, len(grey) // 200000)], 0.1)):.2f}, a tenth over {float(torch.quantile(grey[:: max(1, len(grey) // 200000)], 0.9)):.2f}), over {fine_sigma:.0f} pixels, to take the trained splat's tone again")
                 tint = tint * again[v, u][keep]
-            return dict(
+            light = {}
+            if shine and trained["colors"].shape[1] > 1 and int(keep.sum()):
+                # SHARP's colours are one frame's: right from its camera,
+                # and from no other where the surface shines (leather is
+                # brighter from the side). The trained splat knows how each
+                # bit of surface changes with the view: its harmonics above
+                # the constant, blended as this frame sees them, go to
+                # SHARP's Gaussians there, and their own colour is set so
+                # that from this frame's camera nothing changes.
+                k = trained["colors"].shape[1] - 1
+                _, _, changing = depth_map(trained, w2c, K, width, height, rasterize, extra=trained["colors"][:, 1:, :].reshape(len(trained["colors"]), 3 * k))
+                solid_there = (alpha_trained > 0.5).float()
+                changing = torch.stack([soften(changing[..., c] * solid_there) for c in range(3 * k)], -1) / soften(solid_there).clamp_min(1e-6)[..., None]
+                harmonics = changing[v, u][keep].reshape(-1, k, 3)
+                eye = -(R.T @ t)
+                from_here = view_light(harmonics, torch.nn.functional.normalize(means[stay] - eye, dim=-1))
+                note(f"fuse {stem}: SHARP's Gaussians take the trained splat's {k} harmonics a colour; from this frame they add {float(from_here.mean()):+.3f} to a colour on average (a tenth under {float(torch.quantile(from_here.mean(-1)[:: max(1, len(from_here) // 200000)], 0.1)):+.3f}, a tenth over {float(torch.quantile(from_here.mean(-1)[:: max(1, len(from_here) // 200000)], 0.9)):+.3f}), which their own colour gives back")
+                # As the file keeps them: each channel's coefficients together.
+                light = dict(rest=harmonics.permute(0, 2, 1).reshape(-1, 3 * k).cpu().numpy(), shift=from_here.cpu().numpy())
+            return dict(**light, 
                 stem=stem, R=R, t=t, total=len(keep_np), means=means[stay], scales=scales[stay], axes=axes[stay.cpu().numpy()],
                 normals=(lie[keep] @ R), u=u[keep], v=v[keep], tint=tint.cpu().numpy(),
                 dc=dc, opacity=opacity,
@@ -854,7 +903,9 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                 stay_np = stay.cpu().numpy()
                 for key in ("means", "scales", "normals", "u", "v", "triangle"):
                     part[key] = part[key][stay]
-                for key in ("axes", "tint", "dc", "opacity"):
+                for key in ("axes", "tint", "dc", "opacity", "rest", "shift"):
+                    if key not in part:
+                        continue
                     part[key] = part[key][stay_np]
                 # A share w of a Gaussian's opacity a: 1 - (1 - a)^w, so that shares adding up to one cover as the whole would.
                 part["weight"] = weight[stay]
@@ -917,7 +968,9 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                 stay_np = stay.cpu().numpy()
                 for key in ("means", "scales", "normals", "u", "v", "triangle"):
                     part[key] = part[key][stay]
-                for key in ("axes", "tint", "dc", "opacity"):
+                for key in ("axes", "tint", "dc", "opacity", "rest", "shift"):
+                    if key not in part:
+                        continue
                     part[key] = part[key][stay_np]
 
         # The trained splat's front surface as each frame sees it, which
@@ -960,6 +1013,11 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         rows[:, col("x") : col("x") + 3] = part["means"].cpu().numpy()
         for i in range(3):
             rows[:, col(f"f_dc_{i}")] = (np.clip((part["dc"][:, i] * C0 + 0.5) * part["tint"][:, i], 0, 1) - 0.5) / C0  # sRGB, as the trained splat's colours are
+            if "shift" in part:
+                rows[:, col(f"f_dc_{i}")] -= part["shift"][:, i] / C0  # from its own frame's camera the harmonics give it back
+        if "rest" in part:
+            for j in range(part["rest"].shape[1]):
+                rows[:, col(f"f_rest_{j}")] = part["rest"][:, j]
             rows[:, col(f"scale_{i}")] = part["scales"][:, i].cpu().numpy()
         rows[:, col("opacity")] = part["opacity"]
         rows[:, col("rot_0") : col("rot_0") + 4] = quats_of(part["axes"])
@@ -972,6 +1030,9 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         # Which frame each of them came from, as a splat to look at: one flat colour a frame.
         hues = np.array([[230, 60, 60], [240, 160, 40], [220, 220, 50], [70, 190, 70], [60, 200, 210], [70, 100, 230], [160, 80, 220], [230, 90, 180]], np.float32) / 255
         tinted = rows.copy()
+        for name in names:
+            if name.startswith("f_rest_"):
+                tinted[:, col(name)] = 0
         tinted[:, col("f_dc_0") : col("f_dc_0") + 3] = np.concatenate([np.broadcast_to((hues[k % len(hues)] - 0.5) / C0, (len(sheet), 3)) for k, sheet in enumerate(sheets)])
         write_ply(os.path.join(out, "sharp_frames.ply"), names, tinted)
     rest = np.stack([own[n] for n in names], 1)
