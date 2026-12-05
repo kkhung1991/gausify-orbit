@@ -32,12 +32,13 @@ FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
 ENV TORCH_EXTENSIONS_DIR=/opt/torch_extensions \
     PIP_NO_CACHE_DIR=1 PIP_ROOT_USER_ACTION=ignore
-# The X11 libraries are pycolmap's.
-RUN apt-get update && apt-get install -y --no-install-recommends git libsm6 libice6 libx11-6 libxext6 && rm -rf /var/lib/apt/lists/*
+# The X11 libraries are pycolmap's; EGL, OpenGL and OpenMP are Open3D's.
+RUN apt-get update && apt-get install -y --no-install-recommends git libsm6 libice6 libx11-6 libxext6 libegl1 libgl1 libgomp1 && rm -rf /var/lib/apt/lists/*
 # onnxruntime and pycolmap: the cutout and the poses on the host, built for
 # CUDA 12 as this image's PyTorch (onnxruntime-gpu 1.27 and later are built
-# for CUDA 13). Naming torch keeps pip from replacing it.
-RUN pip install gsplat pillow numpy ninja "onnxruntime-gpu[cuda,cudnn]<1.27" pycolmap-cuda12 "torch==2.5.1"
+# for CUDA 13). Open3D: a mesh of the trained splat on the host. Naming torch
+# keeps pip from replacing it.
+RUN pip install gsplat pillow numpy ninja "onnxruntime-gpu[cuda,cudnn]<1.27" pycolmap-cuda12 open3d "torch==2.5.1"
 # Nothing is compiled for CUDA here: Hugging Face's build machines run out of
 # memory doing it (exit code 137). start.sh does it when the Space starts on
 # a GPU, into this directory.

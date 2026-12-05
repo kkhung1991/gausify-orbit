@@ -485,6 +485,47 @@ frames; 15° off it the head bends, and at 30° it is a relief with the
 backdrop standing behind it. The trained splat keeps its shape from
 everywhere.
 
+###### SHARP on the trained splat
+
+Research, not a feature of the app: the two can be put together, SHARP's
+detail on the trained splat's shape (`sharp_view.py fuse`). SHARP's model is
+licensed for research use only, and so is anything made with it.
+
+```bash
+# one-photo splats of a few frames, in SHARP's own Python environment
+python docs/reports/figures/sharp_view.py predict <frame.png> <focal px> <sharp.ply>
+# a mesh of the trained splat (host/mesh.py on a training's folder)
+python docs/reports/figures/splat_mesh.py <training's --out> <masks> <mesh folder> --data <dataset>
+# the fusion: fused.ply (both) and sharp_wrapped.ply (SHARP's part alone)
+python docs/reports/figures/sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] \
+  <training's --out> <out folder> --data <dataset> --masks <masks> --mesh <mesh folder>/mesh.ply --side-on 0.4 --lift 0.004
+```
+
+What `fuse` does with each SHARP splat, in order:
+
+1. **Lines the pictures up.** SHARP's picture of the frame is registered on
+   the trained splat's picture from the same camera (a fraction of a pixel
+   here: 0.04 to 0.42 px), and its colours are scaled, smoothly across the
+   frame, to the trained splat's (0.99 on average here).
+2. **Wraps it onto the shape.** Along each line of sight SHARP's depth is
+   scaled to reach the mesh of the trained splat (`--mesh`; without it, the
+   splat's own blended depth, which blurs where an ear ends). Before, SHARP's
+   shape is off by 3 to 5% of the distance; after, by 0.4 to 0.6%.
+3. **Throws away what isn't the subject's visible surface:** outside the
+   frame's mask or any other frame's (`--masks`), nearly transparent, too
+   large, far from the surface after wrapping, on a surface seen from the
+   side (`--side-on`, the least cosine kept: 0.4 keeps what the frame sees
+   within 66° of face-on), SHARP's second layer (it makes two Gaussians a
+   pixel, one behind the visible one, often backdrop-coloured), and
+   backdrop-coloured ones where the trained splat isn't.
+4. **Lays them flat** on the mesh's faces, a little off the surface
+   (`--lift`, a fraction of the subject's size: 0.004 here). The trained
+   splat stays underneath, less the Gaussians that would reach through the
+   shell, so nothing is missing where SHARP has nothing.
+5. **With several frames,** gives each triangle of the mesh to one frame:
+   the one a smoothed copy of the mesh faces most there, among those that
+   see it.
+
 The options that are patches to Brush don't exist there: **Reduce haze** and
 the experimental opacity, volume and contribution options are ignored, and
 the log says so. The pose check, mesh export and retouch fine-tuning keep
