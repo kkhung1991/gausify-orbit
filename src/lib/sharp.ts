@@ -20,6 +20,8 @@ export interface SharpSettings {
   hidden: number;
   /** How near the backdrop's colour a Gaussian must be to go. */
   spill: number;
+  /** What is kept takes the trained splat's tone again, over this share of the picture's width; 0: not at all. */
+  tone: number;
   /** Width of the gradient between frames and at SHARP's edge; 0: hard edges. */
   blend: number;
   /** A frame has only what it looks at from the front: the least cosine; 0: no limit. */
@@ -49,7 +51,7 @@ export interface SharpDetail {
 }
 
 /** The script's defaults, before a preset. */
-const BASE: SharpSettings = { lift: 0, sideOn: 0.25, beyond: 0.04, outside: 0.1, edge: 4, hidden: 0.01, spill: 0.1, blend: 0, facing: 0, claim: false, smooth: 0.03, layers: 12, reach: 6, front: 0.03 };
+const BASE: SharpSettings = { lift: 0, sideOn: 0.25, beyond: 0.04, outside: 0.1, edge: 4, hidden: 0.01, spill: 0.1, tone: 0, blend: 0, facing: 0, claim: false, smooth: 0.03, layers: 12, reach: 6, front: 0.03 };
 
 /** Every setting's value under each preset (host/sharp_fuse.py's PRESETS). */
 export const SHARP_PRESETS: Record<SharpPreset, SharpSettings> = {
@@ -72,7 +74,7 @@ export const SHARP_FRAMES = [4, 8, 12, 16];
 /** The advanced settings by what they are about, with the range each takes. */
 export const SHARP_GROUPS: { id: "surface" | "cleanup" | "frames" | "lining"; fields: { key: Exclude<keyof SharpSettings, "claim">; min: number; max: number; step: number }[] }[] = [
   { id: "surface", fields: [{ key: "lift", min: 0, max: 0.05, step: 0.001 }, { key: "sideOn", min: 0, max: 0.95, step: 0.05 }, { key: "beyond", min: 0.005, max: 0.5, step: 0.005 }] },
-  { id: "cleanup", fields: [{ key: "outside", min: 0, max: 1, step: 0.05 }, { key: "edge", min: 0, max: 64, step: 1 }, { key: "hidden", min: 0, max: 1, step: 0.005 }, { key: "spill", min: 0, max: 1, step: 0.01 }] },
+  { id: "cleanup", fields: [{ key: "outside", min: 0, max: 1, step: 0.05 }, { key: "edge", min: 0, max: 64, step: 1 }, { key: "hidden", min: 0, max: 1, step: 0.005 }, { key: "spill", min: 0, max: 1, step: 0.01 }, { key: "tone", min: 0, max: 0.2, step: 0.002 }] },
   { id: "frames", fields: [{ key: "blend", min: 0, max: 1, step: 0.05 }, { key: "facing", min: 0, max: 0.99, step: 0.05 }] },
   { id: "lining", fields: [{ key: "smooth", min: 0.001, max: 0.5, step: 0.005 }, { key: "layers", min: 1, max: 64, step: 1 }, { key: "reach", min: 0, max: 64, step: 1 }, { key: "front", min: 0, max: 1, step: 0.01 }] },
 ];

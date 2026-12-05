@@ -353,6 +353,7 @@ export const ptBR = {
       edge: ["Borda, pixels", "quanto para dentro do contorno do próprio frame se confia no SHARP, e o maior gaussiano mantido"],
       hidden: ["Camada oculta", "a segunda camada do SHARP: o que fica esta fração da distância atrás da própria frente é descartado"],
       spill: ["Cor do fundo", "quão perto da cor do fundo um gaussiano precisa estar para ser descartado"],
+      tone: ["Tom outra vez", "o que é mantido toma pela segunda vez o tom do splat treinado, sobre esta parte da largura da imagem: a limpeza leva o brilho junto com o que descarta, e as partes brilhantes saem mais escuras. 0: nada"],
       blend: ["Largura do degradê", "0: bordas duras entre frames. 0.1: os frames se fundem e o SHARP se dissolve no splat treinado"],
       facing: ["Só de frente", "um frame dá só o que olha de frente (um cosseno): 0 sem limite, 0.7 mais superfície mas manchas pálidas nas partes brilhantes, 0.9 limpo, numa faixa à altura das câmeras. Testado: 0.5, 0.7, 0.9"],
       smooth: ["Ajuste de profundidade", "sobre que fração da largura da imagem a profundidade do SHARP é ajustada à superfície"],

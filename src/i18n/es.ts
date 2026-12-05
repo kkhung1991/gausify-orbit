@@ -345,6 +345,7 @@ export const es: Messages = {
       edge: ["Borde, píxeles", "cuánto hacia dentro del contorno del propio frame se confía en SHARP, y el gaussiano más grande que se conserva"],
       hidden: ["Capa oculta", "la segunda capa de SHARP: lo que queda esta fracción de la distancia detrás de su propio frente se descarta"],
       spill: ["Color del fondo", "qué tan cerca del color del fondo debe estar un gaussiano para descartarse"],
+      tone: ["Tono otra vez", "lo que se conserva toma por segunda vez el tono del splat entrenado, sobre esta parte del ancho de la imagen: la limpieza se lleva el brillo con lo que descarta, y las partes brillantes salen más oscuras. 0: nada"],
       blend: ["Ancho del degradado", "0: bordes duros entre frames. 0.1: los frames se funden entre sí y SHARP se desvanece hacia el splat entrenado"],
       facing: ["Solo de frente", "un frame da solo lo que mira de frente (un coseno): 0 sin límite, 0.7 más superficie pero manchas pálidas en las partes brillantes, 0.9 limpio, en una franja a la altura de las cámaras. Probado: 0.5, 0.7, 0.9"],
       smooth: ["Ajuste de profundidad", "sobre qué fracción del ancho de la imagen se ajusta la profundidad de SHARP a la superficie"],
