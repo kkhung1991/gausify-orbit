@@ -229,6 +229,63 @@ missing. By itself:
 host/.venv/bin/python host/mesh.py <project files> --triangles 200000
 ```
 
+### Detail from SHARP on the host
+
+Research, and only for research: Apple's
+[SHARP](https://github.com/apple/ml-sharp) makes a detailed splat from one
+photo, and its model's licence allows research use only. Whatever is
+exported with it falls under that licence. It is never installed unless
+asked for:
+
+```bash
+pnpm host:setup --sharp     # SHARP in host/.sharp (its own Python 3.13 and PyTorch), and its model
+```
+
+With that done and a training host set, the Export panel has **Detail from
+SHARP** for the splat formats (SOG and PLY):
+
+| Choice | What the host does | In the tests |
+|---|---|---|
+| **Off** | nothing: the splat as trained | A1 |
+| **Front** | SHARP on the one frame named as the front, as a thin shell over the trained splat (preset `shell`) | B1: the sharpest face, no joins, good to about 40° either side |
+| **All round** | SHARP on several frames round the subject, which share the surface with soft joins and each give only what they look at from the front (preset `gradient`) | C1: detail all round; pale patches on shiny parts, and an eye two frames share breaks |
+| **Front first** | the same frames taking turns: the front one keeps all it holds, each next one what is left (preset `claim`) | C2: close to C1 |
+
+**Frames** is how many frames SHARP runs on (4 to 16; eight were tested),
+**Front frame** the number of the frame that shows the subject's front,
+counted from 1. The host takes that frame first, then each time the frame
+whose camera is farthest in angle from all taken so far: the back, the
+sides, what lies between. **Advanced** holds the fusion's own settings in
+four groups (Surface, Clean-up, Between frames, Lining up), each starting at
+its preset's value; they are the flags of [the research
+script](#sharp-on-the-trained-splat), which says what each does.
+
+The page uploads the frames, their masks, the cameras and the trained splat
+(what the host has from the cutout, the poses and the training stays), and
+the host (`host/sharp_fuse.py stage`, a job like the others, on one GPU):
+
+1. has SHARP make its splat of each chosen frame, in SHARP's own Python
+   environment, the model loaded once;
+2. builds a mesh of the trained splat ([as above](#a-mesh-on-the-host),
+   200,000 triangles);
+3. [fuses them](#sharp-on-the-trained-splat) and writes `sharp/fused.ply`.
+
+The fused splat comes back and is exported like the trained one (reduced,
+pruned, as SOG or PLY), as `splat_sharp-<preset>-<n>f`; **View in 3D** shows
+it. SHARP's splats and the mesh stay on the host in `sharp/`, so another
+choice on the same splat takes the fusion alone. It needs the subject's
+cutout (masks) and camera poses.
+
+Without the browser, for a project kept in a folder (`images/`, `masks/`,
+`sparse/0/` with the cameras the training refined, `splat.ply`):
+
+```bash
+# through a running host, with the code the app uses
+node host/sharp-client.mjs http://localhost:1441 <project folder> fused.ply --preset gradient --frames 8 --front 5
+# or the stage by itself
+host/.venv/bin/python host/sharp_fuse.py stage <project folder> --frames 8 --front-frame 00004 --preset gradient
+```
+
 ### With gsplat
 
 `host/train_gsplat.py` follows gsplat's reference trainer. It takes the app's
@@ -478,8 +535,8 @@ What was tried against those two weaknesses, 15,000 steps each on an L40S
   camera is refined now.
 
 Apple's SHARP makes a splat from one photo, and was run on single frames of
-this video for comparison (`docs/reports/figures/sharp_view.py`; its model
-is licensed for research only). From the frame's own camera it is nearly
+this video for comparison (`host/sharp_fuse.py`; its model is licensed for
+research only). From the frame's own camera it is nearly
 the frame itself, sharper than the trained splat, which has to average the
 frames; 15° off it the head bends, and at 30° it is a relief with the
 backdrop standing behind it. The trained splat keeps its shape from
@@ -487,20 +544,25 @@ everywhere.
 
 ###### SHARP on the trained splat
 
-Research, not a feature of the app: the two can be put together, SHARP's
-detail on the trained splat's shape (`sharp_view.py fuse`). SHARP's model is
-licensed for research use only, and so is anything made with it.
+Research: the two can be put together, SHARP's detail on the trained
+splat's shape (`host/sharp_fuse.py`). SHARP's model is licensed for research
+use only, and so is anything made with it. In the app it is the Export
+panel's [Detail from SHARP](#detail-from-sharp-on-the-host); this is what
+that does, and the steps one by one as the tests ran them
+(`docs/reports/figures/sharp_view.py` is the same script under its first
+name):
 
 ```bash
-# one-photo splats of a few frames, in SHARP's own Python environment
-python docs/reports/figures/sharp_view.py predict <frame.png> <focal px> <sharp.ply>
+# one-photo splats of a few frames, in SHARP's own Python environment (host/.sharp/venv/bin/python)
+python host/sharp_fuse.py predict <frame.png> <focal px> <sharp.ply> [<frame.png> <sharp.ply> ...]
 # a mesh of the trained splat (host/mesh.py on a training's folder)
 python docs/reports/figures/splat_mesh.py <training's --out> <masks> <mesh folder> --data <dataset>
 # the fusion: fused.ply (both) and sharp_wrapped.ply (SHARP's part alone)
-python docs/reports/figures/sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] \
+python host/sharp_fuse.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] \
   <training's --out> <out folder> --data <dataset> --masks <masks> --mesh <mesh folder>/mesh.ply --side-on 0.4 --lift 0.004 \
   [--blend 0.1 --facing 0.7] [--claim]
-# or by name: --preset shell | gradient | claim   (sharp_view.py presets lists them and every setting)
+# or by name: --preset shell | gradient | claim   (sharp_fuse.py presets lists them and every setting)
+# all of it in one go, on a project's files: sharp_fuse.py stage (above)
 ```
 
 What `fuse` does with each SHARP splat, in order:

@@ -24,13 +24,15 @@ with what was measured and what wasn't run:
   220-frame generated orbit on an A10G and an L40S, the poses step brought
   from minutes to seconds, cameras refined in training, and pictures of the
   splat from the frames' own angles and from off the orbit
-  (`figures/video_dataset.py`, `figures/sharp_view.py sheet`).
+  (`figures/video_dataset.py`, `host/sharp_fuse.py sheet`).
 - **A mesh on the host** ([section](../host.md#a-mesh-on-the-host)):
   `host/mesh.py`, from the Export panel when a training host is set.
 - **SHARP on the trained splat**
   ([section](../host.md#sharp-on-the-trained-splat)), research:
   Apple's one-photo splat laid as a thin shell on the 360° splat
-  (`figures/sharp_view.py`, `figures/splat_mesh.py`). SHARP's model is
+  (`host/sharp_fuse.py`, `figures/splat_mesh.py`), and in the app as the
+  Export panel's Detail from SHARP when the training host has SHARP
+  ([section](../host.md#detail-from-sharp-on-the-host)). SHARP's model is
   licensed for research use only.
 
 Every GPU test with pictures is filed in [`tests/`](tests/README.md): a folder a

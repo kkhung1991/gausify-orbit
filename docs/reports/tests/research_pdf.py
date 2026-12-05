@@ -28,7 +28,7 @@ OUT = os.path.join(HERE, "..", "gausify-orbit-rs2-sharp-fusion-research.pdf")
 SUMMARY = [
     ("The question", "A splat trained from an orbit video is right from every side and a little soft. Apple's SHARP makes a splat from one photo that is crisp from that photo's angle and wrong from any other. Can SHARP's detail be put on the trained splat's shape, cleanly, from all round?"),
     ("The answer so far", "Yes for one frame; nearly for eight. One SHARP frame, cleaned and laid as a thin shell over the trained splat, is crisp at its own angle and holds to about 40° either way (test 11). Eight frames round the head work once three ideas are in: a shell, a gradient between frames instead of edges, and each frame keeping only what it looks at from the front (test 17). Two flaws are left with eight frames: pale patches on the back of the helmet, which are a frame's layer seen from 45° off its own angle (test 18: eight frames are too few for the shiny leather), and an eye that two frames share."),
-    ("How sure", "One subject, one generated video, 220 frames, on a rented L40S. Nothing was scored: the pictures were looked at. The fusion is a research script, not a part of the app."),
+    ("How sure", "One subject, one generated video, 220 frames, on a rented L40S. Nothing was scored: the pictures were looked at. The fusion began as a research script; since test 19 the app has it as Export → Detail from SHARP, on a training host, for research use only."),
 ]
 
 WHICH = [
@@ -70,15 +70,15 @@ STEPS = [
 ]
 
 NEXT = [
-    "<b>Into the app.</b> A step on the training host that runs SHARP and the fusion, and the presets and settings of the next page in the app's settings. Not built: SHARP has to be installed on the host, and its licence is research only.",
     "<b>One frame an eye.</b> Give each eye to the one frame that looks at it straightest, so no two frames share an eye.",
     "<b>Sixteen frames, narrower pieces.</b> Test 18 showed the pale patches are a frame's layer seen from too far to the side. With sixteen frames and a stricter front-facing rule no piece is seen from more than about 20° off.",
     "<b>A second subject.</b> A video that is not generated; scores beside the pictures.",
 ]
 
 APP = [
-    ("Detail from SHARP", [("Off", "The 360° splat alone."), ("Front (one frame)", "preset shell on the frame chosen as the front."), ("All round", "preset gradient on frames spread round the orbit."), ("Front first", "preset claim, the chosen front frame first.")]),
-    ("Frames", [("1, 4, 8, 16", "How many frames SHARP is run on. Eight were tested.")]),
+    ("Detail from SHARP", [("Off", "The 360° splat alone."), ("Front", "preset shell on the one frame named as the front (B1)."), ("All round", "preset gradient on frames spread round the subject (C1)."), ("Front first", "preset claim: the front frame keeps all it holds, the others what is left (C2).")]),
+    ("Frames", [("4, 8, 12, 16", "How many frames SHARP is run on, for All round and Front first. Eight were tested.")]),
+    ("Front frame", [("a number", "The frame that shows the subject's front, counted from 1. The host takes it first, then each time the frame farthest in angle from all taken so far.")]),
 ]
 
 
@@ -156,13 +156,13 @@ def build(folder):
     add("</div></section>")
 
     # ---- the method
-    add('<section><h2>What the fusion does</h2><p>With each SHARP splat, in order (<code>docs/reports/figures/sharp_view.py fuse</code>):</p><ol class="steps">')
+    add('<section><h2>What the fusion does</h2><p>With each SHARP splat, in order (<code>host/sharp_fuse.py fuse</code>):</p><ol class="steps">')
     for heading, text in STEPS:
         add(f"<li><b>{heading}.</b> {text}</li>")
     add("</ol></section>")
 
     # ---- presets and settings
-    add('<section class="newpage"><h2>Presets and settings</h2><p>In the research script today: <code>fuse --preset &lt;name&gt;</code>, and any setting given beside a preset wins. <code>sharp_view.py presets</code> prints this list.</p><h3>Presets</h3><table class="presets"><tr><th>Preset</th><th>What it is</th><th>Stands for</th></tr>')
+    add('<section class="newpage"><h2>Presets and settings</h2><p>In the script, <code>host/sharp_fuse.py</code>: <code>fuse --preset &lt;name&gt;</code>, and any setting given beside a preset wins. <code>sharp_fuse.py presets</code> prints this list.</p><h3>Presets</h3><table class="presets"><tr><th>Preset</th><th>What it is</th><th>Stands for</th></tr>')
     for name, (what, settings) in sharp_view.PRESETS.items():
         flags = " ".join(flag if kind is bool else f"{flag} {settings[arg]}" for group in sharp_view.SETTINGS.values() for flag, arg, kind, _ in group if arg in settings)
         add(f"<tr><td><b>{name}</b></td><td>{inline(what)}</td><td><code>{flags}</code></td></tr>")
@@ -172,11 +172,11 @@ def build(folder):
         for flag, _, kind, what in entries:
             add(f"<tr><td><code>{flag}</code></td><td>{inline(what)}</td></tr>")
         add("</table>")
-    add('<h3>In the app\'s settings: proposed, not built</h3><p>The app has no SHARP step yet. When it has one on the training host, the same presets and groups would be its settings:</p><table class="settings">')
+    add('<h3>In the app: Export → Detail from SHARP</h3><p>Built after test 18, and run as the app runs it in test 19. With a training host that has SHARP (<code>pnpm host:setup --sharp</code>), the Export panel offers it for the splat formats; the host picks the frames, runs SHARP on them, builds the mesh and fuses, and the fused splat comes back to be exported and looked at. Research use only, as the panel says.</p><table class="settings">')
     for heading, options in APP:
         for i, (option, what) in enumerate(options):
             add(f"<tr><td>{'<b>' + heading + '</b>' if i == 0 else ''}</td><td><b>{option}</b> · {what}</td></tr>")
-    add("<tr><td><b>Advanced</b></td><td>The four groups above, closed by default: Surface · Clean-up · Several frames · Lining up.</td></tr></table></section>")
+    add("<tr><td><b>Advanced</b></td><td>The four groups above, closed by default, each setting starting at its preset's value: Surface · Clean-up · Between frames · Lining up.</td></tr></table></section>")
 
     # ---- models
     add('<section class="newpage" id="models"><h2>The models folder</h2><p><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code> · 1.9 GB · splats are <code>.ply</code>, the mesh is <code>.ply</code>, <code>.obj</code> and <code>.glb</code>. The letter is the kind, <code>T..</code> the test that made the file. B, C and E hold SHARP: research use only.</p>')
@@ -207,7 +207,7 @@ def build(folder):
 
     # ---- next
     add('<section class="newpage"><h2>What next</h2><ol class="steps">' + "".join(f"<li>{i}</li>" for i in NEXT) + "</ol>")
-    add("<h3>Where everything is</h3><table class=\"settings\"><tr><td>Pictures and notes</td><td><code>docs/reports/tests/</code> in the repository, a folder a test</td></tr><tr><td>Models</td><td><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code>, listed in <code>docs/reports/tests/MODELS.md</code></td></tr><tr><td>Every file of a test</td><td><code>run&lt;number&gt;/</code> in the same bucket</td></tr><tr><td>The method, written up</td><td><code>docs/host.md</code>, “SHARP on the trained splat”</td></tr><tr><td>The code</td><td><code>docs/reports/figures/sharp_view.py</code>, <code>splat_mesh.py</code>, <code>host/mesh.py</code></td></tr></table></section>")
+    add("<h3>Where everything is</h3><table class=\"settings\"><tr><td>Pictures and notes</td><td><code>docs/reports/tests/</code> in the repository, a folder a test</td></tr><tr><td>Models</td><td><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code>, listed in <code>docs/reports/tests/MODELS.md</code></td></tr><tr><td>Every file of a test</td><td><code>run&lt;number&gt;/</code> in the same bucket</td></tr><tr><td>The method, written up</td><td><code>docs/host.md</code>, “SHARP on the trained splat” and “Detail from SHARP on the host”</td></tr><tr><td>The code</td><td><code>host/sharp_fuse.py</code> (the fusion, and <code>stage</code>: all of it as the host's job), <code>host/mesh.py</code>, <code>host/sharp-client.mjs</code>, and in the app <code>src/lib/sharp.ts</code> and the Export panel</td></tr></table></section>")
 
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SHARP on a 360° splat</title><style>
 @page {{ size: A4; margin: 16mm 15mm 18mm; }}
