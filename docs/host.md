@@ -193,6 +193,42 @@ host/.venv/bin/python host/cutout.py <images> <masks>
 host/.venv/bin/python host/poses.py <dataset> --masks <masks> --window 20
 ```
 
+### A mesh on the host
+
+The app's mesh export ([docs/mesh.md](mesh.md)) re-fits the splat for
+geometry and bakes the photos into a texture, in the browser's WebGPU: ten
+to twenty minutes on a laptop. With a training host set, the Export panel's
+**Mesh (GLB)** has **Build on the training host** (off by default), which
+makes a plainer mesh on the host's GPU instead:
+
+| | In the browser | On the host (`host/mesh.py`) |
+|---|---|---|
+| Splat | fine-tuned 4,000 steps with flatness and normal losses | as trained |
+| Depth | Brush, a quarter of the photo size | gsplat, the photos' size up to 1,600 px, smoothed, inside each frame's mask |
+| Surface | TSDF fusion, marching cubes, hole filling | screened Poisson reconstruction (Open3D), which closes what no frame saw |
+| After | simplification, smoothing, UV atlas | largest piece, Taubin smoothing, simplification |
+| Colour | the photos baked into a texture, or per vertex | the splat's own colour, per vertex |
+| Time | 10–20 minutes | under a minute on an L40S for 206 frames and 342,000 Gaussians |
+
+The page uploads the trained splat, the cameras and the masks (what the
+host already has from the training stays), the host writes `mesh/mesh.ply`
+and `mesh/mesh.obj` in the project's files, and the page turns the `.ply`
+into the same `.glb` its own export writes: upright, centred, on the floor.
+It is rougher than the browser's where the splat is fuzzy (fur, glass), and
+has no texture: use it for a quick shape, a collision or print proxy, or as
+the surface other steps work on ([SHARP on the trained
+splat](#sharp-on-the-trained-splat)).
+
+It needs Open3D next to gsplat (`pnpm host:setup` installs it; on Debian
+and Ubuntu also `sudo apt install libegl1 libgl1 libgomp1`), and
+`node host/server.mjs --check` prints `✓ mesh on the host…` or what is
+missing. By itself:
+
+```bash
+# <project files>: sparse/0, splat.ply, optionally masks/ and cameras_refined.json
+host/.venv/bin/python host/mesh.py <project files> --triangles 200000
+```
+
 ### With gsplat
 
 `host/train_gsplat.py` follows gsplat's reference trainer. It takes the app's

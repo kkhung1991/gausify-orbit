@@ -10,6 +10,30 @@ The measurements themselves are kept up to date in
 [docs/host.md](../host.md#measured-on-a-gpu); the PDF is a snapshot of them
 at RS1.
 
+## RS2
+
+What release RS2 adds to RS1, each written up in [docs/host.md](../host.md)
+with what was measured and what wasn't run:
+
+- **Cutout and poses on the host**
+  ([section](../host.md#cutout-and-poses-on-the-host)): the frames go up
+  once; RMBG through onnxruntime and COLMAP through pycolmap run on the
+  host's GPU.
+- **A real video, measured** ([section](../host.md#a-real-video)): a
+  220-frame generated orbit on an A10G and an L40S, the poses step brought
+  from minutes to seconds, cameras refined in training, and pictures of the
+  splat from the frames' own angles and from off the orbit
+  (`figures/video_dataset.py`, `figures/sharp_view.py sheet`).
+- **A mesh on the host** ([section](../host.md#a-mesh-on-the-host)):
+  `host/mesh.py`, from the Export panel when a training host is set.
+- **SHARP on the trained splat**
+  ([section](../host.md#sharp-on-the-trained-splat)), research:
+  Apple's one-photo splat laid as a thin shell on the 360° splat
+  (`figures/sharp_view.py`, `figures/splat_mesh.py`). SHARP's model is
+  licensed for research use only.
+
+There is no RS2 PDF: the RS1 report stays as it was.
+
 ## The before/after pictures
 
 The GPU runs returned scores, not pictures. The pictures in section 4 of the

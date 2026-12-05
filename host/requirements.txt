@@ -9,3 +9,5 @@ pillow
 # setup.sh installs them when it can, next to the PyTorch it has installed:
 # "onnxruntime-gpu[cuda,cudnn]<1.27" (later ones are for CUDA 13) and
 # pycolmap-cuda12, which also needs libsm6 libice6 libx11-6 libxext6.
+# Optional, for a mesh of the trained splat on the host (host/mesh.py):
+# open3d, which also needs libegl1 libgl1 libgomp1.
