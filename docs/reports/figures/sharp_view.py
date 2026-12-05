@@ -1,7 +1,7 @@
 """Apple's SHARP, a splat from one photo, beside splats trained from the video.
 
     python sharp_view.py predict <frame> <focal px> <out.ply>
-    python sharp_view.py fuse <sharp.ply> <mask.png> <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25]
+    python sharp_view.py fuse <sharp.ply> <mask.png> <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25] [--lift 0.004]
     python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder or .ply> ... --data <dataset>
 
 `predict` runs SHARP (github.com/apple/ml-sharp, in its own Python
@@ -32,6 +32,15 @@ Gaussians lie flat on the mesh's faces, and what is far from the mesh goes:
 SHARP's on either side, the trained splat's outside it. --side-on is the
 least cosine of the angle a surface is seen at for SHARP's Gaussians on it
 to be kept: 0.5 keeps the half of the subject the frame sees best.
+With --lift, SHARP's Gaussians lie on a shell that far off the surface
+(a fraction of the subject's size) and the trained splat stays underneath,
+less only the Gaussians that would reach through the shell: no hole where
+SHARP has none, and the two layers follow the same shape.
+
+Before any of it SHARP's picture of the frame is laid on the trained
+splat's (a shift of a few pixels at most), and SHARP's colours take the
+trained splat's tone, smoothed like the depths: the frame has its own
+light, the trained splat the whole video's, and the seam would show.
 Written in the trained splat's frame: `sharp_wrapped.ply`, SHARP's
 Gaussians alone, and `fused.ply`, the trained splat with them in place of
 its own front surface as that frame sees it.
@@ -290,6 +299,26 @@ def quats_of(R):
     return out / np.linalg.norm(out, axis=1, keepdims=True)
 
 
+def offset_between(a, b, mask, reach=3):
+    """(dx, dy), pixels: how far picture `a` must move to lie on `b` where
+    the mask is, searched over `reach` pixels each way and refined to a
+    fraction of one; None when the best is at the edge of the search."""
+    import torch
+
+    ga, gb = a.mean(-1), b.mean(-1)
+    m = mask.float().clone()
+    m[:reach], m[-reach:], m[:, :reach], m[:, -reach:] = 0, 0, 0, 0
+    errors = torch.zeros(2 * reach + 1, 2 * reach + 1)
+    for dy in range(-reach, reach + 1):
+        for dx in range(-reach, reach + 1):
+            errors[dy + reach, dx + reach] = float((((torch.roll(ga, (dy, dx), (0, 1)) - gb) ** 2) * m).sum() / m.sum().clamp_min(1))
+    y, x = divmod(int(errors.argmin()), 2 * reach + 1)
+    if not (0 < y < 2 * reach and 0 < x < 2 * reach):
+        return None
+    fine = lambda before, here, after: 0.5 * float(before - after) / max(float(before - 2 * here + after), 1e-12)
+    return x - reach + fine(errors[y, x - 1], errors[y, x], errors[y, x + 1]), y - reach + fine(errors[y - 1, x], errors[y, x], errors[y + 1, x])
+
+
 def mesh_scene(path):
     """A mesh ready for rays (Open3D), the length of its bounding box's
     diagonal, and whether it is closed."""
@@ -321,7 +350,7 @@ def mesh_view(scene, w2c, K, width, height):
     return depth, normal.astype(np.float32)
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0):
     import torch
     from PIL import Image
 
@@ -336,7 +365,6 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
     camera = next(iter(tg.read_cameras(os.path.join(data, "sparse", "0", "cameras.bin")).values()))
     f = camera["fx"] * width / camera["width"]
     K = np.array([[f, 0, camera["cx"] * width / camera["width"]], [0, f, camera["cy"] * height / camera["height"]], [0, 0, 1]])
-    K_sharp = np.array([[f, 0, width / 2], [0, f, height / 2], [0, 0, 1]])
     cameras = {os.path.splitext(c["name"])[0]: w2c_of(c["q"], c["t"]) for c in json.load(open(os.path.join(folder, "cameras_refined.json")))["images"]}
     w2c = cameras[stem]
     trained_path = os.path.join(folder, sorted(n for n in os.listdir(folder) if n.startswith("splat_") and n.endswith(".ply"))[-1])
@@ -352,8 +380,21 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
     with torch.no_grad():
         trained = load_splat(trained_path, device, linear=False)
         sharp = load_splat(sharp_ply, device, linear=True)
+        # SHARP's camera looks through the middle of its photo; the frame's
+        # needn't. And the two pictures of the frame, SHARP's and the
+        # trained splat's from its refined camera, are laid on each other:
+        # SHARP's Gaussians move as many pixels as its picture is off.
+        sharp["means"][:, 0] += sharp["means"][:, 2] * (width / 2 - K[0, 2]) / f
+        sharp["means"][:, 1] += sharp["means"][:, 2] * (height / 2 - K[1, 2]) / f
+        seen_trained, seen_sharp = shoot(trained, w2c, K, width, height, rasterize), shoot(sharp, np.eye(4), K, width, height, rasterize)
+        moved = offset_between(seen_sharp, seen_trained, mask)
+        if moved and max(abs(moved[0]), abs(moved[1])) > 0.05:
+            sharp["means"][:, 0] += sharp["means"][:, 2] * moved[0] / f
+            sharp["means"][:, 1] += sharp["means"][:, 2] * moved[1] / f
+            seen_sharp = shoot(sharp, np.eye(4), K, width, height, rasterize)
+        print(f"fuse {stem}: SHARP's picture of the frame " + (f"lies {moved[0]:+.2f}, {moved[1]:+.2f} pixels from the trained splat's, and is moved onto it" if moved else "is more than 2 pixels from the trained splat's: left where it is"), flush=True)
         depth_trained, alpha_trained = depth_map(trained, w2c, K, width, height, rasterize)
-        depth_sharp, alpha_sharp = depth_map(sharp, np.eye(4), K_sharp, width, height, rasterize)
+        depth_sharp, alpha_sharp = depth_map(sharp, np.eye(4), K, width, height, rasterize)
         # The surface SHARP is wrapped onto: the trained splat's blended
         # depth or, with a mesh of it, the mesh this camera sees, which has
         # an edge where an ear ends and the splat's depth has a blur.
@@ -366,6 +407,22 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         # Where both splats show the subject: how much farther the trained
         # splat's surface is than SHARP's, in the trained splat's units.
         both = (mask & known & (alpha_sharp > 0.5)).float()
+        surface = target
+        if lift > 0:
+            # A shell a little off the surface for SHARP to lie on, the
+            # trained splat staying underneath: as far along each line of
+            # sight as takes it `rise` from the surface.
+            if mesh:
+                rise = lift * extent
+            else:
+                spread = torch.quantile(trained["means"][:: max(1, len(trained["means"]) // 200_000)], torch.tensor([0.01, 0.99], device=device), dim=0)
+                rise = lift * float((spread[1] - spread[0]).norm())
+            slant = normals_from_depth(target, f, K[0, 2], K[1, 2])[1]
+            if mesh:
+                ys, xs = torch.meshgrid(torch.arange(height, device=device, dtype=torch.float32), torch.arange(width, device=device, dtype=torch.float32), indexing="ij")
+                sight = torch.nn.functional.normalize(torch.stack([(xs + 0.5 - K[0, 2]) / f, (ys + 0.5 - K[1, 2]) / f, torch.ones_like(xs)], -1), dim=-1)
+                slant = torch.where(depth_mesh > 0, -(normal_mesh * sight).sum(-1), slant)
+            target = target - rise / slant.clamp_min(0.3)
         ratio = target / depth_sharp.clamp_min(1e-9)
         middle = float(ratio[both > 0].median())
         # Smoothed over a few percent of the picture, counting only where it
@@ -389,13 +446,18 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             bottom += share * blur(share * both)
         smoothed = torch.where(bottom > 1e-3, top / bottom.clamp_min(1e-6), smoothed)
         relief = (ratio / smoothed)[both > 0]
+        # The same for colour: SHARP's has the one frame's light, the trained
+        # splat's the whole video's. SHARP keeps its detail and takes the
+        # trained splat's tone, a few percent of the picture at a time.
+        tone = torch.stack([torch.where(weight > 1e-3, blur(seen_trained[..., c] * both) / blur(seen_sharp[..., c] * both).clamp_min(1e-4), torch.ones_like(weight)) for c in range(3)], -1).clamp(0.6, 1.6)
+        print(f"fuse {stem}: SHARP's colours × {', '.join(f'{float(tone[..., c][both > 0].mean()):.3f}' for c in range(3))} (red, green, blue, on average; from {float(tone[both > 0].min()):.2f} to {float(tone[both > 0].max()):.2f}) to match the trained splat's", flush=True)
         print(f"fuse {stem}: SHARP's depths × {middle:.4f} reach the trained splat; before wrapping its shape is off by {100 * float((ratio[both > 0] / middle - 1).abs().median()):.1f}% of the distance (median), after by {100 * float((relief - 1).abs().median()):.2f}%", flush=True)
 
         # SHARP's Gaussians on the subject, a few pixels in from its outline
         # (at the outline they hang between the subject and the backdrop).
         shrunk = lambda r: -torch.nn.functional.max_pool2d(-mask.float()[None, None], 2 * r + 1, stride=1, padding=r)[0, 0] > 0.5
         inner = shrunk(edge)
-        u, v, inside = pixels(sharp["means"], torch.as_tensor(K_sharp, device=device))
+        u, v, inside = pixels(sharp["means"], torch.as_tensor(K, device=device))
         on_subject = inside & inner[v, u] & (weight[v, u] > 1e-3)
         # Not the ones that are nearly transparent, nor those whose own
         # extent (two standard deviations, in pixels) reaches the outline
@@ -418,7 +480,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         soften = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], fine[None, None, None, :], padding=(0, 4)), fine[None, None, :, None], padding=(4, 0))[0, 0]
         shown = (alpha_sharp > 0.5).float()
         wrapped_depth = depth_sharp * smoothed
-        normal, facing = normals_from_depth(soften(wrapped_depth * shown) / soften(shown).clamp_min(1e-6), f, width / 2, height / 2)
+        normal, facing = normals_from_depth(soften(wrapped_depth * shown) / soften(shown).clamp_min(1e-6), f, K[0, 2], K[1, 2])
         face_on = facing[v, u] >= side_on
         if mesh:
             # The mesh knows the surface's direction from every frame, not
@@ -455,7 +517,13 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         covered = torch.nn.functional.max_pool2d(covered[None, None], 5, stride=1, padding=2)[0, 0] > 0.5
         cam = trained["means"] @ R.T + t
         tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
-        replaced = t_inside & covered[tv, tu] & (cam[:, 2] <= torch.maximum(depth_trained, target)[tv, tu] * (1 + front))
+        if lift > 0:
+            # Under the shell the trained splat stays, but for what would
+            # reach through it.
+            replaced = t_inside & covered[tv, tu] & (cam[:, 2] - trained["scales"].max(-1).values <= target[tv, tu])
+            print(f"fuse {stem}: SHARP lies {rise:.4f} ({100 * lift:.1f}% of the subject's size) off the surface; the trained splat stays underneath but for the {int(replaced.sum()):,} Gaussians that reach through", flush=True)
+        else:
+            replaced = t_inside & covered[tv, tu] & (cam[:, 2] <= torch.maximum(depth_trained, surface)[tv, tu] * (1 + front))
 
         # Every frame's mask, from its own camera: what lies outside the
         # subject's outline (a few pixels wider) in too many of them is
@@ -493,6 +561,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             carved_sharp, carved_own = carved_sharp | off_sharp, carved_own | off_own
         means, scales, axes = means[~carved_sharp], scales[~carved_sharp], axes[~carved_sharp.cpu().numpy()]
         keep[keep.clone()] = ~carved_sharp
+        tint = tone[v, u][keep].cpu().numpy()
         replaced = replaced | carved_own
 
     raw, own = read_ply(sharp_ply), read_ply(trained_path)
@@ -502,7 +571,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
     col = lambda name: names.index(name)
     rows[:, col("x") : col("x") + 3] = means.cpu().numpy()
     for i in range(3):
-        rows[:, col(f"f_dc_{i}")] = raw[f"f_dc_{i}"][keep_np]  # sRGB, as the trained splat's colours are
+        rows[:, col(f"f_dc_{i}")] = (np.clip((raw[f"f_dc_{i}"][keep_np] * C0 + 0.5) * tint[:, i], 0, 1) - 0.5) / C0  # sRGB, as the trained splat's colours are
         rows[:, col(f"scale_{i}")] = scales[:, i].cpu().numpy()
     rows[:, col("opacity")] = raw["opacity"][keep_np]
     rows[:, col("rot_0") : col("rot_0") + 4] = quats_of(axes)
@@ -618,8 +687,9 @@ if __name__ == "__main__":
             masks = argv[argv.index("--masks") + 1] if "--masks" in argv else None
             mesh = argv[argv.index("--mesh") + 1] if "--mesh" in argv else None
             side_on = argv[argv.index("--side-on") + 1] if "--side-on" in argv else "0.25"
-            rest = [a for a in rest if a not in ("--masks", masks, "--mesh", mesh, "--side-on", side_on)]
-            fuse(rest[0], rest[1], rest[2], rest[3], data, masks=masks, mesh=mesh, side_on=float(side_on))
+            lift = argv[argv.index("--lift") + 1] if "--lift" in argv else "0"
+            rest = [a for i, a in enumerate(rest) if a not in ("--masks", "--mesh", "--side-on", "--lift") and (i == 0 or rest[i - 1] not in ("--masks", "--mesh", "--side-on", "--lift"))]
+            fuse(rest[0], rest[1], rest[2], rest[3], data, masks=masks, mesh=mesh, side_on=float(side_on), lift=float(lift))
         else:
             sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
     else:
