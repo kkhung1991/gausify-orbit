@@ -9,9 +9,10 @@ tests.json is a list of tests, each
      "files": "hf://buckets/.../run16", "pictures": [["/path/sheet.jpg", "close-up", "what it shows"], ...]}
 
 Each becomes T16_2026-12-05_0558_gradient-and-claim/ with
-    T16-1_close-up.jpg ...   the pictures, no wider than 2,560 pixels, with a
-                             strip along the bottom: test, time (UTC), title,
-                             picture, commit
+    T16-1_close-up.jpg ...   the pictures, no wider than 2,560 pixels (a long
+                             strip of close-ups folded in two, its right half
+                             under its left), with a strip along the bottom:
+                             test, time (UTC), title, picture, commit
     notes.md                 what was tested, with what, and what came of it
     test.json                the entry itself, the pictures by their new names
 and README.md here lists every test filed. A test filed again is replaced.
@@ -35,6 +36,14 @@ def slug(text):
 
 def stamped(path, line, to):
     picture = Image.open(path).convert("RGB")
+    tile = picture.height // 2
+    if picture.width > 3 * picture.height and tile and picture.width % tile == 0:
+        # A long strip of square tiles in two rows (the close-ups): its right half goes under its left one.
+        across = -(-(picture.width // tile) // 2)
+        folded = Image.new("RGB", (across * tile, 2 * picture.height), (128, 128, 128))
+        folded.paste(picture.crop((0, 0, across * tile, picture.height)), (0, 0))
+        folded.paste(picture.crop((across * tile, 0, picture.width, picture.height)), (0, picture.height))
+        picture = folded
     if picture.width > WIDEST:
         picture = picture.resize((WIDEST, round(picture.height * WIDEST / picture.width)), Image.LANCZOS)
     size = max(16, picture.width // 90)
@@ -94,7 +103,10 @@ def index():
         "carries the same stamp along its bottom edge. The number is the run's: the files of",
         "test 16 are under `run16/` in the bucket named in its notes. `file_test.py` files a test.",
         "",
-        "The pictures here are no wider than 2,560 pixels; the full-size sheets are in the bucket.",
+        "The pictures here are no wider than 2,560 pixels, and a long strip of close-ups is folded",
+        "in two, its right half under its left; the full-size sheets are in the bucket. The model",
+        "files are listed in [MODELS.md](MODELS.md), and the whole of it is told in",
+        "[the research PDF](../gausify-orbit-rs2-sharp-fusion-research.pdf).",
         "Tests with SHARP in them are research only: its model's licence allows nothing else.",
         "",
         "| Test | When (UTC) | What | Verdict | Cost | Pictures |",

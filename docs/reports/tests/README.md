@@ -5,7 +5,10 @@ In a folder, `notes.md` says what was tested and what came of it, and each pictu
 carries the same stamp along its bottom edge. The number is the run's: the files of
 test 16 are under `run16/` in the bucket named in its notes. `file_test.py` files a test.
 
-The pictures here are no wider than 2,560 pixels; the full-size sheets are in the bucket.
+The pictures here are no wider than 2,560 pixels, and a long strip of close-ups is folded
+in two, its right half under its left; the full-size sheets are in the bucket. The model
+files are listed in [MODELS.md](MODELS.md), and the whole of it is told in
+[the research PDF](../gausify-orbit-rs2-sharp-fusion-research.pdf).
 Tests with SHARP in them are research only: its model's licence allows nothing else.
 
 | Test | When (UTC) | What | Verdict | Cost | Pictures |

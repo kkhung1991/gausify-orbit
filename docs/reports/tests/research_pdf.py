@@ -1,0 +1,282 @@
+"""The research on SHARP over a 360° splat as one PDF, from what is filed here.
+
+    python docs/reports/tests/research_pdf.py [<out.pdf>]
+
+Reads every test's test.json and pictures, MODELS.md, and the presets and
+settings of ../figures/sharp_view.py; writes a page of HTML beside smaller
+copies of the pictures in a temporary folder and prints it with the Chromium
+that Playwright brings (node must find `playwright`). The words that are not
+a test's own (the summary, which one, what works, what next) are below.
+"""
+
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, "..", "figures"))
+import sharp_view  # noqa: E402
+
+OUT = os.path.join(HERE, "..", "gausify-orbit-rs2-sharp-fusion-research.pdf")
+
+SUMMARY = [
+    ("The question", "A splat trained from an orbit video is right from every side and a little soft. Apple's SHARP makes a splat from one photo that is crisp from that photo's angle and wrong from any other. Can SHARP's detail be put on the trained splat's shape, cleanly, from all round?"),
+    ("The answer so far", "Yes for one frame; nearly for eight. One SHARP frame, cleaned and laid as a thin shell over the trained splat, is crisp at its own angle and holds to about 40° either way (test 11). Eight frames round the head work once three ideas are in: a shell, a gradient between frames instead of edges, and each frame keeping only what it looks at from the front (test 17). Two flaws are left with eight frames: pale patches on the back of the helmet, and an eye that two frames share."),
+    ("How sure", "One subject, one generated video, 220 frames, on a rented L40S. Nothing was scored: the pictures were looked at. The fusion is a research script, not a part of the app."),
+]
+
+WHICH = [
+    ("Showing the piece from its front", "B1", "one SHARP frame, shell 0.4%", "preset shell, one frame", "The sharpest face and no joins. Holds to about 40° either way. The back is the plain 360° splat. The cleanest result so far, and the one to show today."),
+    ("Walking all round it (Vision Pro)", "C1", "eight frames, gradient, front-facing 0.7", "preset gradient", "SHARP's detail all round the head, wide clean pieces, clean ears. Two known flaws: pale patches on the back of the helmet, and the far eye. The direction to keep working in."),
+    ("One side matters most, the rest should still have detail", "C2", "eight frames, claim in turn, front-facing 0.7", "preset claim", "Very close to C1; the frame given first keeps everything it holds. A little rougher on the fur than the gradient."),
+    ("Nothing may be wrong anywhere", "A1", "the 360° splat alone", "no SHARP", "Softer, and none of the fusion's flaws."),
+]
+
+WORKS = [
+    ("Works", [
+        "Wrapping SHARP onto a <b>mesh</b> of the trained splat, not onto its blurred depth (test 8).",
+        "Throwing away what is not the visible surface: backdrop, SHARP's hidden second layer, surfaces seen from the side (tests 8, 11).",
+        "The <b>shell</b>: SHARP a little off the surface, the trained splat kept underneath (test 9, the user's idea).",
+        "One wide piece a frame, chosen by the line from the middle of the subject, not by which way each crease of the mesh faces (test 14).",
+        "A <b>gradient</b> between frames and at SHARP's edge, by opacity (test 16, the user's idea).",
+        "<b>Front-facing only</b>: a frame keeps what it looks at from the front; the rest is the trained splat's (test 17, the user's idea).",
+    ]),
+    ("Doesn't", [
+        "SHARP as it comes, scaled onto the splat: smears and streaks from any other angle (test 7).",
+        "Several frames with each Gaussian, or each triangle by its own facing, choosing its frame: a patchwork (tests 12, 13).",
+        "Hard edges between frames: flecks at every join (tests 14, 16).",
+        "Letting frames fill small holes in each other's pieces: scraps seen from far to the side look worse than the trained splat underneath (test 16).",
+        "A check that assumed one SHARP Gaussian a pixel: there is one every few pixels (test 15, a mistake in the code).",
+    ]),
+    ("Not solved", [
+        "Pale patches on the back of the helmet with eight frames. They are in SHARP's layer, not holes; the cause is not known. A guess: the leather's shine as a neighbouring frame saw it.",
+        "An eye shared by two frames. The iris sits under a clear dome, so each frame sees it at a different place on the surface.",
+        "On the face, one frame is still a little cleaner than eight.",
+    ]),
+]
+
+STEPS = [
+    ("Line the pictures up", "SHARP's picture of the frame is registered on the trained splat's picture from the same camera (a fraction of a pixel), and its colours are matched to the trained splat's."),
+    ("Wrap it onto the shape", "Along each line of sight SHARP's depth is scaled to reach a mesh of the trained splat. Before, SHARP's shape is off by 3 to 5% of the distance; after, by about half a percent."),
+    ("Throw away what isn't the visible surface", "Outside the outline in this frame or any other, nearly transparent, too large, far from the surface, on a surface seen from the side, SHARP's hidden second layer, backdrop-coloured."),
+    ("Lay it flat, as a shell", "The Gaussians lie flat on the mesh's faces, a little off the surface. The trained splat stays underneath, less what would reach through, so nothing is missing where SHARP has nothing."),
+    ("Share the surface between frames", "Triangle by triangle of the mesh: a frame holds what it looks at from the front; where two hold the same triangle they share its opacity; at the edge of what a frame kept it fades into the trained splat."),
+]
+
+NEXT = [
+    "<b>Into the app.</b> A step on the training host that runs SHARP and the fusion, and the presets and settings of the next page in the app's settings. Not built: SHARP has to be installed on the host, and its licence is research only.",
+    "<b>One frame an eye.</b> Give each eye to the one frame that looks at it straightest, so no two frames share an eye.",
+    "<b>The pale patches.</b> Find out what they are: compare each frame's colours of the same triangle.",
+    "<b>More frames, a second subject.</b> Sixteen frames; a video that is not generated; scores beside the pictures.",
+]
+
+APP = [
+    ("Detail from SHARP", [("Off", "The 360° splat alone."), ("Front (one frame)", "preset shell on the frame chosen as the front."), ("All round", "preset gradient on frames spread round the orbit."), ("Front first", "preset claim, the chosen front frame first.")]),
+    ("Frames", [("1, 4, 8, 16", "How many frames SHARP is run on. Eight were tested.")]),
+]
+
+
+def inline(text):
+    text = html.escape(text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
+    return re.sub(r"`(.+?)`", r"<code>\1</code>", text)
+
+
+def verdict_class(verdict):
+    word = verdict.split(" ")[0]
+    return {"better": "good", "worse": "bad", "baseline": "base"}.get(word, "even")
+
+
+def small(path, to, widest=1700):
+    picture = Image.open(path).convert("RGB")
+    if picture.width > widest:
+        picture = picture.resize((widest, round(picture.height * widest / picture.width)), Image.LANCZOS)
+    picture.save(to, quality=76, optimize=True)
+    return picture.size
+
+
+def models():
+    """MODELS.md's groups: [(heading, [[cells], ...])], without the "Which one" table."""
+    groups, rows = [], None
+    for line in open(os.path.join(HERE, "MODELS.md")):
+        if line.startswith("## "):
+            rows = []
+            groups.append((line[3:].strip(), rows))
+        elif line.startswith("|") and rows is not None and not set(line.strip()) <= set("|- "):
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if any(cells) and cells[0] != "For" and "File" not in cells[:2]:
+                rows.append(cells)
+    return [(heading, rows) for heading, rows in groups if rows and heading != "Which one"]
+
+
+def build(folder):
+    tests = []
+    for name in sorted(os.listdir(HERE)):
+        entry = os.path.join(HERE, name, "test.json")
+        if os.path.isfile(entry):
+            tests.append((name, json.load(open(entry))))
+    part = []
+    add = part.append
+
+    # ---- cover
+    best = next(name for name, test in tests if test["number"] == 17)
+    sheet = Image.open(os.path.join(HERE, best, "T17-1_close-up.jpg"))
+    tile = sheet.width // 5
+    for i, (column, row) in enumerate([(0, 0), (2, 0), (3, 0), (1, 2)]):
+        sheet.crop((column * tile, row * tile, (column + 1) * tile, (row + 1) * tile)).save(os.path.join(folder, f"cover{i}.jpg"), quality=88)
+    add('<section class="cover"><p class="kicker">Gausify Orbit · RS2 · research notes</p><h1>SHARP on a 360° splat</h1>')
+    add('<p class="lede">One photo makes a crisp splat from one angle. A whole orbit makes a soft splat from every angle. Seventeen tests on putting the first on the second, what worked, what did not, and which file to use.</p>')
+    add('<div class="four">' + "".join(f'<figure><img src="cover{i}.jpg"><figcaption>{c}</figcaption></figure>' for i, c in enumerate(["The video's frame", "The 360° splat", "One SHARP frame on it (B1)", "Eight SHARP frames on it (C1)"])) + "</div>")
+    add(f'<p class="meta">Tests {tests[0][1]["number"]} to {tests[-1][1]["number"]}, {tests[0][1]["when"][:10]} · one subject, one generated video of 220 frames · L40S on Hugging Face Jobs · SHARP\'s model is licensed for research use only, and so is everything made with it here.</p>')
+    contents = ["In short", "Which one to use", "What works, what doesn't", "What the fusion does", "Presets and settings", "The models folder", "The tests at a glance", f"Tests {tests[0][1]['number']} to {tests[-1][1]['number']}, each with its notes and pictures", "What next, and where everything is"]
+    add('<div class="contents">' + "".join(f"<p><b>{i}</b>{c}</p>" for i, c in enumerate(contents, 1)) + "</div></section>")
+
+    # ---- in short
+    add('<section><h2>In short</h2>')
+    for heading, text in SUMMARY:
+        add(f"<h3>{heading}</h3><p>{text}</p>")
+    add("</section>")
+
+    # ---- which one
+    add('<section><h2>Which one to use</h2><p>My reading of the pictures. The letters are the files of <a href="#models">the models folder</a>.</p><table class="which"><tr><th>For</th><th>File</th><th>Why</th></tr>')
+    for use, file, what, preset, why in WHICH:
+        add(f'<tr><td>{use}</td><td><b class="file">{file}</b><br>{what}<br><span class="dim">{preset}</span></td><td>{why}</td></tr>')
+    add("</table><p>Not worth using, kept for comparison: B4, C4 to C7.</p></section>")
+
+    # ---- works / doesn't
+    add('<section class="newpage"><h2>What works, what doesn\'t</h2><div class="cols">')
+    for heading, items in WORKS:
+        add(f'<div class="{ {"Works": "good", "Doesn" + chr(39) + "t": "bad"}.get(heading, "even")}"><h3>{heading}</h3><ul>' + "".join(f"<li>{i}</li>" for i in items) + "</ul></div>")
+    add("</div></section>")
+
+    # ---- the method
+    add('<section><h2>What the fusion does</h2><p>With each SHARP splat, in order (<code>docs/reports/figures/sharp_view.py fuse</code>):</p><ol class="steps">')
+    for heading, text in STEPS:
+        add(f"<li><b>{heading}.</b> {text}</li>")
+    add("</ol></section>")
+
+    # ---- presets and settings
+    add('<section class="newpage"><h2>Presets and settings</h2><p>In the research script today: <code>fuse --preset &lt;name&gt;</code>, and any setting given beside a preset wins. <code>sharp_view.py presets</code> prints this list.</p><h3>Presets</h3><table class="presets"><tr><th>Preset</th><th>What it is</th><th>Stands for</th></tr>')
+    for name, (what, settings) in sharp_view.PRESETS.items():
+        flags = " ".join(flag if kind is bool else f"{flag} {settings[arg]}" for group in sharp_view.SETTINGS.values() for flag, arg, kind, _ in group if arg in settings)
+        add(f"<tr><td><b>{name}</b></td><td>{inline(what)}</td><td><code>{flags}</code></td></tr>")
+    add("</table><h3>Advanced settings</h3>")
+    for group, entries in sharp_view.SETTINGS.items():
+        add(f'<h4>{inline(group)}</h4><table class="settings">')
+        for flag, _, kind, what in entries:
+            add(f"<tr><td><code>{flag}</code></td><td>{inline(what)}</td></tr>")
+        add("</table>")
+    add('<h3>In the app\'s settings: proposed, not built</h3><p>The app has no SHARP step yet. When it has one on the training host, the same presets and groups would be its settings:</p><table class="settings">')
+    for heading, options in APP:
+        for i, (option, what) in enumerate(options):
+            add(f"<tr><td>{'<b>' + heading + '</b>' if i == 0 else ''}</td><td><b>{option}</b> · {what}</td></tr>")
+    add("<tr><td><b>Advanced</b></td><td>The four groups above, closed by default: Surface · Clean-up · Several frames · Lining up.</td></tr></table></section>")
+
+    # ---- models
+    add('<section class="newpage" id="models"><h2>The models folder</h2><p><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code> · 1.9 GB · splats are <code>.ply</code>, the mesh is <code>.ply</code>, <code>.obj</code> and <code>.glb</code>. The letter is the kind, <code>T..</code> the test that made the file. B, C and E hold SHARP: research use only.</p>')
+    for heading, rows in models():
+        add(f'<h4>{inline(heading)}</h4><table class="models">')
+        for cells in rows:
+            add("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in cells) + "</tr>")
+        add("</table>")
+    add("</section>")
+
+    # ---- the tests at a glance
+    add('<section class="newpage"><h2>The tests at a glance</h2><table class="glance"><tr><th>Test</th><th>When (UTC)</th><th>What</th><th>Verdict</th><th>Cost</th></tr>')
+    for name, test in tests:
+        add(f'<tr><td><a href="#t{test["number"]}">T{test["number"]:02d}</a></td><td>{test["when"][11:]}</td><td>{inline(test["title"])}</td><td><span class="badge {verdict_class(test["verdict"])}">{inline(test["verdict"])}</span></td><td>{inline(test["cost"].split(" (")[0])}</td></tr>')
+    add("</table><p class=\"dim\">The cost is GPU time at $1.80 an hour. Runs that returned no pictures are not listed.</p></section>")
+
+    # ---- every test
+    for name, test in tests:
+        add(f'<section class="test newpage" id="t{test["number"]}"><p class="kicker">Test {test["number"]} · {test["when"]} UTC · code at <code>{test["commit"]}</code> · {inline(test["cost"])}</p><h2>{inline(test["title"][0].upper() + test["title"][1:])}</h2><p><span class="badge {verdict_class(test["verdict"])}">{inline(test["verdict"])}</span></p>')
+        for heading in ("tested", "settings", "result"):
+            if test.get(heading):
+                add(f"<h4>{heading.capitalize()}</h4><p>{inline(test[heading])}</p>")
+        add(f'<p class="dim">Folder: <code>docs/reports/tests/{name}/</code> · files: <code>{test.get("files", "")}</code></p>')
+        for file, what, shows in test.get("pictures", []):
+            width, height = small(os.path.join(HERE, name, file), os.path.join(folder, file))
+            add(f'<figure class="{"tall" if height > 1.15 * width else ""}"><img src="{file}"><figcaption><b>{file}</b> · {inline(shows)}</figcaption></figure>')
+        add("</section>")
+
+    # ---- next
+    add('<section class="newpage"><h2>What next</h2><ol class="steps">' + "".join(f"<li>{i}</li>" for i in NEXT) + "</ol>")
+    add("<h3>Where everything is</h3><table class=\"settings\"><tr><td>Pictures and notes</td><td><code>docs/reports/tests/</code> in the repository, a folder a test</td></tr><tr><td>Models</td><td><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code>, listed in <code>docs/reports/tests/MODELS.md</code></td></tr><tr><td>Every file of a test</td><td><code>run&lt;number&gt;/</code> in the same bucket</td></tr><tr><td>The method, written up</td><td><code>docs/host.md</code>, “SHARP on the trained splat”</td></tr><tr><td>The code</td><td><code>docs/reports/figures/sharp_view.py</code>, <code>splat_mesh.py</code>, <code>host/mesh.py</code></td></tr></table></section>")
+
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SHARP on a 360° splat</title><style>
+@page {{ size: A4; margin: 16mm 15mm 18mm; }}
+* {{ box-sizing: border-box; }}
+body {{ font: 10pt/1.5 Inter, "DejaVu Sans", sans-serif; color: #1c1b1a; margin: 0; }}
+h1 {{ font-size: 34pt; line-height: 1.1; margin: 0 0 6mm; letter-spacing: -0.02em; }}
+h2 {{ font-size: 18pt; line-height: 1.2; margin: 0 0 3mm; letter-spacing: -0.01em; break-after: avoid; }}
+h3 {{ font-size: 11.5pt; margin: 5mm 0 1mm; }}
+h4 {{ font-size: 8.5pt; text-transform: uppercase; letter-spacing: 0.06em; color: #6b6660; margin: 4mm 0 1mm; }}
+p {{ margin: 0 0 2.5mm; }}
+a {{ color: inherit; }}
+code {{ font: 8.5pt "DejaVu Sans Mono", monospace; background: #f1eee9; padding: 0 2px; border-radius: 2px; overflow-wrap: anywhere; }}
+section {{ margin-bottom: 9mm; }}
+.newpage {{ break-before: page; }}
+.kicker {{ font-size: 8.5pt; text-transform: uppercase; letter-spacing: 0.08em; color: #8a5a2b; margin-bottom: 2mm; }}
+.cover {{ break-after: page; padding-top: 30mm; }}
+.lede {{ font-size: 13pt; line-height: 1.45; max-width: 150mm; }}
+.meta, .dim {{ color: #6b6660; font-size: 8.5pt; }}
+.four {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 3mm; margin: 12mm 0 8mm; }}
+figure {{ margin: 4mm 0 0; break-inside: avoid; }}
+figure img {{ display: block; max-width: 100%; max-height: 150mm; margin: 0 auto; }}
+figure.tall img {{ max-height: 232mm; }}
+.four figure {{ margin: 0; }} .four img {{ max-height: none; }}
+.contents {{ columns: 2; column-gap: 10mm; margin-top: 14mm; border-top: 1px solid #1c1b1a; padding-top: 4mm; font-size: 9.5pt; }} .contents p {{ margin: 0 0 1.5mm; break-inside: avoid; }} .contents b {{ display: inline-block; width: 7mm; color: #8a5a2b; }}
+figcaption {{ font-size: 8pt; color: #4d4944; margin-top: 1.5mm; }}
+table {{ border-collapse: collapse; width: 100%; margin: 1mm 0 3mm; font-size: 9pt; }}
+th {{ text-align: left; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.05em; color: #6b6660; border-bottom: 1px solid #1c1b1a; padding: 1.5mm 2mm 1.5mm 0; }}
+td {{ vertical-align: top; border-bottom: 1px solid #ddd8d0; padding: 1.8mm 3mm 1.8mm 0; }}
+tr {{ break-inside: avoid; }}
+.which td:first-child {{ width: 30%; font-weight: 600; }} .which td:nth-child(2) {{ width: 27%; }}
+.file {{ font-size: 13pt; }}
+.presets td:first-child {{ width: 13%; }} .presets td:nth-child(3) {{ width: 30%; }}
+.settings td:first-child {{ width: 22%; white-space: nowrap; }}
+.models td:first-child {{ width: 6%; font-weight: 600; }} .models td:nth-child(2) {{ width: 46%; }} .models td:nth-child(3) {{ width: 10%; white-space: nowrap; }}
+.glance td:first-child {{ font-weight: 600; }}
+.badge {{ display: inline-block; font-size: 8pt; padding: 0.3mm 2mm; border-radius: 3mm; background: #e9e6e0; }}
+.badge.good {{ background: #dcebd9; color: #1f5a22; }} .badge.bad {{ background: #f3dcd6; color: #8a2413; }} .badge.even {{ background: #f3e8c9; color: #6e5200; }}
+.cols {{ display: grid; grid-template-columns: 1fr 1fr; gap: 0 8mm; }}
+.cols > div {{ border-top: 2px solid #1c1b1a; padding-top: 1mm; break-inside: avoid; }}
+.cols > div.good {{ border-color: #2f7a33; }} .cols > div.bad {{ border-color: #b03a22; }} .cols > div.even {{ border-color: #b08900; grid-column: 1 / -1; margin-top: 3mm; }}
+.cols h3 {{ margin-top: 1mm; }}
+ul, ol {{ margin: 0 0 2mm; padding-left: 5mm; }} li {{ margin-bottom: 1.3mm; }}
+.steps li {{ margin-bottom: 2mm; }}
+.test h2 {{ margin-bottom: 1.5mm; }}
+</style></head><body>{''.join(part)}</body></html>"""
+    with open(os.path.join(folder, "research.html"), "w") as f:
+        f.write(page)
+    return os.path.join(folder, "research.html")
+
+
+def main(out):
+    with tempfile.TemporaryDirectory() as folder:
+        page = build(folder)
+        script = """
+const { chromium } = require('playwright');
+(async () => {
+  const browser = await chromium.launch();
+  const page = await browser.newPage();
+  await page.goto('file://' + process.argv[1]);
+  await page.evaluate(() => document.fonts.ready);
+  await page.pdf({ path: process.argv[2], format: 'A4', printBackground: true, displayHeaderFooter: true,
+    headerTemplate: '<span></span>',
+    footerTemplate: '<div style="width:100%;font:7pt sans-serif;color:#888;padding:0 15mm;display:flex;justify-content:space-between"><span>Gausify Orbit RS2 · SHARP on a 360° splat · research</span><span><span class="pageNumber"></span> / <span class="totalPages"></span></span></div>' });
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+        subprocess.run(["node", "-e", script, page, os.path.abspath(out)], check=True)
+    print(out, f"{os.path.getsize(out) / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else OUT)

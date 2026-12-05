@@ -500,6 +500,7 @@ python docs/reports/figures/splat_mesh.py <training's --out> <masks> <mesh folde
 python docs/reports/figures/sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] \
   <training's --out> <out folder> --data <dataset> --masks <masks> --mesh <mesh folder>/mesh.ply --side-on 0.4 --lift 0.004 \
   [--blend 0.1 --facing 0.7] [--claim]
+# or by name: --preset shell | gradient | claim   (sharp_view.py presets lists them and every setting)
 ```
 
 What `fuse` does with each SHARP splat, in order:
@@ -543,7 +544,9 @@ What `fuse` does with each SHARP splat, in order:
 
 What the pictures showed, test by test, is in
 [`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 17), a folder a
-test with notes and stamped pictures. In short, on the generated orbit of
+test with notes and stamped pictures; the same as one PDF, with which file
+to use, is [the research notes](reports/gausify-orbit-rs2-sharp-fusion-research.pdf),
+and the model files are listed in [`MODELS.md`](reports/tests/MODELS.md). In short, on the generated orbit of
 [A real video](#a-real-video), with SHARP of one frame and of eight frames
 around the head:
 

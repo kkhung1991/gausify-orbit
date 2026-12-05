@@ -3,6 +3,7 @@
 | | |
 |---|---|
 | **[Gausify Orbit RS1: training on a GPU host](gausify-orbit-rs1-report.pdf)** (PDF) | What release RS1 adds, how the gsplat trainer was measured on a rented GPU, the results as charts and tables, before/after pictures, what has and has not been run, and next steps. Both research reports and the reference list are in its appendices. |
+| **[SHARP on a 360° splat: research notes, RS2](gausify-orbit-rs2-sharp-fusion-research.pdf)** (PDF) | Tests 4 to 17 on putting Apple's one-photo splat on the splat trained from the whole video: which file to use, what works and what doesn't, the presets and settings, the models, and every test with its notes and pictures. Built from [`tests/`](tests/README.md) by `tests/research_pdf.py`. |
 | [Faster splats need software, not VRAM](research/faster-gaussian-splat-training-options.md) | Research, 20 November 2026: training accelerators, memory on one and two GPUs, system RAM, trainers faster than gsplat, and 360° alternatives to single-image methods. |
 | [Sharper orbit splats need robustness first](research/sharper-gaussian-splats-from-orbits.md) | Research, 4 December 2026: which changes to the trainer are worth building, in what order. Its recommendations are what the second round of GPU measurements tested. |
 
@@ -35,7 +36,8 @@ with what was measured and what wasn't run:
 Every GPU test with pictures is filed in [`tests/`](tests/README.md): a folder a
 test, named by its number, date and time, with notes and stamped pictures.
 
-There is no RS2 PDF: the RS1 report stays as it was.
+The model files are listed in [`tests/MODELS.md`](tests/MODELS.md). The RS1
+report stays as it was; RS2's PDF is the research notes above.
 
 ## The before/after pictures
 

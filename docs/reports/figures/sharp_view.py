@@ -1,7 +1,8 @@
 """Apple's SHARP, a splat from one photo, beside splats trained from the video.
 
     python sharp_view.py predict <frame> <focal px> <out.ply>
-    python sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25] [--lift 0.004] [--blend 0.1] [--claim] [--facing 0.6]
+    python sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--preset shell|gradient|claim] [settings]
+    python sharp_view.py presets      the presets and every setting, by what it is about
     python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder or .ply> ... --data <dataset>
 
 `predict` runs SHARP (github.com/apple/ml-sharp, in its own Python
@@ -329,6 +330,85 @@ def mesh_view(scene, w2c, K, width, height, ids=False):
     if ids:
         return depth, normal.astype(np.float32), np.where(depth > 0, hit["primitive_ids"].numpy().astype(np.int64), -1)
     return depth, normal.astype(np.float32)
+
+
+# The settings the tests arrived at (docs/reports/tests), by name: what
+# `fuse --preset <name>` stands for. A setting given beside it wins.
+PRESETS = {
+    "shell": (
+        "SHARP as a thin shell over the trained splat, hard edges. With one frame, the cleanest result so far (test 11); with several, each frame one wide piece (test 14).",
+        dict(side_on=0.4, lift=0.004),
+    ),
+    "gradient": (
+        "Several frames, no edges: frames share where they overlap, SHARP thins out into the trained splat, and a frame has only what it looks at from the front. The best with eight frames (test 17).",
+        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.7),
+    ),
+    "claim": (
+        "As gradient, but the frames take turns in the order given: the first keeps all it holds, the next ones only what is left. For a subject with one side that matters most; give that frame first (test 17).",
+        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.7, claim=True),
+    ),
+}
+
+# Every setting of `fuse`, by what it is about: (flag, fuse()'s argument, kind, what it does).
+SETTINGS = {
+    "Surface: where SHARP's Gaussians lie": [
+        ("--mesh", "mesh", str, "A mesh of the trained splat (splat_mesh.py, host/mesh.py) to wrap SHARP onto. Without it, the splat's own blurred depth; --blend, --facing and --claim need it."),
+        ("--lift", "lift", float, "How far off the surface the shell lies, as a share of the subject's size. 0: no shell, SHARP takes the trained splat's place. Tested: 0.002, 0.004 (kept), 0.01."),
+        ("--side-on", "side_on", float, "The least cosine between a surface and the frame's line of sight for SHARP to be kept there. 0.25 keeps to 76° from face-on, 0.4 (kept) to 66°."),
+        ("--beyond", "beyond", float, "What lies farther than this share of the mesh's size from the mesh goes. 0.04."),
+    ],
+    "Clean-up: what of SHARP is thrown away": [
+        ("--masks", "masks", str, "The folder of every frame's mask: what falls outside the subject's outline in other frames goes."),
+        ("--outside", "outside", float, "In what share of the frames a Gaussian may fall outside the outline and stay. 0.1."),
+        ("--edge", "edge", int, "Pixels: how far inside the frame's own outline SHARP is trusted, and the largest Gaussian kept. 4."),
+        ("--hidden", "hidden", float, "SHARP's second layer: what lies behind its own front by more than this share of the distance goes. 0.01."),
+        ("--spill", "spill", float, "How near the backdrop's colour a Gaussian must be to go, where the trained splat isn't that colour. 0.10."),
+    ],
+    "Several frames: which frame gives which part": [
+        ("--blend", "blend", float, "A gradient instead of edges; its width. 0: hard edges. 0.1 (kept): edges fade over a fortieth of the picture's shorter side."),
+        ("--facing", "facing", float, "A frame has only what it looks at from the front: the least cosine between its line of sight and the line from the middle of the subject out through the surface. 0: no limit. Tested: 0.5, 0.7 (kept)."),
+        ("--claim", "claim", bool, "The frames take turns in the order given instead of sharing."),
+    ],
+    "Lining up: rarely worth touching": [
+        ("--smooth", "smooth", float, "Over what share of the picture's width SHARP's depth is fitted to the surface: the surface's shape in the large, SHARP's in the small. 0.03."),
+        ("--layers", "layers", int, "Into how many layers of depth that fit is split, so an ear and the head behind it are fitted apart. 12."),
+        ("--reach", "reach", int, "Pixels by which the other frames' masks are widened before they carve. 6."),
+        ("--front", "front", float, "Without --lift: how far behind SHARP's surface, as a share of the distance, the trained splat makes way. 0.03."),
+    ],
+}
+
+
+def fuse_options(args):
+    """`fuse`'s settings out of its arguments: (settings, the arguments left)."""
+    known = {flag: (name, kind) for group in SETTINGS.values() for flag, name, kind, _ in group}
+    options, given, left, i = {}, {}, [], 0
+    while i < len(args):
+        if args[i] == "--preset":
+            if args[i + 1] not in PRESETS:
+                raise SystemExit(f"--preset is one of: {', '.join(PRESETS)}")
+            options.update(PRESETS[args[i + 1]][1])
+            i += 2
+        elif args[i] in known:
+            name, kind = known[args[i]]
+            given[name] = True if kind is bool else kind(args[i + 1])
+            i += 1 if kind is bool else 2
+        else:
+            left.append(args[i])
+            i += 1
+    return {**options, **given}, left
+
+
+def presets_text():
+    lines = ["Presets (fuse --preset <name>; a setting given beside it wins):", ""]
+    for name, (what, settings) in PRESETS.items():
+        flags = " ".join(flag if kind is bool else f"{flag} {settings[arg]}" for group in SETTINGS.values() for flag, arg, kind, _ in group if arg in settings)
+        lines += [f"  {name}", f"      {what}", f"      = {flags}", ""]
+    lines.append("Settings:")
+    for group, entries in SETTINGS.items():
+        lines += ["", f"  {group}"]
+        for flag, _, kind, what in entries:
+            lines.append(f"    {flag + ('' if kind is bool else ' <' + ('file' if kind is str else 'number') + '>'):<20} {what}")
+    return "\n".join(lines)
 
 
 def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, more=()):
@@ -847,22 +927,17 @@ def sheet(frame, sharp_ply, out, runs, data, rasterize=None, device="cuda", tile
 
 if __name__ == "__main__":
     argv = sys.argv[1:]
-    if argv[:1] == ["predict"] and len(argv) == 4:
+    if argv[:1] == ["presets"]:
+        print(presets_text())
+    elif argv[:1] == ["predict"] and len(argv) == 4:
         predict(argv[1], float(argv[2]), argv[3])
     elif argv[:1] in (["sheet"], ["fuse"]) and "--data" in argv:
         data = argv[argv.index("--data") + 1]
         rest = [a for i, a in enumerate(argv[1:]) if a != "--data" and argv[i] != "--data"]
         if argv[0] == "fuse":
-            masks = argv[argv.index("--masks") + 1] if "--masks" in argv else None
-            mesh = argv[argv.index("--mesh") + 1] if "--mesh" in argv else None
-            side_on = argv[argv.index("--side-on") + 1] if "--side-on" in argv else "0.25"
-            lift = argv[argv.index("--lift") + 1] if "--lift" in argv else "0"
-            blend = argv[argv.index("--blend") + 1] if "--blend" in argv else "0"
-            facing = argv[argv.index("--facing") + 1] if "--facing" in argv else "0"
-            named = ("--masks", "--mesh", "--side-on", "--lift", "--blend", "--facing")
-            rest = [a for i, a in enumerate(rest) if a not in named and a != "--claim" and (i == 0 or rest[i - 1] not in named)]
+            options, rest = fuse_options(rest)
             pairs = [(rest[i], rest[i + 1]) for i in range(0, len(rest) - 2, 2)]
-            fuse(*pairs[0], rest[-2], rest[-1], data, masks=masks, mesh=mesh, side_on=float(side_on), lift=float(lift), blend=float(blend), claim="--claim" in argv, facing=float(facing), more=pairs[1:])
+            fuse(*pairs[0], rest[-2], rest[-1], data, more=pairs[1:], **options)
         else:
             sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
     else:
