@@ -282,12 +282,18 @@ def mesh_scene(path):
     return scene, float(np.linalg.norm(mesh.get_max_bound() - mesh.get_min_bound())), len(mesh.get_non_manifold_edges(allow_boundary_edges=False)) <= 0.001 * len(mesh.triangles)
 
 
-def triangle_centres(path):
-    """The middle of each of a mesh's triangles, numpy [T, 3]."""
+def triangles_of(path):
+    """A mesh's triangles, numpy: [T, 3] their middles and [T, 3] their unit
+    normals, pointing out of the mesh (the way most of them point away from
+    its middle)."""
     import open3d as o3d
 
     mesh = o3d.io.read_triangle_mesh(path)
-    return np.asarray(mesh.vertices)[np.asarray(mesh.triangles)].mean(1).astype(np.float32)
+    mesh.compute_triangle_normals()
+    centres, normals = np.asarray(mesh.vertices)[np.asarray(mesh.triangles)].mean(1), np.asarray(mesh.triangle_normals)
+    if np.median(((centres - (centres.min(0) + centres.max(0)) / 2) * normals).sum(1)) < 0:
+        normals = -normals
+    return centres.astype(np.float32), normals.astype(np.float32)
 
 
 def mesh_view(scene, w2c, K, width, height, ids=False):
@@ -568,7 +574,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             # changes from one triangle to the next, and so did the frame.
             owner = None
             if mesh:
-                middle = torch.from_numpy(triangle_centres(mesh)).to(device)
+                middle, faces_to = (torch.from_numpy(a).to(device) for a in triangles_of(mesh))
                 outwards = torch.nn.functional.normalize(middle - (middle.min(0).values + middle.max(0).values) / 2, dim=-1)
                 score = torch.full((len(parts), len(middle)), -2.0, device=device)
                 for i, part in enumerate(parts):
@@ -576,8 +582,17 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                     pu, pv, p_inside = pixels(cam, torch.as_tensor(K, device=device))
                     # In sight: no farther than the mesh this frame sees there (or a pixel beside, the surface sloping within one).
                     reach_to = torch.nn.functional.max_pool2d(part["seen"][None, None], 3, stride=1, padding=1)[0, 0]
-                    has = p_inside & covers[i][pv, pu] & (cam[:, 2] <= reach_to[pv, pu] + 0.01 * extent)
-                    score[i, has] = (outwards * torch.nn.functional.normalize(centres[i] - middle, dim=-1)).sum(-1)[has]
+                    # A frame can have a triangle when it faces the frame (an
+                    # ear is thinner than any margin of depth), and when the
+                    # frame's Gaussians are all around it: at the ragged edge
+                    # of what a frame kept, it would take a triangle and
+                    # leave it bare.
+                    to_camera = torch.nn.functional.normalize(centres[i] - middle, dim=-1)
+                    exact = torch.zeros(height, width, device=device)
+                    exact[part["v"], part["u"]] = 1.0
+                    solid = torch.nn.functional.avg_pool2d(exact[None, None], 5, stride=1, padding=2)[0, 0] >= 0.6
+                    has = p_inside & solid[pv, pu] & (cam[:, 2] <= reach_to[pv, pu] + 0.01 * extent) & ((faces_to * to_camera).sum(-1) > 0.1)
+                    score[i, has] = (outwards * to_camera).sum(-1)[has]
                 owner = score.argmax(0)
                 print(f"fuse: {int((score > -2).any(0).sum()):,} of the mesh's {len(middle):,} triangles carry SHARP, each from the frame that looks at it most nearly from straight outside; {int(((score > -2).sum(0) > 1).sum()):,} were seen by more than one", flush=True)
             for i, part in enumerate(parts):
