@@ -324,15 +324,16 @@ def offset_between(a, b, mask, reach=3):
 
 def mesh_scene(path):
     """A mesh ready for rays (Open3D), the length of its bounding box's
-    diagonal, and whether it is closed: every edge between two triangles.
-    (Open3D's "watertight" also asks that no two triangles cross, which a
-    smoothed mesh may do here and there without its inside being in doubt.)"""
+    diagonal, and whether it has an inside: all but a thousandth of its
+    edges between two triangles. (Simplifying a mesh leaves a few that
+    aren't; inside and outside are told by counting crossings along three
+    rays, which a few such edges don't upset.)"""
     import open3d as o3d
 
     mesh = o3d.io.read_triangle_mesh(path)
     scene = o3d.t.geometry.RaycastingScene()
     scene.add_triangles(o3d.t.geometry.TriangleMesh.from_legacy(mesh))
-    return scene, float(np.linalg.norm(mesh.get_max_bound() - mesh.get_min_bound())), mesh.is_edge_manifold(allow_boundary_edges=False)
+    return scene, float(np.linalg.norm(mesh.get_max_bound() - mesh.get_min_bound())), len(mesh.get_non_manifold_edges(allow_boundary_edges=False)) <= 0.001 * len(mesh.triangles)
 
 
 def mesh_view(scene, w2c, K, width, height):
@@ -572,7 +573,8 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             import open3d as o3d
 
             reach_out = beyond * extent
-            away = lambda points: torch.from_numpy((scene.compute_signed_distance if closed else scene.compute_distance)(o3d.core.Tensor(points.cpu().numpy().astype(np.float32))).numpy()).to(device)
+            measure = (lambda q: scene.compute_signed_distance(q, nsamples=3)) if closed else scene.compute_distance
+            away = lambda points: torch.from_numpy(measure(o3d.core.Tensor(points.cpu().numpy().astype(np.float32))).numpy()).to(device)
             off_sharp = away(means).abs() > reach_out
             off_own = (away(trained["means"]) > reach_out) if closed else torch.zeros_like(carved_own)
             print(f"fuse {stem}: more than {100 * beyond:.0f}% of the mesh's size away from it: {int((off_sharp & ~carved_sharp).sum()):,} more of SHARP's Gaussians, {int((off_own & ~carved_own & ~replaced).sum()):,} of the trained splat's" + ("" if closed else " (the mesh isn't closed: the trained splat's are left alone)"), flush=True)
