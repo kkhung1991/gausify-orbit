@@ -32,3 +32,4 @@ Tests with SHARP in them are research only: its model's licence allows nothing e
 | [T20](T20_2026-12-05_1554_sixteen-frames/notes.md) | 2026-12-05 15:54 | sixteen frames | mixed (the stricter rule helps; sixteen frames do not) | about $0.29 | 10 |
 | [T21](T21_2026-12-05_1619_the-dark-band-a-cross-fade-and-a-full-middle/notes.md) | 2026-12-05 16:19 | the dark band: a cross-fade and a full middle | did not work (the band is as it was) | about $0.30 | 7 |
 | [T22](T22_2026-12-05_1633_the-dark-band-measured/notes.md) | 2026-12-05 16:33 | the dark band, measured | the cause found (a measurement, no new splat) | about $0.10 | 1 |
+| [T23](T23_2026-12-05_1650_the-dark-band-a-second-tone-match/notes.md) | 2026-12-05 16:50 | the dark band: a second tone match | did not work (and showed where to look) | about $0.21 | 4 |
