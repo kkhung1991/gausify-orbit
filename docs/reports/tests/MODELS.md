@@ -37,8 +37,8 @@ Everything with SHARP in it (B, C, E, F, G) is for research use only: SHARP's li
 
 | | File | Size | |
 | --- | --- | --- | --- |
-| C1 | `C_eight-sharp-frames/C1_BEST-ALL-ROUND_gradient_front-facing-0.7_T17.ply` | 131 MB | **Best all round.** Preset `gradient`. |
-| C2 | `C_eight-sharp-frames/C2_claim-in-turn_front-facing-0.7_T17.ply` | 127 MB | Preset `claim`. Close to C1. |
+| C1 | `C_eight-sharp-frames/C1_BEST-ALL-ROUND_gradient_front-facing-0.7_T17.ply` | 131 MB | The best all round until test 20 (see G1). Preset `gradient` with `--facing 0.7`. |
+| C2 | `C_eight-sharp-frames/C2_claim-in-turn_front-facing-0.7_T17.ply` | 127 MB | Preset `claim` with `--facing 0.7`. Close to C1. |
 | C3 | `C_eight-sharp-frames/C3_gradient_front-facing-0.5_T17.ply` | 154 MB | A looser front-facing rule: a little more SHARP, a few more flecks. |
 | C4 | `C_eight-sharp-frames/C4_gradient_T16.ply` | 179 MB | Gradient without the front-facing rule: flecks. |
 | C5 | `C_eight-sharp-frames/C5_claim-in-turn-faded_T16.ply` | 195 MB | Claim in turn without the rule: flecks. |
@@ -69,8 +69,8 @@ recipes as B1, C1 and C2, the frames chosen by the host.
 
 | | File | Size | |
 | --- | --- | --- | --- |
-| F1 | `run19/host-all-round-8.ply` | 123 MB | All round, 8 frames (preset `gradient`). As C1. |
-| F2 | `run19/host-front-first-8.ply` | 121 MB | Front first, 8 frames (preset `claim`). As C2. |
+| F1 | `run19/host-all-round-8.ply` | 123 MB | All round, 8 frames (preset `gradient` as it was, front-facing 0.7). As C1. |
+| F2 | `run19/host-front-first-8.ply` | 121 MB | Front first, 8 frames (preset `claim` as it was, 0.7). As C2. |
 | F3 | `run19/host-front-1.ply` | 72 MB | Front, 1 frame (preset `shell`). As B1. |
 
 ## G · The sixteen-frame test (test 20)
@@ -79,7 +79,7 @@ In `run20/` of the same bucket, not copied to `models/`.
 
 | | File | Size | |
 | --- | --- | --- | --- |
-| G1 | `run20/8-frames-facing-0.9.ply` | 81 MB | 8 frames, gradient, front-facing 0.9. **No pale patches**; a darker band on the helmet. |
+| G1 | `run20/8-frames-facing-0.9.ply` | 81 MB | 8 frames, gradient, front-facing 0.9: preset `gradient` as it is now. **No pale patches**; a darker band on the helmet. |
 | G2 | `run20/16-frames-facing-0.9.ply` | 107 MB | 16 frames, 0.9. As G1 on the helmet; both eyes' highlights break. |
 | G3 | `run20/16-frames-facing-0.9-front-first.ply` | 107 MB | The same as `claim`. As G2. |
 | G4 | `run20/16-frames-facing-0.7.ply` | 205 MB | 16 frames, 0.7: more flecks than eight. For comparison. |

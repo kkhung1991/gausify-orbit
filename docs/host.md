@@ -248,8 +248,8 @@ SHARP** for the splat formats (SOG and PLY):
 |---|---|---|
 | **Off** | nothing: the splat as trained | A1 |
 | **Front** | SHARP on the one frame named as the front, as a thin shell over the trained splat (preset `shell`) | B1: the sharpest face, no joins, good to about 40° either side |
-| **All round** | SHARP on several frames round the subject, which share the surface with soft joins and each give only what they look at from the front (preset `gradient`) | C1: detail all round; pale patches on shiny parts, and an eye two frames share breaks |
-| **Front first** | the same frames taking turns: the front one keeps all it holds, each next one what is left (preset `claim`) | C2: close to C1 |
+| **All round** | SHARP on several frames round the subject, which share the surface with soft joins and each give only what they look at from the front (preset `gradient`) | G1 (C1 before test 20): detail in a belt round the subject at the cameras' height, darker on shiny parts; an eye two frames share breaks |
+| **Front first** | the same frames taking turns: the front one keeps all it holds, each next one what is left (preset `claim`) | G3 (C2 before): close to All round |
 
 **Frames** is how many frames SHARP runs on (4 to 16; eight and sixteen were
 tested, and sixteen was no better: test 20),
@@ -259,10 +259,11 @@ whose camera is farthest in angle from all taken so far: the back, the
 sides, what lies between. **Advanced** holds the fusion's own settings in
 four groups (Surface, Clean-up, Between frames, Lining up), each starting at
 its preset's value; they are the flags of [the research
-script](#sharp-on-the-trained-splat), which says what each does. One worth knowing: with
-**Front-facing only** at 0.9 instead of All round's 0.7, the pale patches
-and the flecks on the face go, and SHARP is left only in a belt at the
-camera's height, darker on shiny parts (test 20).
+script](#sharp-on-the-trained-splat), which says what each does. One worth knowing:
+**Front-facing only** is 0.9 for All round and Front first since test 20.
+At 0.7, as before, SHARP covers about twice the surface, with pale patches
+on shiny parts and flecks beside the eyes; at 0.9 those go, and SHARP is
+left in a belt at the cameras' height, darker on shiny parts.
 
 The page uploads the frames, their masks, the cameras and the trained splat
 (what the host has from the cutout, the poses and the training stays), and
@@ -569,7 +570,7 @@ python docs/reports/figures/splat_mesh.py <training's --out> <masks> <mesh folde
 # the fusion: fused.ply (both) and sharp_wrapped.ply (SHARP's part alone)
 python host/sharp_fuse.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] \
   <training's --out> <out folder> --data <dataset> --masks <masks> --mesh <mesh folder>/mesh.ply --side-on 0.4 --lift 0.004 \
-  [--blend 0.1 --facing 0.7] [--claim]
+  [--blend 0.1 --facing 0.9] [--claim]
 # or by name: --preset shell | gradient | claim   (sharp_fuse.py presets lists them and every setting)
 # all of it in one go, on a project's files: sharp_fuse.py stage (above)
 ```
@@ -606,15 +607,15 @@ What `fuse` does with each SHARP splat, in order:
      looks at it straighter; and the edge of what a frame kept fades (over
      `blend` × a quarter of the picture's shorter side, 32 pixels here), so
      SHARP thins out into the trained splat instead of stopping.
-   - `--facing 0.7`, front-facing only. A frame holds a triangle only where
+   - `--facing 0.9`, front-facing only. A frame holds a triangle only where
      the line from the middle of the subject out through it points at the
-     frame's camera within that cosine (45°). What no frame holds is the
-     trained splat's.
+     frame's camera within that cosine (26°; 0.7, which the presets had
+     until test 20, is 45°). What no frame holds is the trained splat's.
    - `--claim`, the frames take turns, in the order given. The first takes
      all it holds, each next one only what no earlier frame has taken.
 
 What the pictures showed, test by test, is in
-[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 18), a folder a
+[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 20), a folder a
 test with notes and stamped pictures; the same as one PDF, with which file
 to use, is [the research notes](reports/gausify-orbit-rs2-sharp-fusion-research.pdf),
 and the model files are listed in [`MODELS.md`](reports/tests/MODELS.md). In short, on the generated orbit of
@@ -628,12 +629,14 @@ around the head:
 | Eight frames, a frame a Gaussian or a triangle (tests 12, 13) | Worse than one frame: a patchwork |
 | Eight frames, one wide piece a frame, hard edges (test 14) | The face is clean; flecks at the joins, the far eye broken |
 | Eight frames, gradient or claim in turn (test 16) | Smoother joins; the flecks stay: scraps of frames far to the side |
-| Eight frames, gradient, front-facing only (test 17) | Wide clean pieces, clean ears, few flecks; the best with eight frames (`run17/fused-8-frames-gradient-facing-0.7.ply`) |
+| Eight frames, gradient, front-facing only 0.7 (test 17) | Wide clean pieces, clean ears, few flecks; pale patches on the back of the helmet (`run17/fused-8-frames-gradient-facing-0.7.ply`) |
+| Eight frames, gradient, front-facing only 0.9 (test 20) | No pale patches, no flecks beside the eye; SHARP only in a belt at the cameras' height, darker on the helmet; the presets' value now (`run20/8-frames-facing-0.9.ply`) |
+| Sixteen frames (test 20) | No better than eight: more joins at 0.7, the near eye broken too at 0.9 |
 
-What isn't solved: some pale patches on the back of the helmet (test 18: a
-frame's SHARP layer seen from 45° off its own angle, which the shiny leather
-does not forgive; the back frame alone is clean from the back, each
-neighbour alone is not, so eight frames are too few), and an eye that two frames
+What isn't solved: on the back of the helmet, pale patches at front-facing
+0.7 (test 18: a frame's SHARP layer seen from 45° off its own angle, which
+the shiny leather does not forgive) and at 0.9 a darker, mottled band where
+SHARP's belt lies, for a reason not yet found (test 20); and an eye that two frames
 share, since the iris sits under a clear dome and each frame sees it at a
 different place on the surface. On the face, one frame of SHARP is still a
 little cleaner than eight.

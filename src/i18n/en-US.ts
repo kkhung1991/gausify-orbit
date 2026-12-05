@@ -346,7 +346,7 @@ export const enUS: Messages = {
       hidden: ["Hidden layer", "SHARP's second layer: what lies this share of the distance behind its own front is dropped"],
       spill: ["Backdrop colour", "how near the backdrop's colour a Gaussian must be to be dropped"],
       blend: ["Gradient width", "0: hard edges between frames. 0.1: frames fade into each other and SHARP thins out into the trained splat"],
-      facing: ["Front-facing only", "a frame gives only what it looks at from the front (a cosine): 0 no limit, 0.7 clean ears and fewer flecks. Tested: 0.5, 0.7"],
+      facing: ["Front-facing only", "a frame gives only what it looks at from the front (a cosine): 0 no limit, 0.7 more of the surface but pale patches on shiny parts, 0.9 clean, in a belt at the cameras' height. Tested: 0.5, 0.7, 0.9"],
       smooth: ["Depth fit", "over what share of the picture's width SHARP's depth is fitted to the surface"],
       layers: ["Depth layers", "into how many layers of depth that fit is split, so an ear and the head behind it are fitted apart"],
       reach: ["Mask reach, pixels", "how much the other frames' outlines are widened before they carve"],

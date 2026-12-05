@@ -33,8 +33,9 @@ SUMMARY = [
 
 WHICH = [
     ("Showing the piece from its front", "B1", "one SHARP frame, shell 0.4%", "preset shell, one frame", "The sharpest face and no joins. Holds to about 40° either way. The back is the plain 360° splat. The cleanest result so far, and the one to show today."),
-    ("Walking all round it (Vision Pro)", "C1", "eight frames, gradient, front-facing 0.7", "preset gradient", "SHARP's detail all round the head, wide clean pieces, clean ears. Two known flaws: pale patches on the back of the helmet, and the far eye. The direction to keep working in. With front-facing 0.9 instead (test 20, <code>run20/8-frames-facing-0.9.ply</code>) the patches and the flecks on the face go and a darker band on the helmet comes."),
-    ("One side matters most, the rest should still have detail", "C2", "eight frames, claim in turn, front-facing 0.7", "preset claim", "Very close to C1; the frame given first keeps everything it holds. A little rougher on the fur than the gradient."),
+    ("Walking all round it (Vision Pro)", "G1", "eight frames, gradient, front-facing 0.9", "preset gradient", "The app's All round since test 20. No pale patches and no flecks beside the eye; SHARP's detail only in a belt round the head at the cameras' height, and that belt darker on the helmet. The far eye still breaks."),
+    ("The same with more of the surface covered", "C1", "eight frames, gradient, front-facing 0.7", "preset gradient with --facing 0.7", "SHARP's detail all round the head, wide clean pieces, clean ears. Two known flaws: pale patches on the back of the helmet, and the far eye. The direction to keep working in. With front-facing 0.9 instead (test 20, <code>run20/8-frames-facing-0.9.ply</code>) the patches and the flecks on the face go and a darker band on the helmet comes."),
+    ("One side matters most, the rest should still have detail", "C2", "eight frames, claim in turn, front-facing 0.7", "preset claim with --facing 0.7", "Very close to C1; the frame given first keeps everything it holds. A little rougher on the fur than the gradient."),
     ("Nothing may be wrong anywhere", "A1", "the 360° splat alone", "no SHARP", "Softer, and none of the fusion's flaws."),
 ]
 
@@ -78,7 +79,7 @@ NEXT = [
 ]
 
 APP = [
-    ("Detail from SHARP", [("Off", "The 360° splat alone."), ("Front", "preset shell on the one frame named as the front (B1)."), ("All round", "preset gradient on frames spread round the subject (C1)."), ("Front first", "preset claim: the front frame keeps all it holds, the others what is left (C2).")]),
+    ("Detail from SHARP", [("Off", "The 360° splat alone."), ("Front", "preset shell on the one frame named as the front (B1)."), ("All round", "preset gradient on frames spread round the subject (G1; C1 until test 20)."), ("Front first", "preset claim: the front frame keeps all it holds, the others what is left (C2).")]),
     ("Frames", [("4, 8, 12, 16", "How many frames SHARP is run on, for All round and Front first. Eight and sixteen were tested; sixteen was no better (test 20).")]),
     ("Front frame", [("a number", "The frame that shows the subject's front, counted from 1. The host takes it first, then each time the frame farthest in angle from all taken so far.")]),
 ]

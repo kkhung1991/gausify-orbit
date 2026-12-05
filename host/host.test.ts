@@ -527,7 +527,7 @@ test("SHARP's detail on the host: frames, masks, cameras and splat up, the fused
   const model = blobs(["cameras.bin", "images.bin", "points3D.bin"].map((name) => ({ name, data: bytes(name) })));
   const made = stageReport();
   // The third frame shows the front; one setting is the preset's own and isn't sent, one is changed.
-  const detail = { preset: "gradient" as const, frames: 3, frontFrame: 3, settings: { facing: 0.9, lift: 0.004 } };
+  const detail = { preset: "gradient" as const, frames: 3, frontFrame: 3, settings: { facing: 0.5, lift: 0.004 } };
   const { ply, stats } = await sharpRemote(bytes("ply\nthe trained splat"), frames, model, masks, detail, fake(), session, made.rep, none(), client);
   assert.equal(client.sent.length, 1 + 6 + 3 + 6);
   assert.equal(await ply.text(), "ply\nthe trained splat\n+ SHARP: gradient, 00002 00004 00000");
@@ -535,7 +535,7 @@ test("SHARP's detail on the host: frames, masks, cameras and splat up, the fused
   for (const key of ["sharp.predicting", "sharp.mesh", "sharp.fusing", "sharp.writing", "host.downloading"]) assert.ok(made.seen.keys.includes(key), `${key} in ${made.seen.keys.join()}`);
   const files = [...host.spaces.values()][0].dir;
   const job = [...host.jobs.values()].find((j) => j.kind === "sharp")!;
-  assert.deepEqual(job.options, { preset: "gradient", frames: 3, frontFrame: "00002", settings: { facing: 0.9 } });
+  assert.deepEqual(job.options, { preset: "gradient", frames: 3, frontFrame: "00002", settings: { facing: 0.5 } });
   assert.ok(existsSync(join(files, "sharp", "fused.ply")));
 
   // Another preset on the same project: nothing is uploaded again, and what the host kept in sharp/ stays.
@@ -584,12 +584,13 @@ test("a sharp job needs the splat, the masks and the frames, and a host with SHA
 });
 
 test("SHARP's presets: what is sent is only what differs from the preset", () => {
-  assert.deepEqual(sharpChanged({ preset: "gradient", settings: { facing: 0.7, blend: 0.2, claim: false } }), { blend: 0.2 });
-  assert.equal(sharpSettings({ preset: "claim", settings: { facing: 0.9 } }).facing, 0.9);
+  assert.deepEqual(sharpChanged({ preset: "gradient", settings: { facing: 0.9, blend: 0.2, claim: false } }), { blend: 0.2 });
+  assert.equal(sharpSettings({ preset: "claim", settings: { facing: 0.5 } }).facing, 0.5);
+  assert.deepEqual(sharpChanged({ preset: "claim", settings: { facing: 0.7 } }), { facing: 0.7 });
   assert.equal(sharpSettings({ preset: "claim", settings: {} }).claim, true);
   assert.equal(SHARP_PRESETS.shell.blend, 0);
   assert.equal(sharpTag({ preset: "gradient", frames: 8, frontFrame: 1, settings: {} }), "sharp-gradient-8f");
-  assert.equal(sharpTag({ preset: "gradient", frames: 16, frontFrame: 1, settings: { facing: 0.9 } }), "sharp-gradient-16f-custom");
+  assert.equal(sharpTag({ preset: "gradient", frames: 16, frontFrame: 1, settings: { facing: 0.7 } }), "sharp-gradient-16f-custom");
   // The presets are host/sharp_fuse.py's own: its PRESETS, read from the script.
   const script = readFileSync(new URL("./sharp_fuse.py", import.meta.url), "utf8");
   const names: Record<string, string> = { side_on: "sideOn" };

@@ -54,8 +54,8 @@ const BASE: SharpSettings = { lift: 0, sideOn: 0.25, beyond: 0.04, outside: 0.1,
 /** Every setting's value under each preset (host/sharp_fuse.py's PRESETS). */
 export const SHARP_PRESETS: Record<SharpPreset, SharpSettings> = {
   shell: { ...BASE, sideOn: 0.4, lift: 0.004 },
-  gradient: { ...BASE, sideOn: 0.4, lift: 0.004, blend: 0.1, facing: 0.7 },
-  claim: { ...BASE, sideOn: 0.4, lift: 0.004, blend: 0.1, facing: 0.7, claim: true },
+  gradient: { ...BASE, sideOn: 0.4, lift: 0.004, blend: 0.1, facing: 0.9 },
+  claim: { ...BASE, sideOn: 0.4, lift: 0.004, blend: 0.1, facing: 0.9, claim: true },
 };
 
 /** The choices the panel offers: what each stands for. "front" is the one

@@ -382,12 +382,12 @@ PRESETS = {
         dict(side_on=0.4, lift=0.004),
     ),
     "gradient": (
-        "Several frames, no edges: frames share where they overlap, SHARP thins out into the trained splat, and a frame has only what it looks at from the front. The best with eight frames (test 17).",
-        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.7),
+        "Several frames, no edges: frames share where they overlap, SHARP thins out into the trained splat, and a frame has only what it looks at from the front. The best with eight frames (test 17; front-facing 0.9 since test 20, 0.7 before).",
+        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.9),
     ),
     "claim": (
         "As gradient, but the frames take turns in the order given: the first keeps all it holds, the next ones only what is left. For a subject with one side that matters most; give that frame first (test 17).",
-        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.7, claim=True),
+        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.9, claim=True),
     ),
 }
 
@@ -408,7 +408,7 @@ SETTINGS = {
     ],
     "Several frames: which frame gives which part": [
         ("--blend", "blend", float, "A gradient instead of edges; its width. 0: hard edges. 0.1 (kept): edges fade over a fortieth of the picture's shorter side."),
-        ("--facing", "facing", float, "A frame has only what it looks at from the front: the least cosine between its line of sight and the line from the middle of the subject out through the surface. 0: no limit. Tested: 0.5, 0.7 (kept)."),
+        ("--facing", "facing", float, "A frame has only what it looks at from the front: the least cosine between its line of sight and the line from the middle of the subject out through the surface. 0: no limit. Tested: 0.5, 0.7 (pale patches and flecks from pieces seen too far from the side), 0.9 (kept: clean, but SHARP only in a belt at the cameras' height; test 20)."),
         ("--claim", "claim", bool, "The frames take turns in the order given instead of sharing."),
     ],
     "Lining up: rarely worth touching": [

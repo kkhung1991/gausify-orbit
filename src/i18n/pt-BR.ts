@@ -354,7 +354,7 @@ export const ptBR = {
       hidden: ["Camada oculta", "a segunda camada do SHARP: o que fica esta fração da distância atrás da própria frente é descartado"],
       spill: ["Cor do fundo", "quão perto da cor do fundo um gaussiano precisa estar para ser descartado"],
       blend: ["Largura do degradê", "0: bordas duras entre frames. 0.1: os frames se fundem e o SHARP se dissolve no splat treinado"],
-      facing: ["Só de frente", "um frame dá só o que olha de frente (um cosseno): 0 sem limite, 0.7 orelhas limpas e menos manchas. Testado: 0.5, 0.7"],
+      facing: ["Só de frente", "um frame dá só o que olha de frente (um cosseno): 0 sem limite, 0.7 mais superfície mas manchas pálidas nas partes brilhantes, 0.9 limpo, numa faixa à altura das câmeras. Testado: 0.5, 0.7, 0.9"],
       smooth: ["Ajuste de profundidade", "sobre que fração da largura da imagem a profundidade do SHARP é ajustada à superfície"],
       layers: ["Camadas de profundidade", "em quantas camadas de profundidade esse ajuste é dividido, para que uma orelha e a cabeça atrás sejam ajustadas à parte"],
       reach: ["Alcance da máscara, pixels", "quanto os contornos dos outros frames são alargados antes de recortar"],

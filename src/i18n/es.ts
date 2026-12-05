@@ -346,7 +346,7 @@ export const es: Messages = {
       hidden: ["Capa oculta", "la segunda capa de SHARP: lo que queda esta fracción de la distancia detrás de su propio frente se descarta"],
       spill: ["Color del fondo", "qué tan cerca del color del fondo debe estar un gaussiano para descartarse"],
       blend: ["Ancho del degradado", "0: bordes duros entre frames. 0.1: los frames se funden entre sí y SHARP se desvanece hacia el splat entrenado"],
-      facing: ["Solo de frente", "un frame da solo lo que mira de frente (un coseno): 0 sin límite, 0.7 orejas limpias y menos motas. Probado: 0.5, 0.7"],
+      facing: ["Solo de frente", "un frame da solo lo que mira de frente (un coseno): 0 sin límite, 0.7 más superficie pero manchas pálidas en las partes brillantes, 0.9 limpio, en una franja a la altura de las cámaras. Probado: 0.5, 0.7, 0.9"],
       smooth: ["Ajuste de profundidad", "sobre qué fracción del ancho de la imagen se ajusta la profundidad de SHARP a la superficie"],
       layers: ["Capas de profundidad", "en cuántas capas de profundidad se divide ese ajuste, para que una oreja y la cabeza detrás se ajusten por separado"],
       reach: ["Alcance de la máscara, píxeles", "cuánto se ensanchan los contornos de los otros frames antes de recortar"],
