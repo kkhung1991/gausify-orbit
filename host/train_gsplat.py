@@ -600,11 +600,14 @@ def make_refiners(n_views, steps, device, poses, exposure, pose_lr=3e-4):
       drift in brightness and tint; without it the splat bakes the drift in
       as view-dependent haze).
     Both start as "no change", only act in training, and are not exported.
-    The first view keeps its camera and its colours: without a fixed one the
-    cameras can drift together, away from the frame the app shows the splat
-    in, and the colours can trade a common tint with the splat. The pose rate
-    warms up over the first steps, while the Gaussians are still too sparse
-    to tell a wrong pose from a missing surface.
+    The first view keeps its colours: without a fixed one the colours can
+    trade a common tint with the splat. Every camera is refined, the first
+    too: held where the dataset has it, it was the one frame whose own pose
+    error stayed (22 dB among neighbours at 32 on a real video,
+    docs/host.md), and the cameras drifting together is undone when the
+    splat is written (`drift` in `train`). The pose rate warms up over the
+    first steps, while the Gaussians are still too sparse to tell a wrong
+    pose from a missing surface.
     Returns (apply_pose, apply_exposure, optimizers, schedulers); the first
     two are None when off."""
     import torch
@@ -614,7 +617,6 @@ def make_refiners(n_views, steps, device, poses, exposure, pose_lr=3e-4):
     free[0] = 0.0
     if poses:
         delta = torch.nn.Parameter(torch.zeros(n_views, 9, device=device))
-        delta.register_hook(lambda g: g * free[:, None])
         identity = torch.tensor([1.0, 0, 0, 0, 1, 0], device=device)
 
         def apply_pose(w2c, index):

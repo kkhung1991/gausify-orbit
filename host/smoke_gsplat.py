@@ -241,7 +241,7 @@ def main():
         for p in learned:
             p.grad = None
         apply_exposure(image[0], 0).sum().backward()
-        check(all(float(p.grad.abs().sum()) == 0 for p in learned), "the first view is the anchor: its camera and colours never move")
+        check(float(learned[0].grad[0].abs().sum()) > 0 and float(learned[1].grad.abs().sum()) == 0, "the first view's camera is refined like the others; its colours are the anchor and never move")
 
         print("fitting a held-out camera to the splat")
         frozen = {k: v.detach().clone().requires_grad_(True) for k, v in params.items()}
