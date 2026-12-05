@@ -6,7 +6,7 @@ import { Field, NumField, Segmented, Select, Toggle } from "./fields";
 import { SharePanel } from "./SharePanel";
 import { savedShare, shareKey } from "../lib/share";
 import type { BulkExport } from "../lib/batch";
-import { SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, sharpChanged, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
+import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, SHARP_OFF, sharpChanged, sharpRating, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
 import { useI18n } from "../i18n";
 
 const STORE_KEY = "splatforge.export.v1";
@@ -82,6 +82,8 @@ export function ExportPanel(p: Props) {
   const sharp: SharpDetail | null = !mesh && remote ? (opts.sharp ?? null) : null;
   const sharpChoice: SharpChoice | "off" = !sharp ? "off" : sharp.preset === "shell" ? "front" : sharp.preset === "gradient" ? "round" : "frontFirst";
   const sharpValues = sharp ? sharpSettings(sharp) : null;
+  // What the tests lead one to expect of this choice: it follows the preset, the frames and every advanced setting.
+  const rating = sharp ? sharpRating(sharp) : null;
   const setSharp = (patch: Partial<SharpDetail>) => sharp && set({ sharp: { ...sharp, ...patch } });
   const setSharpValue = (patch: Partial<SharpSettings>) => sharp && setSharp({ settings: sharpChanged({ preset: sharp.preset, settings: { ...sharp.settings, ...patch } }) });
   const chooseSharp = (choice: SharpChoice | "off") => {
@@ -230,6 +232,36 @@ export function ExportPanel(p: Props) {
                   )}
                   <NumField label={te.sharpFront} hint={te.sharpFrontHint} value={sharp.frontFrame} min={1} step={1} onChange={(v) => setSharp({ frontFrame: Math.max(1, Math.round(v)) })} />
                 </div>
+                {rating && (
+                  <div className="sharp-rating">
+                    <div className="sharp-rating-head">
+                      <strong>{te.sharpRating}</strong>
+                      <span>{rating.tested ? te.sharpRatingTested : te.sharpRatingWorkedOut}</span>
+                    </div>
+                    <dl>
+                      {SHARP_CATEGORIES.map((key) => (
+                        <div key={key} title={te.sharpCategories[key][1]}>
+                          <dt>{te.sharpCategories[key][0]}</dt>
+                          <dd data-level={rating.scores[key] >= 4 ? "high" : rating.scores[key] === 3 ? "mid" : "low"} aria-label={`${rating.scores[key]} / 5`}>
+                            {[1, 2, 3, 4, 5].map((i) => (
+                              <i key={i} className={`${i <= rating.scores[key] ? "on" : ""}${i === SHARP_OFF[key] ? " off-mark" : ""}`} />
+                            ))}
+                            <span>{rating.scores[key]}</span>
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <p className="help">
+                      {te.sharpRatingHint} · {te.sharpRatingOff}
+                    </p>
+                    <strong>{te.sharpRisks}</strong>
+                    <ul>
+                      {rating.risks.map((risk) => (
+                        <li key={risk}>{te.sharpRiskNotes[risk]}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <p className="help">{te.sharpLicence}</p>
                 <details className="advanced">
                   <summary>{te.sharpAdvanced}</summary>

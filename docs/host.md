@@ -251,6 +251,17 @@ SHARP** for the splat formats (SOG and PLY):
 | **All round** | SHARP on several frames round the subject, which share the surface with soft joins and each give only what they look at from the front (preset `gradient`) | H1 (G1 before test 25, C1 before test 20): detail in a belt round the subject at the cameras' height; an eye two frames share breaks |
 | **Front first** | the same frames taking turns: the front one keeps all it holds, each next one what is left (preset `claim`) | G3 (C2 before): close to All round |
 
+Under the choice the panel says **what to expect** of it before it is run:
+a score from 1 to 5 for fine detail, coverage, clean edges, turned and
+tilted views, tone and shine, and speed, with a ring where the trained
+splat by itself stands, and a list of **what can go wrong**. Both follow
+the choice, the frames and every advanced setting (`sharpRating` in
+`src/lib/sharp.ts`): loosen the front-facing rule and coverage goes up and
+clean edges down, turn shine off and the dark band is named. The scores
+are a reading of the tests on two subjects, not a measurement of the video
+at hand, and the panel says when the exact settings were never run. The
+research PDF prints the same table.
+
 **Frames** is how many frames SHARP runs on (4 to 16; eight and sixteen were
 tested, and sixteen was no better: test 20),
 **Front frame** the number of the frame that shows the subject's front,

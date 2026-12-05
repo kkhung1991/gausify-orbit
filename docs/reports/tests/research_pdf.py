@@ -143,7 +143,7 @@ def build(folder):
     add('<p class="lede">One photo makes a crisp splat from one angle. A whole orbit makes a soft splat from every angle. Tests on putting the first on the second, what worked, what did not, and which file to use.</p>')
     add('<div class="four">' + "".join(f'<figure><img src="cover{i}.jpg"><figcaption>{c}</figcaption></figure>' for i, c in enumerate(["The video's frame", "The 360° splat", "One SHARP frame on it (B1)", "Eight SHARP frames on it (C1)"])) + "</div>")
     add(f'<p class="meta">Tests {tests[0][1]["number"]} to {tests[-1][1]["number"]}, {tests[0][1]["when"][:10]} · one subject, one generated video of 220 frames · L40S on Hugging Face Jobs · SHARP\'s model is licensed for research use only, and so is everything made with it here.</p>')
-    contents = ["In short", "Which one to use", "What works, what doesn't", "What the fusion does", "Presets and settings", "The models folder", "The tests at a glance", f"Tests {tests[0][1]['number']} to {tests[-1][1]['number']}, each with its notes and pictures", "What next, and where everything is"]
+    contents = ["In short", "Which one to use", "Ratings: a score in six categories, and what can go wrong", "What works, what doesn't", "What the fusion does", "Presets and settings", "The models folder", "The tests at a glance", f"Tests {tests[0][1]['number']} to {tests[-1][1]['number']}, each with its notes and pictures", "What next, and where everything is"]
     add('<div class="contents">' + "".join(f"<p><b>{i}</b>{c}</p>" for i, c in enumerate(contents, 1)) + "</div></section>")
 
     # ---- in short
@@ -157,6 +157,21 @@ def build(folder):
     for use, file, what, preset, why in WHICH:
         add(f'<tr><td>{use}</td><td><b class="file">{file}</b><br>{what}<br><span class="dim">{preset}</span></td><td>{why}</td></tr>')
     add("</table><p>Not worth using, kept for comparison: B4, C4 to C7.</p></section>")
+
+    # ---- ratings: the app's own (src/lib/sharp.ts), so the two cannot drift apart
+    rated = json.loads(subprocess.run(["node", os.path.join(HERE, "ratings.mjs")], check=True, capture_output=True, text=True).stdout)
+    dots = lambda n: '<span class="dots {}">{}</span>'.format("high" if n >= 4 else "mid" if n == 3 else "low", "●" * n + '<i>{}</i>'.format("●" * (5 - n))) if n else '<span class="dim">none</span>'
+    add('<section class="newpage" id="ratings"><h2>Ratings</h2><p>A score from 1 to 5 in six categories for each choice the app offers, and for a few changed settings. They are <b>my reading of the tests</b> on two subjects (the fox figure, the dragon bust), not measurements, and they are worked out from the settings alone: the app shows the same scores and notes under <b>Export → Detail from SHARP → What to expect</b>, and they change as a preset, the frames or an advanced setting changes (<code>sharpRating</code> in <code>src/lib/sharp.ts</code>).</p>')
+    add('<table class="ratings"><tr><th>Choice</th>' + "".join(f"<th>{c['label']}</th>" for c in rated["categories"]) + "</tr>")
+    for row in rated["rows"]:
+        add(f'<tr><td>{row["name"]}{"" if row["tested"] else " <span class=dim>(not run as such)</span>"}</td>' + "".join(f"<td>{dots(row['scores'][c['key']])}</td>" for c in rated["categories"]) + "</tr>")
+    add("</table>")
+    add('<p class="dim">' + " · ".join(f"<b>{c['label']}</b>: {c['hint']}" for c in rated["categories"]) + ".</p>")
+    add("<h3>What can go wrong</h3>")
+    for row in rated["rows"]:
+        if row["risks"]:
+            add(f'<div class="together"><h4>{row["name"]}</h4><ul>' + "".join(f"<li>{html.escape(rated['risks'][r])}</li>" for r in row["risks"]) + "</ul></div>")
+    add("</section>")
 
     # ---- works / doesn't
     add('<section class="newpage"><h2>What works, what doesn\'t</h2><div class="cols">')
@@ -252,6 +267,9 @@ tr {{ break-inside: avoid; }}
 .settings td:first-child {{ width: 22%; white-space: nowrap; }}
 .models td:first-child {{ width: 6%; font-weight: 600; }} .models td:nth-child(2) {{ width: 46%; }} .models td:nth-child(3) {{ width: 10%; white-space: nowrap; }}
 .glance td:first-child {{ font-weight: 600; }}
+.together {{ break-inside: avoid; }}
+.ratings td:first-child {{ width: 31%; font-weight: 600; }} .ratings th, .ratings td {{ padding-right: 2mm; }}
+.dots {{ letter-spacing: 0.5pt; white-space: nowrap; color: #2f7a33; }} .dots.mid {{ color: #b08900; }} .dots.low {{ color: #b03a22; }} .dots i {{ font-style: normal; color: #ddd8d0; }}
 .badge {{ display: inline-block; font-size: 8pt; padding: 0.3mm 2mm; border-radius: 3mm; background: #e9e6e0; }}
 .badge.good {{ background: #dcebd9; color: #1f5a22; }} .badge.bad {{ background: #f3dcd6; color: #8a2413; }} .badge.even {{ background: #f3e8c9; color: #6e5200; }}
 .cols {{ display: grid; grid-template-columns: 1fr 1fr; gap: 0 8mm; }}

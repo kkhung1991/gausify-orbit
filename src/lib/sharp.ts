@@ -94,3 +94,87 @@ export function sharpChanged(d: Pick<SharpDetail, "preset" | "settings">): Parti
 export function sharpTag(d: SharpDetail): string {
   return `sharp-${d.preset}-${d.frames}f${Object.keys(sharpChanged(d)).length ? "-custom" : ""}`;
 }
+
+// ---- A predicted rating ----------------------------------------------------
+// What the tests (docs/reports/tests) lead one to expect of a choice before
+// it is run: a score from 1 to 5 in each of six categories, and what can go
+// wrong. Worked out from the settings alone, so it knows nothing of the video
+// at hand; the two subjects tested (a fox figure, a dragon bust) are all it
+// stands on. The research PDF prints the same table (research_pdf.py asks
+// this module).
+
+export const SHARP_CATEGORIES = ["detail", "coverage", "clean", "turned", "tone", "speed"] as const;
+export type SharpCategory = (typeof SHARP_CATEGORIES)[number];
+export type SharpRisk = "oneSide" | "eye" | "belt" | "ragged" | "scraps" | "seams" | "darkBand" | "noShell" | "smears" | "leftovers" | "turns" | "slow" | "subject";
+export interface SharpRating {
+  /** 1 (poor) to 5 (as good as it gets here) in each category. */
+  scores: Record<SharpCategory, number>;
+  risks: SharpRisk[];
+  /** These very settings were run in a test; otherwise the scores are worked out from the nearest ones. */
+  tested: boolean;
+}
+
+/** The trained splat by itself on the same scale: what a choice is up against. Coverage 0: no SHARP anywhere. */
+export const SHARP_OFF: Record<SharpCategory, number> = { detail: 2, coverage: 0, clean: 5, turned: 5, tone: 5, speed: 5 };
+
+export function sharpRating(d: SharpDetail): SharpRating {
+  const s = sharpSettings(d);
+  const many = d.frames > 1;
+  const risks: SharpRisk[] = [];
+  let scores: Record<SharpCategory, number>;
+  if (!many) {
+    // One frame as a shell: the sharpest from its own camera and no joins
+    // (test 11); pale patches once turned about 40°, and the dragon's eye
+    // tore (test 28). It replaced 13% of the trained splat there.
+    scores = { detail: 5, coverage: 2, clean: 3, turned: 2, tone: 3, speed: 5 };
+    risks.push("oneSide", "eye");
+  } else {
+    // Front-facing 0.9 leaves SHARP on 16% of the fox's surface with eight
+    // frames and 20% with sixteen, and on 5% of the dragon bust; 0.7 on 34%
+    // and no rule on 58%, with pale patches and flecks (tests 18, 20, 28).
+    const strict = s.facing >= 0.85;
+    const loose = s.facing < 0.6;
+    scores = {
+      detail: 4,
+      coverage: (strict ? 2 : loose ? 4 : 3) - (d.frames <= 4 ? 1 : 0),
+      clean: strict ? 3 : loose ? 1 : 2,
+      turned: 4,
+      // Shine: the dark band on glossy parts from behind is all but gone (tests 21 to 25).
+      tone: s.shine ? 4 : 2,
+      speed: d.frames <= 4 ? 4 : d.frames <= 8 ? 3 : d.frames <= 16 ? 2 : 1,
+    };
+    risks.push(strict ? "belt" : "scraps");
+    if (s.blend > 0) risks.push("ragged");
+    else {
+      // Hard edges between the frames' pieces (tests 12 to 15).
+      scores.clean -= 1;
+      risks.push("seams");
+    }
+    if (!s.shine) risks.push("darkBand");
+    if (s.claim) {
+      // The front frame's piece is whole; the others fill what is left (tests 16, 17).
+      scores.turned -= 1;
+      risks.push("turns");
+    }
+    if (d.frames >= 12) risks.push("slow");
+  }
+  if (s.lift <= 0) {
+    // SHARP inside the trained splat instead of a shell over it (tests 7 to 9).
+    scores.clean -= 2;
+    scores.turned -= 1;
+    risks.push("noShell");
+  }
+  if (s.sideOn < 0.3) {
+    scores.clean -= 1;
+    risks.push("smears");
+  }
+  if (s.hidden <= 0 || s.spill <= 0) {
+    // SHARP's second layer and the backdrop-coloured rims (test 11).
+    scores.clean -= 1;
+    risks.push("leftovers");
+  }
+  for (const key of SHARP_CATEGORIES) scores[key] = Math.min(5, Math.max(1, scores[key]));
+  const tested = Object.keys(sharpChanged(d)).length === 0 && (d.preset === "shell" ? d.frames === 1 : d.preset === "gradient" ? d.frames === 8 || d.frames === 16 : d.frames === 8);
+  risks.push("subject");
+  return { scores, risks, tested };
+}

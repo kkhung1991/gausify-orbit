@@ -12,7 +12,7 @@ import type { TrainHost, TrainOptions } from "../src/lib/api.ts";
 import { defaultTrainHost, parseRefinedPoses, parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
 import type { TrainEvents } from "../web/src/brush.ts";
 import { cutoutRemote, hostStages, meshRemote, posesRemote, sharpRemote } from "../web/src/host/remote-stages.ts";
-import { SHARP_PRESETS, sharpChanged, sharpSettings, sharpTag } from "../src/lib/sharp.ts";
+import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_OFF, SHARP_PRESETS, sharpChanged, sharpRating, sharpSettings, sharpTag } from "../src/lib/sharp.ts";
 import { joined, syncFiles, trainRemote, type DatasetFiles, type HostSession } from "../web/src/host/remote-train.ts";
 import { writeMeshGlb } from "../web/src/mesh/glb.ts";
 import { readMeshPly } from "../web/src/mesh/ply.ts";
@@ -776,4 +776,26 @@ test("a job nobody follows is cancelled", async () => {
   } finally {
     await quick.close();
   }
+});
+
+test("SHARP's predicted rating follows the preset, the frames and the advanced settings", () => {
+  const rate = (choice: keyof typeof SHARP_CHOICES, more: Partial<Parameters<typeof sharpRating>[0]> = {}) => sharpRating({ ...SHARP_CHOICES[choice], frontFrame: 1, settings: {}, ...more });
+  // The three choices as the tests found them.
+  assert.deepEqual(rate("front"), { scores: { detail: 5, coverage: 2, clean: 3, turned: 2, tone: 3, speed: 5 }, risks: ["oneSide", "eye", "subject"], tested: true });
+  assert.deepEqual(rate("round"), { scores: { detail: 4, coverage: 2, clean: 3, turned: 4, tone: 4, speed: 3 }, risks: ["belt", "ragged", "subject"], tested: true });
+  assert.deepEqual(rate("frontFirst"), { scores: { detail: 4, coverage: 2, clean: 3, turned: 3, tone: 4, speed: 3 }, risks: ["belt", "ragged", "turns", "subject"], tested: true });
+  // Sixteen frames were run too: slower, and said so.
+  assert.deepEqual([rate("round", { frames: 16 }).tested, rate("round", { frames: 16 }).scores.speed, rate("round", { frames: 16 }).risks.includes("slow")], [true, 2, true]);
+  assert.equal(rate("round", { frames: 12 }).tested, false);
+  // A looser front-facing rule: more of the subject, less clean. Without shine: the dark band.
+  const loose = rate("round", { settings: { facing: 0.7, shine: false } });
+  assert.deepEqual([loose.scores.coverage, loose.scores.clean, loose.scores.tone, loose.tested], [3, 2, 2, false]);
+  assert.deepEqual(loose.risks, ["scraps", "ragged", "darkBand", "subject"]);
+  // Everything that hurts at once stays within 1 to 5, and a setting equal to the preset's changes nothing.
+  const worst = rate("round", { frames: 32, settings: { facing: 0, blend: 0, lift: 0, sideOn: 0, hidden: 0 } });
+  assert.deepEqual(worst.scores, { detail: 4, coverage: 4, clean: 1, turned: 3, tone: 4, speed: 1 });
+  for (const key of ["seams", "noShell", "smears", "leftovers", "slow"] as const) assert.ok(worst.risks.includes(key), key);
+  assert.deepEqual(rate("round", { settings: { facing: 0.9 } }), rate("round"));
+  // The trained splat by itself is what every choice is up against.
+  assert.deepEqual(Object.keys(SHARP_OFF), [...SHARP_CATEGORIES]);
 });
