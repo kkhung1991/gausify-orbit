@@ -400,15 +400,54 @@ trainer on the A10G at full size: 220 frames cut out, MCMC, cameras refined,
   leaves open and the refinement takes up.
 - Both runs filled the 400,000 budget and wrote about 343,000 Gaussians.
 - Around the orbit the held-out views score from 33 dB at the front to
-  21 dB behind the head, where the two sets of cameras also disagree most
-  and the generated ears don't hold their shape from frame to frame: there
+  21 dB behind the head. The frames the splat was trained on score the
+  same there as the held-out ones (28.1 dB on average for both), and four
+  fifths of the error of a back view sits in a tenth of the subject's
+  pixels, the ears and the outline: the generated ears don't hold their
+  place from frame to frame, and no rigid splat matches all of them. There
   the limit is the video, not the cameras or the splat.
 
 `train_gsplat.py --eval-save <folder>` writes what the scores are made
-from: each held-out frame beside the splat from its fitted camera, and
-`off_orbit.jpg`, the splat from 15° and 30° below and above the orbit. On
-this video, one orbit at one height, 15° holds up and 30° smears over the
-top of the head and under the chin, which no frame ever showed.
+from: each held-out frame beside the splat from its fitted camera;
+`off_orbit.jpg`, the splat from 15° and 30° below and above the orbit; and
+`scores.json`, with every training frame's score from its own camera and
+the Gaussians' shapes. `docs/reports/figures/compare_runs.py` puts several
+trainings' pictures on one sheet. On this video, one orbit at one height,
+15° holds up and 30° smears over the top of the head and under the chin,
+which no frame ever showed.
+
+What was tried against those two weaknesses, 15,000 steps each on an L40S
+(two trainings at a time, so the times aren't comparable):
+
+| | Held-out PSNR | Worst third of the views | Needles |
+|---|---|---|---|
+| As it is | 28.10 dB | 23.46 dB | 31% |
+| `--erank-reg 0.01` | 27.91 dB | 23.36 dB | 0% |
+| `--erank-reg 0.1` | 27.85 dB | 23.31 dB | 0% |
+| `--sh-degree 1` instead of 2 | 27.82 dB | 23.26 dB | 30% |
+| `--pose-opt-lr 1e-3` instead of 3e-4 | 27.35 dB | 23.29 dB | 25% |
+| 1,200,000 Gaussians, 30,000 steps | 26.89 dB | 23.37 dB | 35% |
+
+- **Needles** are Gaussians stretched along one axis (effective rank under
+  1.2): they fit the frames they were trained on and can show as streaks
+  from elsewhere. `--erank-reg`, the penalty of Hyung et al. 2024, removes
+  them all for 0.2 dB, and the tilted views look the same with and without
+  in still pictures. Off by default.
+- **Three times the Gaussians for twice as long** fits its training frames
+  0.3 dB better and the held-out ones 1.2 dB worse, and is no sharper in a
+  close-up: what blurs this splat is 220 frames that don't quite agree,
+  not a lack of Gaussians.
+- **The first training frame** scored 22 dB between neighbours at 32: its
+  camera was the one held fixed while the others were refined. Every
+  camera is refined now.
+
+Apple's SHARP makes a splat from one photo, and was run on single frames of
+this video for comparison (`docs/reports/figures/sharp_view.py`; its model
+is licensed for research only). From the frame's own camera it is nearly
+the frame itself, sharper than the trained splat, which has to average the
+frames; 15° off it the head bends, and at 30° it is a relief with the
+backdrop standing behind it. The trained splat keeps its shape from
+everywhere.
 
 The options that are patches to Brush don't exist there: **Reduce haze** and
 the experimental opacity, volume and contribution options are ignored, and
