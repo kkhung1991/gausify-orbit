@@ -44,7 +44,9 @@ With several frames (a SHARP splat and a mask for each), every bit of
 surface takes its Gaussians from the frame that sees it most face-on: one
 frame's give way where another has its own, in view and at a better angle
 (with --mesh: each triangle of the mesh takes its Gaussians from the one
-frame that a smoothed copy of the mesh faces most there).
+frame that looks at it most nearly from straight outside the subject, so
+that each frame gives one wide piece; `sharp_frames.ply` shows which, a
+flat colour a frame).
 
 Before any of it SHARP's picture of the frame is laid on the trained
 splat's (a shift of a few pixels at most), and SHARP's colours take the
@@ -280,17 +282,12 @@ def mesh_scene(path):
     return scene, float(np.linalg.norm(mesh.get_max_bound() - mesh.get_min_bound())), len(mesh.get_non_manifold_edges(allow_boundary_edges=False)) <= 0.001 * len(mesh.triangles)
 
 
-def calm_normals(path, rounds=60):
-    """A mesh's triangles as numpy: [T, 3] their centres and [T, 3] unit
-    normals of a much smoothed copy of it, which say which way a patch of
-    surface faces rather than each crease of it."""
+def triangle_centres(path):
+    """The middle of each of a mesh's triangles, numpy [T, 3]."""
     import open3d as o3d
 
     mesh = o3d.io.read_triangle_mesh(path)
-    centres = np.asarray(mesh.vertices)[np.asarray(mesh.triangles)].mean(1)
-    smooth = mesh.filter_smooth_taubin(number_of_iterations=rounds)
-    smooth.compute_triangle_normals()
-    return centres.astype(np.float32), np.asarray(smooth.triangle_normals).astype(np.float32)
+    return np.asarray(mesh.vertices)[np.asarray(mesh.triangles)].mean(1).astype(np.float32)
 
 
 def mesh_view(scene, w2c, K, width, height, ids=False):
@@ -563,27 +560,26 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             covers = [cover(part) for part in parts]
             centres = [-(part["R"].T @ part["t"]) for part in parts]
             # With a mesh the triangles decide, each for all the frames at
-            # once: a triangle's Gaussians come from one frame, the one a
-            # smoothed copy of the mesh faces most among those that see it
-            # and have Gaussians around it. (Each Gaussian deciding for
-            # itself, by its own crease of the mesh, leaves spots that two
-            # frames both give up.)
+            # once: a triangle's Gaussians come from one frame, the one that
+            # looks at it most nearly along the line from the middle of the
+            # subject, among those that see it and have Gaussians around
+            # it. That gives each frame one wide piece of the subject
+            # instead of a patchwork: which way a crease of the mesh faces
+            # changes from one triangle to the next, and so did the frame.
             owner = None
             if mesh:
-                middle, facing = (torch.from_numpy(a).to(device) for a in calm_normals(mesh))
+                middle = torch.from_numpy(triangle_centres(mesh)).to(device)
+                outwards = torch.nn.functional.normalize(middle - (middle.min(0).values + middle.max(0).values) / 2, dim=-1)
                 score = torch.full((len(parts), len(middle)), -2.0, device=device)
                 for i, part in enumerate(parts):
                     cam = middle @ part["R"].T + part["t"]
                     pu, pv, p_inside = pixels(cam, torch.as_tensor(K, device=device))
                     # In sight: no farther than the mesh this frame sees there (or a pixel beside, the surface sloping within one).
                     reach_to = torch.nn.functional.max_pool2d(part["seen"][None, None], 3, stride=1, padding=1)[0, 0]
-                    has = p_inside & covers[i][pv, pu] & (cam[:, 2] <= reach_to[pv, pu] * 1.01)
-                    score[i, has] = (facing * torch.nn.functional.normalize(centres[i] - middle, dim=-1)).sum(-1)[has]
-                # Outwards is whichever way the triangles that are seen face.
-                if float(score[score > -2].median()) < 0:
-                    score[score > -2] *= -1
+                    has = p_inside & covers[i][pv, pu] & (cam[:, 2] <= reach_to[pv, pu] + 0.01 * extent)
+                    score[i, has] = (outwards * torch.nn.functional.normalize(centres[i] - middle, dim=-1)).sum(-1)[has]
                 owner = score.argmax(0)
-                print(f"fuse: {int((score > -2).any(0).sum()):,} of the mesh's {len(middle):,} triangles carry SHARP, each from the frame it faces most; {int(((score > -2).sum(0) > 1).sum()):,} were seen by more than one", flush=True)
+                print(f"fuse: {int((score > -2).any(0).sum()):,} of the mesh's {len(middle):,} triangles carry SHARP, each from the frame that looks at it most nearly from straight outside; {int(((score > -2).sum(0) > 1).sum()):,} were seen by more than one", flush=True)
             for i, part in enumerate(parts):
                 cos = lambda centre: (part["normals"] * torch.nn.functional.normalize(centre - part["means"], dim=-1)).sum(-1)
                 mine, bettered = cos(centres[i]), torch.zeros(len(part["means"]), dtype=torch.bool, device=device)
@@ -638,6 +634,12 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
     rows = np.concatenate(sheets)
     os.makedirs(out, exist_ok=True)
     write_ply(os.path.join(out, "sharp_wrapped.ply"), names, rows)
+    if len(parts) > 1:
+        # Which frame each of them came from, as a splat to look at: one flat colour a frame.
+        hues = np.array([[230, 60, 60], [240, 160, 40], [220, 220, 50], [70, 190, 70], [60, 200, 210], [70, 100, 230], [160, 80, 220], [230, 90, 180]], np.float32) / 255
+        tinted = rows.copy()
+        tinted[:, col("f_dc_0") : col("f_dc_0") + 3] = np.concatenate([np.broadcast_to((hues[k % len(hues)] - 0.5) / C0, (len(sheet), 3)) for k, sheet in enumerate(sheets)])
+        write_ply(os.path.join(out, "sharp_frames.ply"), names, tinted)
     rest = np.stack([own[n] for n in names], 1)[~replaced.cpu().numpy()]
     write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
     print(f"fuse: {len(rows):,} of SHARP's Gaussians from {len(parts)} frame{'s' if len(parts) > 1 else ''}; {int(replaced.sum()):,} of the trained splat's {len(replaced):,} make way; fused.ply has {len(rest) + len(rows):,}", flush=True)
