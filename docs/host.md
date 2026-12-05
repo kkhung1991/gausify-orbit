@@ -208,7 +208,7 @@ makes a plainer mesh on the host's GPU instead:
 | Surface | TSDF fusion, marching cubes, hole filling | screened Poisson reconstruction (Open3D), which closes what no frame saw |
 | After | simplification, smoothing, UV atlas | largest piece, Taubin smoothing, simplification |
 | Colour | the photos baked into a texture, or per vertex | the splat's own colour, per vertex |
-| Time | 10–20 minutes | under a minute on an L40S for 206 frames and 342,000 Gaussians |
+| Time | 10–20 minutes | 14 seconds on an L40S: 220 frames, 342,000 Gaussians, 200,000 triangles |
 
 The page uploads the trained splat, the cameras and the masks (what the
 host already has from the training stays), the host writes `mesh/mesh.ply`
@@ -667,6 +667,14 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
   frames uploaded once and the page's side are tested with stand-ins
   (`host/host.test.ts`); the page driving the real scripts through the
   host has not run, nor has `host/setup.sh` installing them on a machine.
+- **A mesh on the host:** `host/mesh.py` ran on an L40S on that video's
+  trained splat, from project files laid out as the server keeps them
+  (14 s; 99,435 vertices, 200,000 triangles, 87 of its edges not between
+  two triangles). The server's mesh job and the page's side are tested with
+  a stand-in (`host/host.test.ts`), the app builds, and
+  `host/smoke_gsplat.py` checks the surface on a ball of Gaussians without a
+  GPU; the Export panel's switch has not been clicked in a browser against a
+  real host, and `host/setup.sh` installing Open3D has not run on a machine.
 - **Not run at all:** native Brush and Chrome on an NVIDIA GPU, and GPU
   selection on a real two-GPU machine (all three mechanisms).
 
