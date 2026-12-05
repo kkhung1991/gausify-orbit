@@ -6,7 +6,7 @@ repository; a copy of this list is `README.md` there). The letter is the kind,
 the number the order to look at them in, `T..` the test that made the file.
 Splats are `.ply` (3D Gaussian Splatting); the mesh is `.ply`, `.obj` and `.glb`.
 
-Everything with SHARP in it (B, C, E) is for research use only: SHARP's licence.
+Everything with SHARP in it (B, C, E, F) is for research use only: SHARP's licence.
 
 ## Which one
 
@@ -60,6 +60,17 @@ Everything with SHARP in it (B, C, E) is for research use only: SHARP's licence.
 | E2 | `E_diagnostics/E2_which-frame-colours_of-C1_T17.ply` | 91 MB | The same with one flat colour a frame: which frame gave which part. |
 | E3 | `E_diagnostics/E3_raw-sharp_front-frame-00004_T12.ply` | 66 MB | SHARP's raw splat of the front frame. |
 | E4 | `E_diagnostics/E4_raw-sharp_back-frame-00114_T12.ply` | 66 MB | SHARP's raw splat of the back frame. |
+
+## F · Made by the app's host job (test 19)
+
+Not copied to `models/`: they are in `run19/` of the same bucket. The same
+recipes as B1, C1 and C2, the frames chosen by the host.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| F1 | `run19/host-all-round-8.ply` | 123 MB | All round, 8 frames (preset `gradient`). As C1. |
+| F2 | `run19/host-front-first-8.ply` | 121 MB | Front first, 8 frames (preset `claim`). As C2. |
+| F3 | `run19/host-front-1.ply` | 72 MB | Front, 1 frame (preset `shell`). As B1. |
 
 Every other file of a test stays where the test put it, `run<number>/` in the
 same bucket.

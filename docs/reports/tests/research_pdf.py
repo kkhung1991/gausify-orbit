@@ -179,7 +179,7 @@ def build(folder):
     add("<tr><td><b>Advanced</b></td><td>The four groups above, closed by default, each setting starting at its preset's value: Surface · Clean-up · Between frames · Lining up.</td></tr></table></section>")
 
     # ---- models
-    add('<section class="newpage" id="models"><h2>The models folder</h2><p><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code> · 1.9 GB · splats are <code>.ply</code>, the mesh is <code>.ply</code>, <code>.obj</code> and <code>.glb</code>. The letter is the kind, <code>T..</code> the test that made the file. B, C and E hold SHARP: research use only.</p>')
+    add('<section class="newpage" id="models"><h2>The models folder</h2><p><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code> · 1.9 GB · splats are <code>.ply</code>, the mesh is <code>.ply</code>, <code>.obj</code> and <code>.glb</code>. The letter is the kind, <code>T..</code> the test that made the file. B, C, E and F hold SHARP: research use only. F is in <code>run19/</code>, not in the folder.</p>')
     for heading, rows in models():
         add(f'<h4>{inline(heading)}</h4><table class="models">')
         for cells in rows:

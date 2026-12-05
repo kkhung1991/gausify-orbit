@@ -276,6 +276,11 @@ it. SHARP's splats and the mesh stay on the host in `sharp/`, so another
 choice on the same splat takes the fusion alone. It needs the subject's
 cutout (masks) and camera poses.
 
+On an L40S, on a splat of 342,407 Gaussians with 220 frames of 1,592 × 1,300
+(test 19): All round with 8 frames took 92 s on the host, Front first after
+it 18 s (the fusion alone), Front with one frame 8 s. The project's files go
+up once.
+
 Without the browser, for a project kept in a folder (`images/`, `masks/`,
 `sparse/0/` with the cameras the training refined, `splat.ply`):
 
@@ -778,11 +783,18 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
   `host/smoke_gsplat.py` checks the surface on a ball of Gaussians without a
   GPU; the Export panel's switch has not been clicked in a browser against a
   real host, and `host/setup.sh` installing Open3D has not run on a machine.
-- **SHARP on the trained splat:** `sharp_view.py fuse` ran on an L40S on
+- **SHARP on the trained splat:** `sharp_fuse.py fuse` (then `sharp_view.py`) ran on an L40S on
   that video, one frame and eight (tests 7 to 17 in
   [`docs/reports/tests/`](reports/tests/README.md)); its steps are checked
   without a GPU on a ball of Gaussians. One subject, one video; nothing was
-  scored, the pictures were looked at. It is not in the app.
+  scored, the pictures were looked at.
+- **Detail from SHARP on the host:** on an L40S, `host/setup.sh --sharp`
+  installed SHARP and fetched its model, the server reported the stage
+  ready, and `host/sharp-client.mjs` (the page's own code) ran All round,
+  Front first and Front through it on that video (test 19; the pictures
+  are test 17's, flaws included). The server's job and the page's side are
+  also tested with a stand-in (`host/host.test.ts`). The Export panel's
+  section has not been clicked in a browser against a real host with SHARP.
 - **Not run at all:** native Brush and Chrome on an NVIDIA GPU, and GPU
   selection on a real two-GPU machine (all three mechanisms).
 

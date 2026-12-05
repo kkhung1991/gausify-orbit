@@ -28,3 +28,4 @@ Tests with SHARP in them are research only: its model's licence allows nothing e
 | [T16](T16_2026-12-05_0555_gradient-and-claim-in-turn/notes.md) | 2026-12-05 05:55 | gradient and claim in turn | better (the gradient is the best eight-frame result so far; one frame is still cleaner) | about $0.20 (and a few cents for a run cancelled before its pictures) | 3 |
 | [T17](T17_2026-12-05_0605_front-facing-only/notes.md) | 2026-12-05 06:05 | front-facing only | better (the best eight-frame result so far; one frame is still a little cleaner on the face) | about $0.17 | 3 |
 | [T18](T18_2026-12-05_0808_where-the-pale-patches-come-from/notes.md) | 2026-12-05 08:08 | where the pale patches come from | baseline (a diagnosis: the cause is found) | about $0.13 | 2 |
+| [T19](T19_2026-12-05_1113_the-app-s-host-job/notes.md) | 2026-12-05 11:13 | the app's host job | same as test 17 (it works from the app; not a better picture) | about $0.18 | 10 |
