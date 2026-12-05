@@ -94,6 +94,10 @@ Before any of it SHARP's picture of the frame is laid on the trained
 splat's (a shift of a few pixels at most), and SHARP's colours take the
 trained splat's tone, smoothed like the depths: the frame has its own
 light, the trained splat the whole video's, and the seam would show.
+With `--tone` what is kept after the clean-up takes that tone a second
+time, shown by itself and over a finer scale: on glossy parts the large,
+faint Gaussians that go carry the gloss, and what is left shows a fifth
+darker than the frame (test 22).
 Written in the trained splat's frame: `sharp_wrapped.ply`, SHARP's
 Gaussians alone, and `fused.ply`, the trained splat with them in place of
 its own front surface as that frame sees it.
@@ -410,6 +414,7 @@ SETTINGS = {
         ("--edge", "edge", int, "Pixels: how far inside the frame's own outline SHARP is trusted, and the largest Gaussian kept. 4."),
         ("--hidden", "hidden", float, "SHARP's second layer: what lies behind its own front by more than this share of the distance goes. 0.01."),
         ("--spill", "spill", float, "How near the backdrop's colour a Gaussian must be to go, where the trained splat isn't that colour. 0.10."),
+        ("--tone", "tone", float, "What is kept takes the trained splat's tone again, over this share of the picture's width: the clean-up takes away light with what it takes away (gloss, on shiny parts). 0: not at all."),
     ],
     "Several frames: which frame gives which part": [
         ("--blend", "blend", float, "A gradient instead of edges; its width. 0: hard edges. 0.1 (kept): edges fade over a fortieth of the picture's shorter side."),
@@ -506,7 +511,7 @@ def frames_round(cameras, count, front=None):
     return [stems[i] for i in taken]
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, more=(), progress=None):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, tone=0.0, more=(), progress=None):
     import torch
     from PIL import Image
 
@@ -650,8 +655,8 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             # The same for colour: SHARP's has the one frame's light, the trained
             # splat's the whole video's. SHARP keeps its detail and takes the
             # trained splat's tone, a few percent of the picture at a time.
-            tone = torch.stack([torch.where(weight > 1e-3, blur(seen_trained[..., c] * both) / blur(seen_sharp[..., c] * both).clamp_min(1e-4), torch.ones_like(weight)) for c in range(3)], -1).clamp(0.6, 1.6)
-            note(f"fuse {stem}: SHARP's colours × {', '.join(f'{float(tone[..., c][both > 0].mean()):.3f}' for c in range(3))} (red, green, blue, on average; from {float(tone[both > 0].min()):.2f} to {float(tone[both > 0].max()):.2f}) to match the trained splat's")
+            fitted = torch.stack([torch.where(weight > 1e-3, blur(seen_trained[..., c] * both) / blur(seen_sharp[..., c] * both).clamp_min(1e-4), torch.ones_like(weight)) for c in range(3)], -1).clamp(0.6, 1.6)
+            note(f"fuse {stem}: SHARP's colours × {', '.join(f'{float(fitted[..., c][both > 0].mean()):.3f}' for c in range(3))} (red, green, blue, on average; from {float(fitted[both > 0].min()):.2f} to {float(fitted[both > 0].max()):.2f}) to match the trained splat's")
             note(f"fuse {stem}: SHARP's depths × {middle:.4f} reach the trained splat; before wrapping its shape is off by {100 * float((ratio[both > 0] / middle - 1).abs().median()):.1f}% of the distance (median), after by {100 * float((relief - 1).abs().median()):.2f}%")
 
             # SHARP's Gaussians on the subject, a few pixels in from its outline
@@ -731,10 +736,34 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             keep[keep.clone()] = stay
             raw = read_ply(sharp_ply)
             keep_np = keep.cpu().numpy()
+            dc, opacity = np.stack([raw[f"f_dc_{i}"][keep_np] for i in range(3)], 1), raw["opacity"][keep_np]
+            tint = fitted[v, u][keep]
+            if tone > 0 and int(keep.sum()):
+                # What is kept is not all of SHARP's picture: the large, faint
+                # and floating Gaussians that went carry light of their own
+                # (the gloss of leather: without them it shows a fifth darker,
+                # test 22). So what is kept is shown by itself, as it will lie
+                # in the fused splat, and takes the trained splat's tone again,
+                # over a finer scale: SHARP's detail, the trained splat's light.
+                colour = torch.from_numpy(np.clip((dc * C0 + 0.5), 0, 1).astype(np.float32)).to(device) * tint
+                kept = dict(means=means[stay], quats=torch.from_numpy(quats_of(axes[stay.cpu().numpy()]).astype(np.float32)).to(device), scales=torch.exp(scales[stay]), opacities=torch.sigmoid(torch.from_numpy(opacity.astype(np.float32)).to(device)))
+                _, shows, own_light = depth_map(kept, w2c, K, width, height, rasterize, extra=colour.clamp(0, 1))
+                there = ((shows > 0.5) & mask).float()
+                fine_sigma = max(1.0, tone * width)
+                fine_taps = torch.arange(-int(3 * fine_sigma), int(3 * fine_sigma) + 1, device=device, dtype=torch.float32)
+                fine_kernel = torch.exp(-fine_taps**2 / (2 * fine_sigma**2))
+                fine_kernel = fine_kernel / fine_kernel.sum()
+                finely = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], fine_kernel[None, None, None, :], padding=(0, len(fine_taps) // 2)), fine_kernel[None, None, :, None], padding=(len(fine_taps) // 2, 0))[0, 0]
+                known = finely(there)
+                again = torch.stack([torch.where(known > 1e-3, finely(seen_trained[..., c] * there) / finely(own_light[..., c] * there).clamp_min(1e-4), torch.ones_like(known)) for c in range(3)], -1).clamp(0.5, 2.0)
+                if int(there.sum()):
+                    grey = again.mean(-1)[there > 0]
+                    note(f"fuse {stem}: what is kept of SHARP shows the subject {float((own_light.mean(-1) * there).sum() / (seen_trained.mean(-1) * there).sum().clamp_min(1e-6)):.3f} times as bright as the trained splat does; its colours × {float(grey.mean()):.3f} on average (a tenth of the picture under {float(torch.quantile(grey[:: max(1, len(grey) // 200000)], 0.1)):.2f}, a tenth over {float(torch.quantile(grey[:: max(1, len(grey) // 200000)], 0.9)):.2f}), over {fine_sigma:.0f} pixels, to take the trained splat's tone again")
+                tint = tint * again[v, u][keep]
             return dict(
                 stem=stem, R=R, t=t, total=len(keep_np), means=means[stay], scales=scales[stay], axes=axes[stay.cpu().numpy()],
-                normals=(lie[keep] @ R), u=u[keep], v=v[keep], tint=tone[v, u][keep].cpu().numpy(),
-                dc=np.stack([raw[f"f_dc_{i}"][keep_np] for i in range(3)], 1), opacity=raw["opacity"][keep_np],
+                normals=(lie[keep] @ R), u=u[keep], v=v[keep], tint=tint.cpu().numpy(),
+                dc=dc, opacity=opacity,
                 inner=inner, target=target, seen=surface, limit=target if lift > 0 else torch.maximum(depth_trained, surface) * (1 + front),
                 triangle=triangle[v, u][keep] if triangle is not None else torch.full((int(keep.sum()),), -1, device=device),
             )
