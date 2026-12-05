@@ -42,7 +42,9 @@ SHARP has none, and the two layers follow the same shape.
 
 With several frames (a SHARP splat and a mask for each), every bit of
 surface takes its Gaussians from the frame that sees it most face-on: one
-frame's give way where another has its own, in view and at a better angle.
+frame's give way where another has its own, in view and at a better angle
+(with --mesh: each triangle of the mesh takes its Gaussians from the one
+frame that a smoothed copy of the mesh faces most there).
 
 Before any of it SHARP's picture of the frame is laid on the trained
 splat's (a shift of a few pixels at most), and SHARP's colours take the
@@ -278,10 +280,24 @@ def mesh_scene(path):
     return scene, float(np.linalg.norm(mesh.get_max_bound() - mesh.get_min_bound())), len(mesh.get_non_manifold_edges(allow_boundary_edges=False)) <= 0.001 * len(mesh.triangles)
 
 
-def mesh_view(scene, w2c, K, width, height):
+def calm_normals(path, rounds=60):
+    """A mesh's triangles as numpy: [T, 3] their centres and [T, 3] unit
+    normals of a much smoothed copy of it, which say which way a patch of
+    surface faces rather than each crease of it."""
+    import open3d as o3d
+
+    mesh = o3d.io.read_triangle_mesh(path)
+    centres = np.asarray(mesh.vertices)[np.asarray(mesh.triangles)].mean(1)
+    smooth = mesh.filter_smooth_taubin(number_of_iterations=rounds)
+    smooth.compute_triangle_normals()
+    return centres.astype(np.float32), np.asarray(smooth.triangle_normals).astype(np.float32)
+
+
+def mesh_view(scene, w2c, K, width, height, ids=False):
     """What a camera sees of a mesh, numpy: [H, W] the distance along the
     camera's axis (0 where the mesh isn't) and [H, W, 3] the surface's unit
-    normals in the camera's frame, turned towards the camera."""
+    normals in the camera's frame, turned towards the camera. With `ids`,
+    also [H, W] which triangle each pixel sees (-1 where none)."""
     import open3d as o3d
 
     ys, xs = np.mgrid[0:height, 0:width].astype(np.float32)
@@ -295,6 +311,8 @@ def mesh_view(scene, w2c, K, width, height):
     normal = hit["primitive_normals"].numpy() @ R.T
     away = (normal * rays).sum(-1) > 0
     normal[away] = -normal[away]
+    if ids:
+        return depth, normal.astype(np.float32), np.where(depth > 0, hit["primitive_ids"].numpy().astype(np.int64), -1)
     return depth, normal.astype(np.float32)
 
 
@@ -396,9 +414,9 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             # The surface SHARP is wrapped onto: the trained splat's blended
             # depth or, with a mesh of it, the mesh this camera sees, which has
             # an edge where an ear ends and the splat's depth has a blur.
-            target, known, normal_mesh = depth_trained, alpha_trained > 0.5, None
+            target, known, normal_mesh, triangle = depth_trained, alpha_trained > 0.5, None, None
             if mesh:
-                depth_mesh, normal_mesh = (torch.from_numpy(a).to(device) for a in mesh_view(scene, w2c, K, width, height))
+                depth_mesh, normal_mesh, triangle = (torch.from_numpy(a).to(device) for a in mesh_view(scene, w2c, K, width, height, ids=True))
                 target, known = torch.where(depth_mesh > 0, depth_mesh, depth_trained), known | (depth_mesh > 0)
                 print(f"fuse {stem}: the mesh covers {100 * float(((depth_mesh > 0) & mask).sum() / mask.sum().clamp_min(1)):.1f}% of the subject in this frame; where both are, it lies {100 * float((depth_mesh / depth_trained.clamp_min(1e-9) - 1).abs()[(depth_mesh > 0) & mask & (alpha_trained > 0.5)].median()):.2f}% of the distance from the splat's own depth (median)", flush=True)
             # Where both splats show the subject: how much farther the trained
@@ -526,7 +544,8 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                 stem=stem, R=R, t=t, total=len(keep_np), means=means[stay], scales=scales[stay], axes=axes[stay.cpu().numpy()],
                 normals=(lie[keep] @ R), u=u[keep], v=v[keep], tint=tone[v, u][keep].cpu().numpy(),
                 dc=np.stack([raw[f"f_dc_{i}"][keep_np] for i in range(3)], 1), opacity=raw["opacity"][keep_np],
-                inner=inner, target=target, limit=target if lift > 0 else torch.maximum(depth_trained, surface) * (1 + front),
+                inner=inner, target=target, seen=surface, limit=target if lift > 0 else torch.maximum(depth_trained, surface) * (1 + front),
+                triangle=triangle[v, u][keep] if triangle is not None else torch.full((int(keep.sum()),), -1, device=device),
             )
 
         parts = [wrap(*frame) for frame in frames]
@@ -543,6 +562,28 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             # (not behind something) and at a better angle.
             covers = [cover(part) for part in parts]
             centres = [-(part["R"].T @ part["t"]) for part in parts]
+            # With a mesh the triangles decide, each for all the frames at
+            # once: a triangle's Gaussians come from one frame, the one a
+            # smoothed copy of the mesh faces most among those that see it
+            # and have Gaussians around it. (Each Gaussian deciding for
+            # itself, by its own crease of the mesh, leaves spots that two
+            # frames both give up.)
+            owner = None
+            if mesh:
+                middle, facing = (torch.from_numpy(a).to(device) for a in calm_normals(mesh))
+                score = torch.full((len(parts), len(middle)), -2.0, device=device)
+                for i, part in enumerate(parts):
+                    cam = middle @ part["R"].T + part["t"]
+                    pu, pv, p_inside = pixels(cam, torch.as_tensor(K, device=device))
+                    # In sight: no farther than the mesh this frame sees there (or a pixel beside, the surface sloping within one).
+                    reach_to = torch.nn.functional.max_pool2d(part["seen"][None, None], 3, stride=1, padding=1)[0, 0]
+                    has = p_inside & covers[i][pv, pu] & (cam[:, 2] <= reach_to[pv, pu] * 1.01)
+                    score[i, has] = (facing * torch.nn.functional.normalize(centres[i] - middle, dim=-1)).sum(-1)[has]
+                # Outwards is whichever way the triangles that are seen face.
+                if float(score[score > -2].median()) < 0:
+                    score[score > -2] *= -1
+                owner = score.argmax(0)
+                print(f"fuse: {int((score > -2).any(0).sum()):,} of the mesh's {len(middle):,} triangles carry SHARP, each from the frame it faces most; {int(((score > -2).sum(0) > 1).sum()):,} were seen by more than one", flush=True)
             for i, part in enumerate(parts):
                 cos = lambda centre: (part["normals"] * torch.nn.functional.normalize(centre - part["means"], dim=-1)).sum(-1)
                 mine, bettered = cos(centres[i]), torch.zeros(len(part["means"]), dtype=torch.bool, device=device)
@@ -552,12 +593,16 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                         pu, pv, p_inside = pixels(cam, torch.as_tensor(K, device=device))
                         in_view = p_inside & covers[j][pv, pu] & (cam[:, 2] <= other["target"][pv, pu] * 1.01)
                         bettered |= in_view & (cos(centres[j]) > mine)
+                if owner is not None:
+                    on_mesh = part["triangle"] >= 0
+                    mine_to_keep = (owner[part["triangle"].clamp_min(0)] == i) | ~(score > -2).any(0)[part["triangle"].clamp_min(0)]
+                    bettered = torch.where(on_mesh, ~mine_to_keep, bettered)
                 part["bettered"] = bettered
             for part in parts:
                 stay = ~part.pop("bettered")
                 print(f"fuse {part['stem']}: {int((~stay).sum()):,} of its {len(stay):,} Gaussians give way to a frame that sees their surface more face-on", flush=True)
                 stay_np = stay.cpu().numpy()
-                for key in ("means", "scales", "normals", "u", "v"):
+                for key in ("means", "scales", "normals", "u", "v", "triangle"):
                     part[key] = part[key][stay]
                 for key in ("axes", "tint", "dc", "opacity"):
                     part[key] = part[key][stay_np]
