@@ -83,7 +83,10 @@ holds, each next one only what no earlier frame has taken; with --blend
 those edges fade too. --facing (with either) lets a frame have only what it
 looks at from the front: the cosine, at least, between its line of sight
 and the line from the middle of the subject out through the surface; what
-no frame has is the trained splat's.
+no frame has is the trained splat's. Where SHARP is there in part, the trained splat's
+Gaussians under it keep the share of their opacity SHARP leaves: the two
+cross-fade (taken away whole from under a SHARP that is not whole, they let
+the inside of the subject show through: test 20's dark band).
 
 Before any of it SHARP's picture of the frame is laid on the trained
 splat's (a shift of a few pixels at most), and SHARP's colours take the
@@ -822,6 +825,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                     part[key] = part[key][stay_np]
                 # A share w of a Gaussian's opacity a: 1 - (1 - a)^w, so that shares adding up to one cover as the whole would.
                 part["weight"] = weight[stay]
+                part["strength"] = torch.where(on_mesh, total[tri], torch.ones(len(tri), device=device))[stay].clamp(0, 1)
                 alpha = 1 / (1 + np.exp(-part["opacity"].astype(np.float64)))
                 thinned = np.clip(1 - (1 - alpha) ** part["weight"].cpu().numpy().astype(np.float64), 1e-6, 1 - 1e-6)
                 part["opacity"] = np.log(thinned / (1 - thinned)).astype(np.float32)
@@ -888,18 +892,30 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         # the ones that were dropped, the trained splat stays. With a shell
         # (--lift) it stays under SHARP's too, but for what would reach
         # through the shell.
+        # Where SHARP is there in part (shared out, or thinning out at its
+        # edge) the two cross-fade: the trained splat's Gaussians keep the
+        # share of their opacity that SHARP, all frames together, leaves.
+        # Taking them away whole from under a SHARP that is not whole lets
+        # the inside of the subject show through (test 20's dark band).
         replaced = torch.zeros_like(gone)
+        left = torch.ones(len(gone), device=device)
         for part in parts:
             covered = cover(part)
-            if soft:
-                # Only under SHARP at nearly its full strength: where it is shared thinly or thins out, the trained splat stays whole.
-                strength = torch.zeros(height, width, device=device)
-                strength[part["v"], part["u"]] = part["weight"]
-                covered = torch.nn.functional.max_pool2d(strength[None, None], 5, stride=1, padding=2)[0, 0] >= 0.6
             cam = trained["means"] @ part["R"].T + part["t"]
             tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
             nearest = cam[:, 2] - trained["scales"].max(-1).values if lift > 0 else cam[:, 2]
-            replaced |= t_inside & covered[tv, tu] & (nearest <= part["limit"][tv, tu])
+            under = t_inside & covered[tv, tu] & (nearest <= part["limit"][tv, tu])
+            if soft:
+                strength = torch.zeros(height, width, device=device)
+                strength[part["v"], part["u"]] = part["strength"]
+                strength = torch.nn.functional.max_pool2d(strength[None, None], 5, stride=1, padding=2)[0, 0]
+                left = torch.where(under, torch.minimum(left, 1 - strength[tv, tu]), left)
+            else:
+                replaced |= under
+        if soft:
+            replaced = left <= 0.02
+            left = left.clamp_min(0.02)
+            note(f"fuse: under SHARP {int((replaced & ~gone).sum()):,} of the trained splat's Gaussians make way whole, and {int(((left < 0.98) & ~replaced & ~gone).sum()):,} fade by what SHARP covers of them")
         if lift > 0:
             note(f"fuse: SHARP lies {rise:.4f} ({100 * lift:.1f}% of the subject's size) off the surface; the trained splat stays underneath but for the {int((replaced & ~gone).sum()):,} Gaussians that reach through")
         replaced = replaced | gone
@@ -925,7 +941,13 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         tinted = rows.copy()
         tinted[:, col("f_dc_0") : col("f_dc_0") + 3] = np.concatenate([np.broadcast_to((hues[k % len(hues)] - 0.5) / C0, (len(sheet), 3)) for k, sheet in enumerate(sheets)])
         write_ply(os.path.join(out, "sharp_frames.ply"), names, tinted)
-    rest = np.stack([own[n] for n in names], 1)[~replaced.cpu().numpy()]
+    rest = np.stack([own[n] for n in names], 1)
+    if parts and soft:
+        # A share w of an opacity a is 1 - (1 - a)^w, as for SHARP's own.
+        alpha = 1 / (1 + np.exp(-rest[:, col("opacity")].astype(np.float64)))
+        thinned = np.clip(1 - (1 - alpha) ** left.cpu().numpy().astype(np.float64), 1e-6, 1 - 1e-6)
+        rest[:, col("opacity")] = np.where(left.cpu().numpy() < 0.98, np.log(thinned / (1 - thinned)), rest[:, col("opacity")]).astype(np.float32)
+    rest = rest[~replaced.cpu().numpy()]
     write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
     note(f"fuse: {len(rows):,} of SHARP's Gaussians from {len(parts)} frame{'s' if len(parts) > 1 else ''}; {int(replaced.sum()):,} of the trained splat's {len(replaced):,} make way; fused.ply has {len(rest) + len(rows):,}")
     return dict(sharp=len(rows), trained=len(rest), gaussians=len(rest) + len(rows))
