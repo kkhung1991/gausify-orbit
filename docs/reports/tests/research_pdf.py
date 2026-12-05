@@ -13,6 +13,7 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -102,12 +103,11 @@ def verdict_class(verdict):
     return {"better": "good", "worse": "bad", "baseline": "base"}.get(word, "even")
 
 
-def small(path, to, widest=1700):
-    picture = Image.open(path).convert("RGB")
-    if picture.width > widest:
-        picture = picture.resize((widest, round(picture.height * widest / picture.width)), Image.LANCZOS)
-    picture.save(to, quality=76, optimize=True)
-    return picture.size
+def small(path, to):
+    """The picture as it was filed, at its full size (up to 2560 across): the
+    PDF is one to zoom into."""
+    shutil.copyfile(path, to)
+    return Image.open(to).size
 
 
 def models():
