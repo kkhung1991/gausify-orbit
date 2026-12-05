@@ -26,3 +26,4 @@ Tests with SHARP in them are research only: its model's licence allows nothing e
 | [T15](T15_2026-12-05_0548_eight-frames-solid-pieces-a-bug/notes.md) | 2026-12-05 05:48 | eight frames, solid pieces (a bug) | worse (a mistake in the code) | about $0.15 | 2 |
 | [T16](T16_2026-12-05_0555_gradient-and-claim-in-turn/notes.md) | 2026-12-05 05:55 | gradient and claim in turn | better (the gradient is the best eight-frame result so far; one frame is still cleaner) | about $0.20 (and a few cents for a run cancelled before its pictures) | 3 |
 | [T17](T17_2026-12-05_0605_front-facing-only/notes.md) | 2026-12-05 06:05 | front-facing only | better (the best eight-frame result so far; one frame is still a little cleaner on the face) | about $0.17 | 3 |
+| [T18](T18_2026-12-05_0808_where-the-pale-patches-come-from/notes.md) | 2026-12-05 08:08 | where the pale patches come from | baseline (a diagnosis: the cause is found) | about $0.13 | 2 |

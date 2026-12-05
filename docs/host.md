@@ -543,7 +543,7 @@ What `fuse` does with each SHARP splat, in order:
      all it holds, each next one only what no earlier frame has taken.
 
 What the pictures showed, test by test, is in
-[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 17), a folder a
+[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 18), a folder a
 test with notes and stamped pictures; the same as one PDF, with which file
 to use, is [the research notes](reports/gausify-orbit-rs2-sharp-fusion-research.pdf),
 and the model files are listed in [`MODELS.md`](reports/tests/MODELS.md). In short, on the generated orbit of
@@ -559,8 +559,10 @@ around the head:
 | Eight frames, gradient or claim in turn (test 16) | Smoother joins; the flecks stay: scraps of frames far to the side |
 | Eight frames, gradient, front-facing only (test 17) | Wide clean pieces, clean ears, few flecks; the best with eight frames (`run17/fused-8-frames-gradient-facing-0.7.ply`) |
 
-What isn't solved: some pale patches on the back of the helmet (they are in
-SHARP's shell, not holes; why is not known), and an eye that two frames
+What isn't solved: some pale patches on the back of the helmet (test 18: a
+frame's SHARP layer seen from 45° off its own angle, which the shiny leather
+does not forgive; the back frame alone is clean from the back, each
+neighbour alone is not, so eight frames are too few), and an eye that two frames
 share, since the iris sits under a clear dome and each frame sees it at a
 different place on the surface. On the face, one frame of SHARP is still a
 little cleaner than eight.

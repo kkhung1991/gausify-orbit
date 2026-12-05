@@ -27,7 +27,7 @@ OUT = os.path.join(HERE, "..", "gausify-orbit-rs2-sharp-fusion-research.pdf")
 
 SUMMARY = [
     ("The question", "A splat trained from an orbit video is right from every side and a little soft. Apple's SHARP makes a splat from one photo that is crisp from that photo's angle and wrong from any other. Can SHARP's detail be put on the trained splat's shape, cleanly, from all round?"),
-    ("The answer so far", "Yes for one frame; nearly for eight. One SHARP frame, cleaned and laid as a thin shell over the trained splat, is crisp at its own angle and holds to about 40° either way (test 11). Eight frames round the head work once three ideas are in: a shell, a gradient between frames instead of edges, and each frame keeping only what it looks at from the front (test 17). Two flaws are left with eight frames: pale patches on the back of the helmet, and an eye that two frames share."),
+    ("The answer so far", "Yes for one frame; nearly for eight. One SHARP frame, cleaned and laid as a thin shell over the trained splat, is crisp at its own angle and holds to about 40° either way (test 11). Eight frames round the head work once three ideas are in: a shell, a gradient between frames instead of edges, and each frame keeping only what it looks at from the front (test 17). Two flaws are left with eight frames: pale patches on the back of the helmet, which are a frame's layer seen from 45° off its own angle (test 18: eight frames are too few for the shiny leather), and an eye that two frames share."),
     ("How sure", "One subject, one generated video, 220 frames, on a rented L40S. Nothing was scored: the pictures were looked at. The fusion is a research script, not a part of the app."),
 ]
 
@@ -55,7 +55,7 @@ WORKS = [
         "A check that assumed one SHARP Gaussian a pixel: there is one every few pixels (test 15, a mistake in the code).",
     ]),
     ("Not solved", [
-        "Pale patches on the back of the helmet with eight frames. They are in SHARP's layer, not holes; the cause is not known. A guess: the leather's shine as a neighbouring frame saw it.",
+        "Pale patches on the back of the helmet with eight frames. Test 18 found the cause: a frame's SHARP layer seen from 45° off its own angle, which dark shiny leather does not forgive. The back frame alone is clean from the back; each neighbour alone is patchy from there. Not yet fixed: it wants more frames, each keeping a narrower piece.",
         "An eye shared by two frames. The iris sits under a clear dome, so each frame sees it at a different place on the surface.",
         "On the face, one frame is still a little cleaner than eight.",
     ]),
@@ -72,8 +72,8 @@ STEPS = [
 NEXT = [
     "<b>Into the app.</b> A step on the training host that runs SHARP and the fusion, and the presets and settings of the next page in the app's settings. Not built: SHARP has to be installed on the host, and its licence is research only.",
     "<b>One frame an eye.</b> Give each eye to the one frame that looks at it straightest, so no two frames share an eye.",
-    "<b>The pale patches.</b> Find out what they are: compare each frame's colours of the same triangle.",
-    "<b>More frames, a second subject.</b> Sixteen frames; a video that is not generated; scores beside the pictures.",
+    "<b>Sixteen frames, narrower pieces.</b> Test 18 showed the pale patches are a frame's layer seen from too far to the side. With sixteen frames and a stricter front-facing rule no piece is seen from more than about 20° off.",
+    "<b>A second subject.</b> A video that is not generated; scores beside the pictures.",
 ]
 
 APP = [
@@ -131,7 +131,7 @@ def build(folder):
     for i, (column, row) in enumerate([(0, 0), (2, 0), (3, 0), (1, 2)]):
         sheet.crop((column * tile, row * tile, (column + 1) * tile, (row + 1) * tile)).save(os.path.join(folder, f"cover{i}.jpg"), quality=88)
     add('<section class="cover"><p class="kicker">Gausify Orbit · RS2 · research notes</p><h1>SHARP on a 360° splat</h1>')
-    add('<p class="lede">One photo makes a crisp splat from one angle. A whole orbit makes a soft splat from every angle. Seventeen tests on putting the first on the second, what worked, what did not, and which file to use.</p>')
+    add('<p class="lede">One photo makes a crisp splat from one angle. A whole orbit makes a soft splat from every angle. Tests on putting the first on the second, what worked, what did not, and which file to use.</p>')
     add('<div class="four">' + "".join(f'<figure><img src="cover{i}.jpg"><figcaption>{c}</figcaption></figure>' for i, c in enumerate(["The video's frame", "The 360° splat", "One SHARP frame on it (B1)", "Eight SHARP frames on it (C1)"])) + "</div>")
     add(f'<p class="meta">Tests {tests[0][1]["number"]} to {tests[-1][1]["number"]}, {tests[0][1]["when"][:10]} · one subject, one generated video of 220 frames · L40S on Hugging Face Jobs · SHARP\'s model is licensed for research use only, and so is everything made with it here.</p>')
     contents = ["In short", "Which one to use", "What works, what doesn't", "What the fusion does", "Presets and settings", "The models folder", "The tests at a glance", f"Tests {tests[0][1]['number']} to {tests[-1][1]['number']}, each with its notes and pictures", "What next, and where everything is"]
