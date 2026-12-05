@@ -27,13 +27,13 @@ OUT = os.path.join(HERE, "..", "gausify-orbit-rs2-sharp-fusion-research.pdf")
 
 SUMMARY = [
     ("The question", "A splat trained from an orbit video is right from every side and a little soft. Apple's SHARP makes a splat from one photo that is crisp from that photo's angle and wrong from any other. Can SHARP's detail be put on the trained splat's shape, cleanly, from all round?"),
-    ("The answer so far", "Yes for one frame; nearly for eight. One SHARP frame, cleaned and laid as a thin shell over the trained splat, is crisp at its own angle and holds to about 40° either way (test 11). Eight frames round the head work once three ideas are in: a shell, a gradient between frames instead of edges, and each frame keeping only what it looks at from the front (test 17). Two flaws are left with eight frames: pale patches on the back of the helmet, which are a frame's layer seen from 45° off its own angle (test 18: eight frames are too few for the shiny leather), and an eye that two frames share."),
+    ("The answer so far", "Yes for one frame; nearly for eight. One SHARP frame, cleaned and laid as a thin shell over the trained splat, is crisp at its own angle and holds to about 40° either way (test 11). Eight frames round the head work once three ideas are in: a shell, a gradient between frames instead of edges, and each frame keeping only what it looks at from the front (test 17). Two flaws are left with eight frames: pale patches on the back of the helmet, which are a frame's layer seen from 45° off its own angle (test 18), and an eye that two frames share. Test 20 tried the cure proposed for the first: a stricter front-facing rule (0.9) does clear the patches, and the flecks on the face, with eight frames as well as with sixteen; sixteen frames add nothing but joins. What the stricter rule leaves is SHARP in a belt at the camera's height only, darker than the trained splat on the helmet."),
     ("How sure", "One subject, one generated video, 220 frames, on a rented L40S. Nothing was scored: the pictures were looked at. The fusion began as a research script; since test 19 the app has it as Export → Detail from SHARP, on a training host, for research use only."),
 ]
 
 WHICH = [
     ("Showing the piece from its front", "B1", "one SHARP frame, shell 0.4%", "preset shell, one frame", "The sharpest face and no joins. Holds to about 40° either way. The back is the plain 360° splat. The cleanest result so far, and the one to show today."),
-    ("Walking all round it (Vision Pro)", "C1", "eight frames, gradient, front-facing 0.7", "preset gradient", "SHARP's detail all round the head, wide clean pieces, clean ears. Two known flaws: pale patches on the back of the helmet, and the far eye. The direction to keep working in."),
+    ("Walking all round it (Vision Pro)", "C1", "eight frames, gradient, front-facing 0.7", "preset gradient", "SHARP's detail all round the head, wide clean pieces, clean ears. Two known flaws: pale patches on the back of the helmet, and the far eye. The direction to keep working in. With front-facing 0.9 instead (test 20, <code>run20/8-frames-facing-0.9.ply</code>) the patches and the flecks on the face go and a darker band on the helmet comes."),
     ("One side matters most, the rest should still have detail", "C2", "eight frames, claim in turn, front-facing 0.7", "preset claim", "Very close to C1; the frame given first keeps everything it holds. A little rougher on the fur than the gradient."),
     ("Nothing may be wrong anywhere", "A1", "the 360° splat alone", "no SHARP", "Softer, and none of the fusion's flaws."),
 ]
@@ -52,10 +52,11 @@ WORKS = [
         "Several frames with each Gaussian, or each triangle by its own facing, choosing its frame: a patchwork (tests 12, 13).",
         "Hard edges between frames: flecks at every join (tests 14, 16).",
         "Letting frames fill small holes in each other's pieces: scraps seen from far to the side look worse than the trained splat underneath (test 16).",
+        "<b>More frames.</b> Sixteen instead of eight: more joins and more flecks at front-facing 0.7; at 0.9 no gain on the helmet, and the near eye breaks too (test 20).",
         "A check that assumed one SHARP Gaussian a pixel: there is one every few pixels (test 15, a mistake in the code).",
     ]),
     ("Not solved", [
-        "Pale patches on the back of the helmet with eight frames. Test 18 found the cause: a frame's SHARP layer seen from 45° off its own angle, which dark shiny leather does not forgive. The back frame alone is clean from the back; each neighbour alone is patchy from there. Not yet fixed: it wants more frames, each keeping a narrower piece.",
+        "Pale patches on the back of the helmet with eight frames. Test 18 found the cause: a frame's SHARP layer seen from 45° off its own angle, which dark shiny leather does not forgive. The back frame alone is clean from the back; each neighbour alone is patchy from there. Test 20: a stricter front-facing rule (0.9) clears them, and leaves SHARP only in a belt at the camera's height, darker and mottled on the helmet against the trained splat above it, with an edge that shows. Why it is darker is not known.",
         "An eye shared by two frames. The iris sits under a clear dome, so each frame sees it at a different place on the surface.",
         "On the face, one frame is still a little cleaner than eight.",
     ]),
@@ -71,13 +72,14 @@ STEPS = [
 
 NEXT = [
     "<b>One frame an eye.</b> Give each eye to the one frame that looks at it straightest, so no two frames share an eye.",
-    "<b>Sixteen frames, narrower pieces.</b> Test 18 showed the pale patches are a frame's layer seen from too far to the side. With sixteen frames and a stricter front-facing rule no piece is seen from more than about 20° off.",
+    "<b>The dark band at front-facing 0.9.</b> Find why SHARP's layer is darker than the trained splat on the helmet (nearly all of the belt is where SHARP thins out into the trained splat), and whether a narrower fade or a tone match piece by piece cures it.",
+    "<b>Above and below the belt.</b> The orbit is level, so only a belt at the camera's height is looked at from the front. Detail higher and lower needs frames from higher and lower, or a looser rule there.",
     "<b>A second subject.</b> A video that is not generated; scores beside the pictures.",
 ]
 
 APP = [
     ("Detail from SHARP", [("Off", "The 360° splat alone."), ("Front", "preset shell on the one frame named as the front (B1)."), ("All round", "preset gradient on frames spread round the subject (C1)."), ("Front first", "preset claim: the front frame keeps all it holds, the others what is left (C2).")]),
-    ("Frames", [("4, 8, 12, 16", "How many frames SHARP is run on, for All round and Front first. Eight were tested.")]),
+    ("Frames", [("4, 8, 12, 16", "How many frames SHARP is run on, for All round and Front first. Eight and sixteen were tested; sixteen was no better (test 20).")]),
     ("Front frame", [("a number", "The frame that shows the subject's front, counted from 1. The host takes it first, then each time the frame farthest in angle from all taken so far.")]),
 ]
 
@@ -179,7 +181,7 @@ def build(folder):
     add("<tr><td><b>Advanced</b></td><td>The four groups above, closed by default, each setting starting at its preset's value: Surface · Clean-up · Between frames · Lining up.</td></tr></table></section>")
 
     # ---- models
-    add('<section class="newpage" id="models"><h2>The models folder</h2><p><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code> · 1.9 GB · splats are <code>.ply</code>, the mesh is <code>.ply</code>, <code>.obj</code> and <code>.glb</code>. The letter is the kind, <code>T..</code> the test that made the file. B, C, E and F hold SHARP: research use only. F is in <code>run19/</code>, not in the folder.</p>')
+    add('<section class="newpage" id="models"><h2>The models folder</h2><p><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code> · 1.9 GB · splats are <code>.ply</code>, the mesh is <code>.ply</code>, <code>.obj</code> and <code>.glb</code>. The letter is the kind, <code>T..</code> the test that made the file. B, C, E, F and G hold SHARP: research use only. F and G are in <code>run19/</code> and <code>run20/</code>, not in the folder.</p>')
     for heading, rows in models():
         add(f'<h4>{inline(heading)}</h4><table class="models">')
         for cells in rows:

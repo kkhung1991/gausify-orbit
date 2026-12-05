@@ -251,14 +251,18 @@ SHARP** for the splat formats (SOG and PLY):
 | **All round** | SHARP on several frames round the subject, which share the surface with soft joins and each give only what they look at from the front (preset `gradient`) | C1: detail all round; pale patches on shiny parts, and an eye two frames share breaks |
 | **Front first** | the same frames taking turns: the front one keeps all it holds, each next one what is left (preset `claim`) | C2: close to C1 |
 
-**Frames** is how many frames SHARP runs on (4 to 16; eight were tested),
+**Frames** is how many frames SHARP runs on (4 to 16; eight and sixteen were
+tested, and sixteen was no better: test 20),
 **Front frame** the number of the frame that shows the subject's front,
 counted from 1. The host takes that frame first, then each time the frame
 whose camera is farthest in angle from all taken so far: the back, the
 sides, what lies between. **Advanced** holds the fusion's own settings in
 four groups (Surface, Clean-up, Between frames, Lining up), each starting at
 its preset's value; they are the flags of [the research
-script](#sharp-on-the-trained-splat), which says what each does.
+script](#sharp-on-the-trained-splat), which says what each does. One worth knowing: with
+**Front-facing only** at 0.9 instead of All round's 0.7, the pale patches
+and the flecks on the face go, and SHARP is left only in a belt at the
+camera's height, darker on shiny parts (test 20).
 
 The page uploads the frames, their masks, the cameras and the trained splat
 (what the host has from the cutout, the poses and the training stays), and

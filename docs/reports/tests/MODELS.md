@@ -6,7 +6,7 @@ repository; a copy of this list is `README.md` there). The letter is the kind,
 the number the order to look at them in, `T..` the test that made the file.
 Splats are `.ply` (3D Gaussian Splatting); the mesh is `.ply`, `.obj` and `.glb`.
 
-Everything with SHARP in it (B, C, E, F) is for research use only: SHARP's licence.
+Everything with SHARP in it (B, C, E, F, G) is for research use only: SHARP's licence.
 
 ## Which one
 
@@ -14,6 +14,7 @@ Everything with SHARP in it (B, C, E, F) is for research use only: SHARP's licen
 | --- | --- | --- |
 | Showing the piece from its front | **B1** | One SHARP frame on the 360° splat. The sharpest face, no joins, holds to about 40° either way; the back is the plain 360° splat. The cleanest result so far. |
 | Walking all round it | **C1** | Eight SHARP frames, gradient, front-facing only. SHARP's detail all round the head. Two known flaws: pale patches on the back of the helmet, and the far eye. |
+| All round, no pale patches | **G1** | Eight frames, front-facing 0.9 (test 20). Cleaner than C1 on the face and no pale patches; SHARP only in a belt at the camera's height, and a darker band on the helmet. |
 | Nothing wrong anywhere | **A1** | The 360° splat alone: softer, and no flaw of the fusion. |
 
 ## A · The 360° splat alone (no SHARP)
@@ -71,6 +72,18 @@ recipes as B1, C1 and C2, the frames chosen by the host.
 | F1 | `run19/host-all-round-8.ply` | 123 MB | All round, 8 frames (preset `gradient`). As C1. |
 | F2 | `run19/host-front-first-8.ply` | 121 MB | Front first, 8 frames (preset `claim`). As C2. |
 | F3 | `run19/host-front-1.ply` | 72 MB | Front, 1 frame (preset `shell`). As B1. |
+
+## G · The sixteen-frame test (test 20)
+
+In `run20/` of the same bucket, not copied to `models/`.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| G1 | `run20/8-frames-facing-0.9.ply` | 81 MB | 8 frames, gradient, front-facing 0.9. **No pale patches**; a darker band on the helmet. |
+| G2 | `run20/16-frames-facing-0.9.ply` | 107 MB | 16 frames, 0.9. As G1 on the helmet; both eyes' highlights break. |
+| G3 | `run20/16-frames-facing-0.9-front-first.ply` | 107 MB | The same as `claim`. As G2. |
+| G4 | `run20/16-frames-facing-0.7.ply` | 205 MB | 16 frames, 0.7: more flecks than eight. For comparison. |
+| G5 | `run20/16-frames-facing-0.9-which-frame.ply` | 61 MB | The SHARP layer of G2 alone, one flat colour a frame. |
 
 Every other file of a test stays where the test put it, `run<number>/` in the
 same bucket.

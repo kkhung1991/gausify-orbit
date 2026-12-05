@@ -29,3 +29,4 @@ Tests with SHARP in them are research only: its model's licence allows nothing e
 | [T17](T17_2026-12-05_0605_front-facing-only/notes.md) | 2026-12-05 06:05 | front-facing only | better (the best eight-frame result so far; one frame is still a little cleaner on the face) | about $0.17 | 3 |
 | [T18](T18_2026-12-05_0808_where-the-pale-patches-come-from/notes.md) | 2026-12-05 08:08 | where the pale patches come from | baseline (a diagnosis: the cause is found) | about $0.13 | 2 |
 | [T19](T19_2026-12-05_1113_the-app-s-host-job/notes.md) | 2026-12-05 11:13 | the app's host job | same as test 17 (it works from the app; not a better picture) | about $0.18 | 10 |
+| [T20](T20_2026-12-05_1554_sixteen-frames/notes.md) | 2026-12-05 15:54 | sixteen frames | mixed (the stricter rule helps; sixteen frames do not) | about $0.29 | 10 |
