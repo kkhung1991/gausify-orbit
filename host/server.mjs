@@ -115,15 +115,18 @@ export async function createHost(o = {}) {
   async function stages(fresh = false) {
     if (stagesCache && !fresh) return stagesCache;
     const [cut, pose, alpha] = await Promise.all([
-      run(opts.python, ["-c", "import onnxruntime as o, numpy, PIL; print(o.__version__, int('CUDAExecutionProvider' in o.get_available_providers()))"]),
-      run(opts.python, ["-c", "import pycolmap as p; print(p.__version__, int(bool(getattr(p, 'has_cuda', False))))"]),
+      run(opts.python, ["-c", "import onnxruntime as o, numpy, PIL; print('stage', o.__version__, int('CUDAExecutionProvider' in o.get_available_providers()))"]),
+      run(opts.python, ["-c", "import pycolmap as p; print('stage', p.__version__, int(bool(getattr(p, 'has_cuda', False))))"]),
       run(opts.python, ["-c", "import numpy, PIL"]),
     ]);
-    const where = (r) => (r.out.split("\n").pop().split(" ")[1] === "1" ? "on the GPU" : "on the CPU (no CUDA build)");
+    // The line the check printed, whatever the libraries wrote around it
+    // (onnxruntime warns on stderr about devices it can't identify).
+    const said = (r) => /^stage (\S+) (\d)$/m.exec(r.out) ?? [];
+    const where = (r) => (said(r)[2] === "1" ? "on the GPU" : "on the CPU (no CUDA build)");
     const s = {
-      cutout: cut.ok ? { ok: true, detail: `RMBG-1.4 with onnxruntime ${cut.out.split("\n").pop().split(" ")[0]}, ${where(cut)}` } : { ok: false, detail: `${opts.python} can't import onnxruntime: run "pnpm host:setup"` },
+      cutout: cut.ok ? { ok: true, detail: `RMBG-1.4 with onnxruntime ${said(cut)[1]}, ${where(cut)}` } : { ok: false, detail: `${opts.python} can't import onnxruntime: run "pnpm host:setup"` },
       poses: pose.ok
-        ? { ok: true, detail: `COLMAP ${pose.out.split("\n").pop().split(" ")[0]}, features and matching ${where(pose)}` }
+        ? { ok: true, detail: `COLMAP ${said(pose)[1]}, features and matching ${where(pose)}` }
         : { ok: false, detail: missingLibrary(pose.out) ? `pycolmap is installed but ${missingLibrary(pose.out)} is missing: sudo apt install libsm6 libice6 libx11-6 libxext6` : `${opts.python} can't import pycolmap: run "pnpm host:setup"` },
       alpha: alpha.ok ? { ok: true, detail: "cutout training images are built here from frames and masks" } : { ok: false, detail: `${opts.python} can't import numpy and pillow` },
     };
