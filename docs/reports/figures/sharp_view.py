@@ -1,7 +1,7 @@
 """Apple's SHARP, a splat from one photo, beside splats trained from the video.
 
     python sharp_view.py predict <frame> <focal px> <out.ply>
-    python sharp_view.py fuse <sharp.ply> <mask.png> <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25] [--lift 0.004]
+    python sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25] [--lift 0.004]
     python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder or .ply> ... --data <dataset>
 
 `predict` runs SHARP (github.com/apple/ml-sharp, in its own Python
@@ -39,6 +39,10 @@ With --lift, SHARP's Gaussians lie on a shell that far off the surface
 (a fraction of the subject's size) and the trained splat stays underneath,
 less only the Gaussians that would reach through the shell: no hole where
 SHARP has none, and the two layers follow the same shape.
+
+With several frames (a SHARP splat and a mask for each), every bit of
+surface takes its Gaussians from the frame that sees it most face-on: one
+frame's give way where another has its own, in view and at a better angle.
 
 Before any of it SHARP's picture of the frame is laid on the trained
 splat's (a shift of a few pixels at most), and SHARP's colours take the
@@ -356,7 +360,7 @@ def mesh_view(scene, w2c, K, width, height):
     return depth, normal.astype(np.float32)
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, more=()):
     import torch
     from PIL import Image
 
@@ -365,15 +369,16 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
 
     if rasterize is None:
         from gsplat.rendering import rasterization as rasterize
-    stem = os.path.splitext(os.path.basename(mask_path))[0]
-    mask = torch.from_numpy(np.asarray(Image.open(mask_path).convert("L")) > 127).to(device)
-    height, width = mask.shape
+    frames = [(sharp_ply, mask_path), *more]
+    read_mask = lambda path: torch.from_numpy(np.asarray(Image.open(path).convert("L")) > 127).to(device)
+    height, width = read_mask(mask_path).shape
     camera = next(iter(tg.read_cameras(os.path.join(data, "sparse", "0", "cameras.bin")).values()))
     f = camera["fx"] * width / camera["width"]
     K = np.array([[f, 0, camera["cx"] * width / camera["width"]], [0, f, camera["cy"] * height / camera["height"]], [0, 0, 1]])
     cameras = {os.path.splitext(c["name"])[0]: w2c_of(c["q"], c["t"]) for c in json.load(open(os.path.join(folder, "cameras_refined.json")))["images"]}
-    w2c = cameras[stem]
     trained_path = os.path.join(folder, sorted(n for n in os.listdir(folder) if n.startswith("splat_") and n.endswith(".ply"))[-1])
+    own = read_ply(trained_path)
+    names = list(own)
 
     def pixels(means, K):
         """Each point's pixel in the frame, and whether it has one."""
@@ -385,221 +390,274 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
 
     with torch.no_grad():
         trained = load_splat(trained_path, device, linear=False)
-        sharp = load_splat(sharp_ply, device, linear=True)
-        # SHARP's camera looks through the middle of its photo; the frame's
-        # needn't. And the two pictures of the frame, SHARP's and the
-        # trained splat's from its refined camera, are laid on each other:
-        # SHARP's Gaussians move as many pixels as its picture is off.
-        sharp["means"][:, 0] += sharp["means"][:, 2] * (width / 2 - K[0, 2]) / f
-        sharp["means"][:, 1] += sharp["means"][:, 2] * (height / 2 - K[1, 2]) / f
-        seen_trained, seen_sharp = shoot(trained, w2c, K, width, height, rasterize), shoot(sharp, np.eye(4), K, width, height, rasterize)
-        moved = offset_between(seen_sharp, seen_trained, mask)
-        if moved and max(abs(moved[0]), abs(moved[1])) > 0.05:
-            sharp["means"][:, 0] += sharp["means"][:, 2] * moved[0] / f
-            sharp["means"][:, 1] += sharp["means"][:, 2] * moved[1] / f
-            seen_sharp = shoot(sharp, np.eye(4), K, width, height, rasterize)
-        print(f"fuse {stem}: SHARP's picture of the frame " + (f"lies {moved[0]:+.2f}, {moved[1]:+.2f} pixels from the trained splat's, and is moved onto it" if moved else "is more than 2 pixels from the trained splat's: left where it is"), flush=True)
-        depth_trained, alpha_trained = depth_map(trained, w2c, K, width, height, rasterize)
-        depth_sharp, alpha_sharp = depth_map(sharp, np.eye(4), K, width, height, rasterize)
-        # The surface SHARP is wrapped onto: the trained splat's blended
-        # depth or, with a mesh of it, the mesh this camera sees, which has
-        # an edge where an ear ends and the splat's depth has a blur.
-        target, known, normal_mesh = depth_trained, alpha_trained > 0.5, None
+        scene = extent = closed = None
         if mesh:
             scene, extent, closed = mesh_scene(mesh)
-            depth_mesh, normal_mesh = (torch.from_numpy(a).to(device) for a in mesh_view(scene, w2c, K, width, height))
-            target, known = torch.where(depth_mesh > 0, depth_mesh, depth_trained), known | (depth_mesh > 0)
-            print(f"fuse {stem}: the mesh covers {100 * float(((depth_mesh > 0) & mask).sum() / mask.sum().clamp_min(1)):.1f}% of the subject in this frame; where both are, it lies {100 * float((depth_mesh / depth_trained.clamp_min(1e-9) - 1).abs()[(depth_mesh > 0) & mask & (alpha_trained > 0.5)].median()):.2f}% of the distance from the splat's own depth (median)", flush=True)
-        # Where both splats show the subject: how much farther the trained
-        # splat's surface is than SHARP's, in the trained splat's units.
-        both = (mask & known & (alpha_sharp > 0.5)).float()
-        surface = target
-        if lift > 0:
-            # A shell a little off the surface for SHARP to lie on, the
-            # trained splat staying underneath: as far along each line of
-            # sight as takes it `rise` from the surface.
-            if mesh:
-                rise = lift * extent
-            else:
-                spread = torch.quantile(trained["means"][:: max(1, len(trained["means"]) // 200_000)], torch.tensor([0.01, 0.99], device=device), dim=0)
-                rise = lift * float((spread[1] - spread[0]).norm())
-            slant = normals_from_depth(target, f, K[0, 2], K[1, 2])[1]
-            if mesh:
-                ys, xs = torch.meshgrid(torch.arange(height, device=device, dtype=torch.float32), torch.arange(width, device=device, dtype=torch.float32), indexing="ij")
-                sight = torch.nn.functional.normalize(torch.stack([(xs + 0.5 - K[0, 2]) / f, (ys + 0.5 - K[1, 2]) / f, torch.ones_like(xs)], -1), dim=-1)
-                slant = torch.where(depth_mesh > 0, -(normal_mesh * sight).sum(-1), slant)
-            target = target - rise / slant.clamp_min(0.3)
-        ratio = target / depth_sharp.clamp_min(1e-9)
-        middle = float(ratio[both > 0].median())
-        # Smoothed over a few percent of the picture, counting only where it
-        # is known: the trained splat's shape in the large, SHARP's in the small.
-        sigma = max(1.0, smooth * width)
-        taps = torch.arange(-int(3 * sigma), int(3 * sigma) + 1, device=device, dtype=torch.float32)
-        kernel = torch.exp(-taps**2 / (2 * sigma**2))
-        kernel = kernel / kernel.sum()
-        blur = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
-        weight = blur(both)
-        smoothed = torch.where(weight > 1e-3, blur(ratio * both) / weight.clamp_min(1e-6), torch.full_like(ratio, middle))
-        # ... and within layers of the trained depth only: an ear and the
-        # head behind it are neighbours in the picture and not in space,
-        # and SHARP's guess of the gap between them needn't be the splat's.
-        low, high = torch.quantile(target[both > 0][:: max(1, int(both.sum()) // 200_000)], torch.tensor([0.01, 0.99], device=device))
-        level = ((target - low) / (high - low).clamp_min(1e-9)).clamp(0, 1) * (layers - 1)
-        top, bottom = torch.zeros_like(ratio), torch.zeros_like(ratio)
-        for layer in range(layers):
-            share = (1 - (level - layer).abs()).clamp_min(0)
-            top += share * blur(ratio * share * both)
-            bottom += share * blur(share * both)
-        smoothed = torch.where(bottom > 1e-3, top / bottom.clamp_min(1e-6), smoothed)
-        relief = (ratio / smoothed)[both > 0]
-        # The same for colour: SHARP's has the one frame's light, the trained
-        # splat's the whole video's. SHARP keeps its detail and takes the
-        # trained splat's tone, a few percent of the picture at a time.
-        tone = torch.stack([torch.where(weight > 1e-3, blur(seen_trained[..., c] * both) / blur(seen_sharp[..., c] * both).clamp_min(1e-4), torch.ones_like(weight)) for c in range(3)], -1).clamp(0.6, 1.6)
-        print(f"fuse {stem}: SHARP's colours × {', '.join(f'{float(tone[..., c][both > 0].mean()):.3f}' for c in range(3))} (red, green, blue, on average; from {float(tone[both > 0].min()):.2f} to {float(tone[both > 0].max()):.2f}) to match the trained splat's", flush=True)
-        print(f"fuse {stem}: SHARP's depths × {middle:.4f} reach the trained splat; before wrapping its shape is off by {100 * float((ratio[both > 0] / middle - 1).abs().median()):.1f}% of the distance (median), after by {100 * float((relief - 1).abs().median()):.2f}%", flush=True)
-
-        # SHARP's Gaussians on the subject, a few pixels in from its outline
-        # (at the outline they hang between the subject and the backdrop).
-        shrunk = lambda r: -torch.nn.functional.max_pool2d(-mask.float()[None, None], 2 * r + 1, stride=1, padding=r)[0, 0] > 0.5
-        inner = shrunk(edge)
-        u, v, inside = pixels(sharp["means"], torch.as_tensor(K, device=device))
-        on_subject = inside & inner[v, u] & (weight[v, u] > 1e-3)
-        # Not the ones that are nearly transparent, nor those whose own
-        # extent (two standard deviations, in pixels) reaches the outline
-        # or is larger than any detail of a photo: SHARP's smears.
-        radius = 2 * sharp["scales"].max(-1).values / sharp["means"][:, 2].clamp_min(1e-9) * f
-        fits = radius <= edge
-        for r in (8, 16, 32):
-            fits = fits | ((radius <= r) & shrunk(r)[v, u])
-        solid = sharp["opacities"] > 0.05
-        # SHARP makes two Gaussians a pixel: the second lies behind what the
-        # frame shows, its guess at what is hidden, often in the backdrop's
-        # colour. Only the ones at SHARP's own front stay ...
-        in_front = sharp["means"][:, 2] <= depth_sharp[v, u] * (1 + hidden)
-        # ... and none that has the backdrop's colour (what the frame shows
-        # well outside the mask) where the trained splat, which never saw
-        # the backdrop, hasn't.
-        away_from_subject = torch.nn.functional.max_pool2d(mask.float()[None, None], 41, stride=1, padding=20)[0, 0] < 0.5
-        own_colour = torch.ones_like(solid)
-        if int(away_from_subject.sum()) > 100:
-            backdrop = seen_sharp[away_from_subject].median(0).values
-            like_backdrop = (to_srgb(sharp["colors"]) - backdrop).norm(dim=-1)
-            own_colour = ~((like_backdrop < spill) & ((seen_trained[v, u] - backdrop).norm(dim=-1) - like_backdrop > 0.6 * spill))
-        # Nor those that, wrapped, still aren't on the trained surface: by
-        # a few times what the wrapping leaves of the two shapes' difference.
-        slack = max(0.005, 4 * float((relief - 1).abs().median()))
-        on_surface = ((sharp["means"][:, 2] * smoothed[v, u]) / target[v, u].clamp_min(1e-9) - 1).abs() < slack
-        # Nor those on a surface this frame sees from nearly side-on: there
-        # SHARP has little to go by, and at the rim of an ear the "surface"
-        # is its stretch to whatever lies behind. The surface is SHARP's
-        # own, wrapped, a little smoothed.
-        fine = torch.exp(-torch.arange(-4, 5, device=device, dtype=torch.float32) ** 2 / (2 * 1.5**2))
-        fine = fine / fine.sum()
-        soften = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], fine[None, None, None, :], padding=(0, 4)), fine[None, None, :, None], padding=(4, 0))[0, 0]
-        shown = (alpha_sharp > 0.5).float()
-        wrapped_depth = depth_sharp * smoothed
-        normal, facing = normals_from_depth(soften(wrapped_depth * shown) / soften(shown).clamp_min(1e-6), f, K[0, 2], K[1, 2])
-        face_on = facing[v, u] >= side_on
-        if mesh:
-            # The mesh knows the surface's direction from every frame, not
-            # from SHARP's one: the Gaussians lie flat on the mesh.
-            towards = torch.nn.functional.normalize(sharp["means"], dim=-1)
-            on_mesh = (depth_mesh > 0)[v, u]
-            lie = torch.where(on_mesh[:, None], normal_mesh[v, u], normal[v, u])
-            face_on = face_on & (~on_mesh | (-(lie * towards).sum(-1) >= side_on))
+            rise = lift * extent
         else:
-            lie = normal[v, u]
-        keep = on_subject & fits & solid & on_surface & face_on & in_front & own_colour
-        count = lambda m: f"{int((on_subject & ~m).sum()):,}"
-        print(f"fuse {stem}: of SHARP's {int(on_subject.sum()):,} Gaussians on the subject, dropped as too large or over the outline {count(fits)}, nearly transparent {count(solid)}, more than {100 * slack:.2f}% of the distance off the trained surface {count(on_surface)}, on a surface seen from the side {count(face_on)}, behind SHARP's own front {count(in_front)}, backdrop-coloured where the trained splat isn't {count(own_colour)}", flush=True)
-        k = smoothed[v, u][keep]
-        R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
-        # Along its ray, and as much larger as it is farther: the frame's
-        # own view of it doesn't change.
-        placed = sharp["means"][keep] * k[:, None]
-        means = (placed - t) @ R
-        # Laid flat on the surface, a tenth as thick as it is wide.
-        size = sharp["scales"][keep] * k[:, None]
-        turn = matrices_of(sharp["quats"][keep])
-        covariance = flattened(turn @ torch.diag_embed(size**2) @ turn.transpose(1, 2), lie[keep], torch.nn.functional.normalize(placed, dim=-1), 0.1 * size.mean(-1))
-        spread, axes = torch.linalg.eigh(covariance.double())
-        axes[:, :, 0] *= torch.sign(torch.linalg.det(axes))[:, None]
-        scales = torch.log(spread.clamp_min(1e-20).sqrt()).float()
-        axes = (R.double().T @ axes).cpu().numpy()  # in the trained splat's frame
-
-        # The trained splat's front surface as this frame sees it, which
-        # SHARP's Gaussians take the place of where they cover it: under
-        # the ones that were dropped, the trained splat stays.
-        covered = torch.zeros_like(mask, dtype=torch.float32)
-        covered[v[keep], u[keep]] = 1.0
-        covered = torch.nn.functional.max_pool2d(covered[None, None], 5, stride=1, padding=2)[0, 0] > 0.5
-        cam = trained["means"] @ R.T + t
-        tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
-        if lift > 0:
-            # Under the shell the trained splat stays, but for what would
-            # reach through it.
-            replaced = t_inside & covered[tv, tu] & (cam[:, 2] - trained["scales"].max(-1).values <= target[tv, tu])
-            print(f"fuse {stem}: SHARP lies {rise:.4f} ({100 * lift:.1f}% of the subject's size) off the surface; the trained splat stays underneath but for the {int(replaced.sum()):,} Gaussians that reach through", flush=True)
-        else:
-            replaced = t_inside & covered[tv, tu] & (cam[:, 2] <= torch.maximum(depth_trained, surface)[tv, tu] * (1 + front))
+            spread = torch.quantile(trained["means"][:: max(1, len(trained["means"]) // 200_000)], torch.tensor([0.01, 0.99], device=device), dim=0)
+            rise = lift * float((spread[1] - spread[0]).norm())
 
         # Every frame's mask, from its own camera: what lies outside the
         # subject's outline (a few pixels wider) in too many of them is
         # in neither splat's subject.
-        carve = lambda points: torch.zeros(len(points), dtype=torch.bool, device=device)
+        wide = []
         if masks:
-            seen = [(os.path.join(masks, name + ".png"), m) for name, m in sorted(cameras.items()) if os.path.exists(os.path.join(masks, name + ".png"))]
-            wide = []
-            for path, m in seen:
-                one = torch.from_numpy(np.asarray(Image.open(path).convert("L")) > 127).to(device).float()
-                wide.append((torch.nn.functional.max_pool2d(one[None, None], 2 * reach + 1, stride=1, padding=reach)[0, 0] > 0.5, m))
+            for name, m in sorted(cameras.items()):
+                if os.path.exists(os.path.join(masks, name + ".png")):
+                    wide.append((torch.nn.functional.max_pool2d(read_mask(os.path.join(masks, name + ".png")).float()[None, None], 2 * reach + 1, stride=1, padding=reach)[0, 0] > 0.5, m))
 
-            def carve(points):
-                misses = torch.zeros(len(points), device=device)
-                for outline, m in wide:
-                    Rm, tm = torch.as_tensor(m[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(m[:3, 3], dtype=torch.float32, device=device)
-                    pu, pv, p_inside = pixels(points @ Rm.T + tm, torch.as_tensor(K, device=device))
-                    misses += (~(p_inside & outline[pv, pu])).float()
-                return misses > outside * len(wide)
+        def carve(points):
+            misses = torch.zeros(len(points), device=device)
+            for outline, m in wide:
+                Rm, tm = torch.as_tensor(m[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(m[:3, 3], dtype=torch.float32, device=device)
+                pu, pv, p_inside = pixels(points @ Rm.T + tm, torch.as_tensor(K, device=device))
+                misses += (~(p_inside & outline[pv, pu])).float()
+            return misses > outside * max(1, len(wide))
 
-        carved_sharp, carved_own = carve(means), carve(trained["means"])
-        if masks:
-            print(f"fuse {stem}: {len(wide)} frames' masks carve away {int(carved_sharp.sum()):,} more of SHARP's Gaussians and {int((carved_own & ~replaced).sum()):,} of the trained splat's", flush=True)
+        # And the mesh itself: SHARP's Gaussians belong on it, and the
+        # trained splat's own not far outside it (fur and whiskers are;
+        # haze in a hollow that every outline covers isn't).
+        far_off = lambda points, both_sides: torch.zeros(len(points), dtype=torch.bool, device=device)
         if mesh:
-            # And the mesh itself: SHARP's Gaussians belong on it, and the
-            # trained splat's own not far outside it (fur and whiskers are;
-            # haze in a hollow that every outline covers isn't).
             import open3d as o3d
 
-            reach_out = beyond * extent
             measure = (lambda q: scene.compute_signed_distance(q, nsamples=3)) if closed else scene.compute_distance
             away = lambda points: torch.from_numpy(measure(o3d.core.Tensor(points.cpu().numpy().astype(np.float32))).numpy()).to(device)
-            off_sharp = away(means).abs() > reach_out
-            off_own = (away(trained["means"]) > reach_out) if closed else torch.zeros_like(carved_own)
-            print(f"fuse {stem}: more than {100 * beyond:.0f}% of the mesh's size away from it: {int((off_sharp & ~carved_sharp).sum()):,} more of SHARP's Gaussians, {int((off_own & ~carved_own & ~replaced).sum()):,} of the trained splat's" + ("" if closed else " (the mesh isn't closed: the trained splat's are left alone)"), flush=True)
-            carved_sharp, carved_own = carved_sharp | off_sharp, carved_own | off_own
-        means, scales, axes = means[~carved_sharp], scales[~carved_sharp], axes[~carved_sharp.cpu().numpy()]
-        keep[keep.clone()] = ~carved_sharp
-        tint = tone[v, u][keep].cpu().numpy()
-        replaced = replaced | carved_own
+            far_off = lambda points, both_sides: (away(points).abs() if both_sides else away(points)) > beyond * extent if (both_sides or closed) else torch.zeros(len(points), dtype=torch.bool, device=device)
+        gone = carve(trained["means"])
+        if masks:
+            print(f"fuse: {len(wide)} frames' masks carve away {int(gone.sum()):,} of the trained splat's {len(gone):,} Gaussians", flush=True)
+        if mesh:
+            off_own = far_off(trained["means"], False)
+            print(f"fuse: {int((off_own & ~gone).sum()):,} more are over {100 * beyond:.0f}% of the mesh's size outside it" + ("" if closed else " (the mesh has no inside to speak of: the trained splat's are left alone)"), flush=True)
+            gone = gone | off_own
 
-    raw, own = read_ply(sharp_ply), read_ply(trained_path)
-    names = list(own)
-    keep_np = keep.cpu().numpy()
-    rows = np.zeros((int(keep_np.sum()), len(names)), np.float32)
+        def wrap(sharp_ply, mask_path):
+            """SHARP's Gaussians of one frame that stay, wrapped onto the
+            surface, in the trained splat's frame."""
+            stem = os.path.splitext(os.path.basename(mask_path))[0]
+            mask = read_mask(mask_path)
+            w2c = cameras[stem]
+            sharp = load_splat(sharp_ply, device, linear=True)
+            # SHARP's camera looks through the middle of its photo; the frame's
+            # needn't. And the two pictures of the frame, SHARP's and the
+            # trained splat's from its refined camera, are laid on each other:
+            # SHARP's Gaussians move as many pixels as its picture is off.
+            sharp["means"][:, 0] += sharp["means"][:, 2] * (width / 2 - K[0, 2]) / f
+            sharp["means"][:, 1] += sharp["means"][:, 2] * (height / 2 - K[1, 2]) / f
+            seen_trained, seen_sharp = shoot(trained, w2c, K, width, height, rasterize), shoot(sharp, np.eye(4), K, width, height, rasterize)
+            moved = offset_between(seen_sharp, seen_trained, mask)
+            if moved and max(abs(moved[0]), abs(moved[1])) > 0.05:
+                sharp["means"][:, 0] += sharp["means"][:, 2] * moved[0] / f
+                sharp["means"][:, 1] += sharp["means"][:, 2] * moved[1] / f
+                seen_sharp = shoot(sharp, np.eye(4), K, width, height, rasterize)
+            print(f"fuse {stem}: SHARP's picture of the frame " + (f"lies {moved[0]:+.2f}, {moved[1]:+.2f} pixels from the trained splat's, and is moved onto it" if moved else "is more than 2 pixels from the trained splat's: left where it is"), flush=True)
+            depth_trained, alpha_trained = depth_map(trained, w2c, K, width, height, rasterize)
+            depth_sharp, alpha_sharp = depth_map(sharp, np.eye(4), K, width, height, rasterize)
+            # The surface SHARP is wrapped onto: the trained splat's blended
+            # depth or, with a mesh of it, the mesh this camera sees, which has
+            # an edge where an ear ends and the splat's depth has a blur.
+            target, known, normal_mesh = depth_trained, alpha_trained > 0.5, None
+            if mesh:
+                depth_mesh, normal_mesh = (torch.from_numpy(a).to(device) for a in mesh_view(scene, w2c, K, width, height))
+                target, known = torch.where(depth_mesh > 0, depth_mesh, depth_trained), known | (depth_mesh > 0)
+                print(f"fuse {stem}: the mesh covers {100 * float(((depth_mesh > 0) & mask).sum() / mask.sum().clamp_min(1)):.1f}% of the subject in this frame; where both are, it lies {100 * float((depth_mesh / depth_trained.clamp_min(1e-9) - 1).abs()[(depth_mesh > 0) & mask & (alpha_trained > 0.5)].median()):.2f}% of the distance from the splat's own depth (median)", flush=True)
+            # Where both splats show the subject: how much farther the trained
+            # splat's surface is than SHARP's, in the trained splat's units.
+            both = (mask & known & (alpha_sharp > 0.5)).float()
+            surface = target
+            if lift > 0:
+                # A shell a little off the surface for SHARP to lie on, the
+                # trained splat staying underneath: as far along each line of
+                # sight as takes it `rise` from the surface.
+                slant = normals_from_depth(target, f, K[0, 2], K[1, 2])[1]
+                if mesh:
+                    ys, xs = torch.meshgrid(torch.arange(height, device=device, dtype=torch.float32), torch.arange(width, device=device, dtype=torch.float32), indexing="ij")
+                    sight = torch.nn.functional.normalize(torch.stack([(xs + 0.5 - K[0, 2]) / f, (ys + 0.5 - K[1, 2]) / f, torch.ones_like(xs)], -1), dim=-1)
+                    slant = torch.where(depth_mesh > 0, -(normal_mesh * sight).sum(-1), slant)
+                target = target - rise / slant.clamp_min(0.3)
+            ratio = target / depth_sharp.clamp_min(1e-9)
+            middle = float(ratio[both > 0].median())
+            # Smoothed over a few percent of the picture, counting only where it
+            # is known: the trained splat's shape in the large, SHARP's in the small.
+            sigma = max(1.0, smooth * width)
+            taps = torch.arange(-int(3 * sigma), int(3 * sigma) + 1, device=device, dtype=torch.float32)
+            kernel = torch.exp(-taps**2 / (2 * sigma**2))
+            kernel = kernel / kernel.sum()
+            blur = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
+            weight = blur(both)
+            smoothed = torch.where(weight > 1e-3, blur(ratio * both) / weight.clamp_min(1e-6), torch.full_like(ratio, middle))
+            # ... and within layers of the trained depth only: an ear and the
+            # head behind it are neighbours in the picture and not in space,
+            # and SHARP's guess of the gap between them needn't be the splat's.
+            low, high = torch.quantile(target[both > 0][:: max(1, int(both.sum()) // 200_000)], torch.tensor([0.01, 0.99], device=device))
+            level = ((target - low) / (high - low).clamp_min(1e-9)).clamp(0, 1) * (layers - 1)
+            top, bottom = torch.zeros_like(ratio), torch.zeros_like(ratio)
+            for layer in range(layers):
+                share = (1 - (level - layer).abs()).clamp_min(0)
+                top += share * blur(ratio * share * both)
+                bottom += share * blur(share * both)
+            smoothed = torch.where(bottom > 1e-3, top / bottom.clamp_min(1e-6), smoothed)
+            relief = (ratio / smoothed)[both > 0]
+            # The same for colour: SHARP's has the one frame's light, the trained
+            # splat's the whole video's. SHARP keeps its detail and takes the
+            # trained splat's tone, a few percent of the picture at a time.
+            tone = torch.stack([torch.where(weight > 1e-3, blur(seen_trained[..., c] * both) / blur(seen_sharp[..., c] * both).clamp_min(1e-4), torch.ones_like(weight)) for c in range(3)], -1).clamp(0.6, 1.6)
+            print(f"fuse {stem}: SHARP's colours × {', '.join(f'{float(tone[..., c][both > 0].mean()):.3f}' for c in range(3))} (red, green, blue, on average; from {float(tone[both > 0].min()):.2f} to {float(tone[both > 0].max()):.2f}) to match the trained splat's", flush=True)
+            print(f"fuse {stem}: SHARP's depths × {middle:.4f} reach the trained splat; before wrapping its shape is off by {100 * float((ratio[both > 0] / middle - 1).abs().median()):.1f}% of the distance (median), after by {100 * float((relief - 1).abs().median()):.2f}%", flush=True)
+
+            # SHARP's Gaussians on the subject, a few pixels in from its outline
+            # (at the outline they hang between the subject and the backdrop).
+            shrunk = lambda r: -torch.nn.functional.max_pool2d(-mask.float()[None, None], 2 * r + 1, stride=1, padding=r)[0, 0] > 0.5
+            inner = shrunk(edge)
+            u, v, inside = pixels(sharp["means"], torch.as_tensor(K, device=device))
+            on_subject = inside & inner[v, u] & (weight[v, u] > 1e-3)
+            # Not the ones that are nearly transparent, nor those whose own
+            # extent (two standard deviations, in pixels) reaches the outline
+            # or is larger than any detail of a photo: SHARP's smears.
+            radius = 2 * sharp["scales"].max(-1).values / sharp["means"][:, 2].clamp_min(1e-9) * f
+            fits = radius <= edge
+            for r in (8, 16, 32):
+                fits = fits | ((radius <= r) & shrunk(r)[v, u])
+            solid = sharp["opacities"] > 0.05
+            # SHARP makes two Gaussians a pixel: the second lies behind what the
+            # frame shows, its guess at what is hidden, often in the backdrop's
+            # colour. Only the ones at SHARP's own front stay ...
+            in_front = sharp["means"][:, 2] <= depth_sharp[v, u] * (1 + hidden)
+            # ... and none that has the backdrop's colour (what the frame shows
+            # well outside the mask) where the trained splat, which never saw
+            # the backdrop, hasn't.
+            away_from_subject = torch.nn.functional.max_pool2d(mask.float()[None, None], 41, stride=1, padding=20)[0, 0] < 0.5
+            own_colour = torch.ones_like(solid)
+            if int(away_from_subject.sum()) > 100:
+                backdrop = seen_sharp[away_from_subject].median(0).values
+                like_backdrop = (to_srgb(sharp["colors"]) - backdrop).norm(dim=-1)
+                own_colour = ~((like_backdrop < spill) & ((seen_trained[v, u] - backdrop).norm(dim=-1) - like_backdrop > 0.6 * spill))
+            # Nor those that, wrapped, still aren't on the trained surface: by
+            # a few times what the wrapping leaves of the two shapes' difference.
+            slack = max(0.005, 4 * float((relief - 1).abs().median()))
+            on_surface = ((sharp["means"][:, 2] * smoothed[v, u]) / target[v, u].clamp_min(1e-9) - 1).abs() < slack
+            # Nor those on a surface this frame sees from nearly side-on: there
+            # SHARP has little to go by, and at the rim of an ear the "surface"
+            # is its stretch to whatever lies behind. The surface is SHARP's
+            # own, wrapped, a little smoothed.
+            fine = torch.exp(-torch.arange(-4, 5, device=device, dtype=torch.float32) ** 2 / (2 * 1.5**2))
+            fine = fine / fine.sum()
+            soften = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], fine[None, None, None, :], padding=(0, 4)), fine[None, None, :, None], padding=(4, 0))[0, 0]
+            shown = (alpha_sharp > 0.5).float()
+            wrapped_depth = depth_sharp * smoothed
+            normal, facing = normals_from_depth(soften(wrapped_depth * shown) / soften(shown).clamp_min(1e-6), f, K[0, 2], K[1, 2])
+            face_on = facing[v, u] >= side_on
+            if mesh:
+                # The mesh knows the surface's direction from every frame, not
+                # from SHARP's one: the Gaussians lie flat on the mesh.
+                towards = torch.nn.functional.normalize(sharp["means"], dim=-1)
+                on_mesh = (depth_mesh > 0)[v, u]
+                lie = torch.where(on_mesh[:, None], normal_mesh[v, u], normal[v, u])
+                face_on = face_on & (~on_mesh | (-(lie * towards).sum(-1) >= side_on))
+            else:
+                lie = normal[v, u]
+            keep = on_subject & fits & solid & on_surface & face_on & in_front & own_colour
+            count = lambda m: f"{int((on_subject & ~m).sum()):,}"
+            print(f"fuse {stem}: of SHARP's {int(on_subject.sum()):,} Gaussians on the subject, dropped as too large or over the outline {count(fits)}, nearly transparent {count(solid)}, more than {100 * slack:.2f}% of the distance off the trained surface {count(on_surface)}, on a surface seen from the side {count(face_on)}, behind SHARP's own front {count(in_front)}, backdrop-coloured where the trained splat isn't {count(own_colour)}", flush=True)
+            k = smoothed[v, u][keep]
+            R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
+            # Along its ray, and as much larger as it is farther: the frame's
+            # own view of it doesn't change.
+            placed = sharp["means"][keep] * k[:, None]
+            means = (placed - t) @ R
+            # Laid flat on the surface, a tenth as thick as it is wide.
+            size = sharp["scales"][keep] * k[:, None]
+            turn = matrices_of(sharp["quats"][keep])
+            covariance = flattened(turn @ torch.diag_embed(size**2) @ turn.transpose(1, 2), lie[keep], torch.nn.functional.normalize(placed, dim=-1), 0.1 * size.mean(-1))
+            spread, axes = torch.linalg.eigh(covariance.double())
+            axes[:, :, 0] *= torch.sign(torch.linalg.det(axes))[:, None]
+            scales = torch.log(spread.clamp_min(1e-20).sqrt()).float()
+            axes = (R.double().T @ axes).cpu().numpy()  # in the trained splat's frame
+
+            carved = carve(means) if masks else torch.zeros(len(means), dtype=torch.bool, device=device)
+            off = far_off(means, True)
+            if masks or mesh:
+                print(f"fuse {stem}: the frames' masks carve away {int(carved.sum()):,} more of SHARP's Gaussians" + (f", and {int((off & ~carved).sum()):,} are over {100 * beyond:.0f}% of the mesh's size from it" if mesh else ""), flush=True)
+            stay = ~(carved | off)
+            keep[keep.clone()] = stay
+            raw = read_ply(sharp_ply)
+            keep_np = keep.cpu().numpy()
+            return dict(
+                stem=stem, R=R, t=t, total=len(keep_np), means=means[stay], scales=scales[stay], axes=axes[stay.cpu().numpy()],
+                normals=(lie[keep] @ R), u=u[keep], v=v[keep], tint=tone[v, u][keep].cpu().numpy(),
+                dc=np.stack([raw[f"f_dc_{i}"][keep_np] for i in range(3)], 1), opacity=raw["opacity"][keep_np],
+                inner=inner, target=target, limit=target if lift > 0 else torch.maximum(depth_trained, surface) * (1 + front),
+            )
+
+        parts = [wrap(*frame) for frame in frames]
+
+        def cover(part):
+            """Where in its frame a part's Gaussians are, a little widened."""
+            covered = torch.zeros(height, width, device=device)
+            covered[part["v"], part["u"]] = 1.0
+            return torch.nn.functional.max_pool2d(covered[None, None], 5, stride=1, padding=2)[0, 0] > 0.5
+
+        if len(parts) > 1:
+            # Each bit of surface from the frame that sees it most face-on:
+            # a Gaussian goes when another frame has its own there, in view
+            # (not behind something) and at a better angle.
+            covers = [cover(part) for part in parts]
+            centres = [-(part["R"].T @ part["t"]) for part in parts]
+            for i, part in enumerate(parts):
+                cos = lambda centre: (part["normals"] * torch.nn.functional.normalize(centre - part["means"], dim=-1)).sum(-1)
+                mine, bettered = cos(centres[i]), torch.zeros(len(part["means"]), dtype=torch.bool, device=device)
+                for j, other in enumerate(parts):
+                    if j != i:
+                        cam = part["means"] @ other["R"].T + other["t"]
+                        pu, pv, p_inside = pixels(cam, torch.as_tensor(K, device=device))
+                        in_view = p_inside & covers[j][pv, pu] & (cam[:, 2] <= other["target"][pv, pu] * 1.01)
+                        bettered |= in_view & (cos(centres[j]) > mine)
+                part["bettered"] = bettered
+            for part in parts:
+                stay = ~part.pop("bettered")
+                print(f"fuse {part['stem']}: {int((~stay).sum()):,} of its {len(stay):,} Gaussians give way to a frame that sees their surface more face-on", flush=True)
+                stay_np = stay.cpu().numpy()
+                for key in ("means", "scales", "normals", "u", "v"):
+                    part[key] = part[key][stay]
+                for key in ("axes", "tint", "dc", "opacity"):
+                    part[key] = part[key][stay_np]
+
+        # The trained splat's front surface as each frame sees it, which
+        # SHARP's Gaussians take the place of where they cover it: under
+        # the ones that were dropped, the trained splat stays. With a shell
+        # (--lift) it stays under SHARP's too, but for what would reach
+        # through the shell.
+        replaced = torch.zeros_like(gone)
+        for part in parts:
+            covered = cover(part)
+            cam = trained["means"] @ part["R"].T + part["t"]
+            tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
+            nearest = cam[:, 2] - trained["scales"].max(-1).values if lift > 0 else cam[:, 2]
+            replaced |= t_inside & covered[tv, tu] & (nearest <= part["limit"][tv, tu])
+        if lift > 0:
+            print(f"fuse: SHARP lies {rise:.4f} ({100 * lift:.1f}% of the subject's size) off the surface; the trained splat stays underneath but for the {int((replaced & ~gone).sum()):,} Gaussians that reach through", flush=True)
+        replaced = replaced | gone
+
     col = lambda name: names.index(name)
-    rows[:, col("x") : col("x") + 3] = means.cpu().numpy()
-    for i in range(3):
-        rows[:, col(f"f_dc_{i}")] = (np.clip((raw[f"f_dc_{i}"][keep_np] * C0 + 0.5) * tint[:, i], 0, 1) - 0.5) / C0  # sRGB, as the trained splat's colours are
-        rows[:, col(f"scale_{i}")] = scales[:, i].cpu().numpy()
-    rows[:, col("opacity")] = raw["opacity"][keep_np]
-    rows[:, col("rot_0") : col("rot_0") + 4] = quats_of(axes)
+    sheets = []
+    for part in parts:
+        rows = np.zeros((len(part["means"]), len(names)), np.float32)
+        rows[:, col("x") : col("x") + 3] = part["means"].cpu().numpy()
+        for i in range(3):
+            rows[:, col(f"f_dc_{i}")] = (np.clip((part["dc"][:, i] * C0 + 0.5) * part["tint"][:, i], 0, 1) - 0.5) / C0  # sRGB, as the trained splat's colours are
+            rows[:, col(f"scale_{i}")] = part["scales"][:, i].cpu().numpy()
+        rows[:, col("opacity")] = part["opacity"]
+        rows[:, col("rot_0") : col("rot_0") + 4] = quats_of(part["axes"])
+        sheets.append(rows)
+        print(f"fuse {part['stem']}: {len(rows):,} of SHARP's {part['total']:,} Gaussians are kept", flush=True)
+    rows = np.concatenate(sheets)
     os.makedirs(out, exist_ok=True)
     write_ply(os.path.join(out, "sharp_wrapped.ply"), names, rows)
     rest = np.stack([own[n] for n in names], 1)[~replaced.cpu().numpy()]
     write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
-    print(f"fuse {stem}: {len(rows):,} of SHARP's {len(keep_np):,} Gaussians are kept; {int(replaced.sum()):,} of the trained splat's {len(replaced):,} make way; fused.ply has {len(rest) + len(rows):,}", flush=True)
+    print(f"fuse: {len(rows):,} of SHARP's Gaussians from {len(parts)} frame{'s' if len(parts) > 1 else ''}; {int(replaced.sum()):,} of the trained splat's {len(replaced):,} make way; fused.ply has {len(rest) + len(rows):,}", flush=True)
 
 
 def sheet(frame, sharp_ply, out, runs, data, rasterize=None, device="cuda", tile=640, crop=720):
@@ -709,7 +767,8 @@ if __name__ == "__main__":
             side_on = argv[argv.index("--side-on") + 1] if "--side-on" in argv else "0.25"
             lift = argv[argv.index("--lift") + 1] if "--lift" in argv else "0"
             rest = [a for i, a in enumerate(rest) if a not in ("--masks", "--mesh", "--side-on", "--lift") and (i == 0 or rest[i - 1] not in ("--masks", "--mesh", "--side-on", "--lift"))]
-            fuse(rest[0], rest[1], rest[2], rest[3], data, masks=masks, mesh=mesh, side_on=float(side_on), lift=float(lift))
+            pairs = [(rest[i], rest[i + 1]) for i in range(0, len(rest) - 2, 2)]
+            fuse(*pairs[0], rest[-2], rest[-1], data, masks=masks, mesh=mesh, side_on=float(side_on), lift=float(lift), more=pairs[1:])
         else:
             sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
     else:
