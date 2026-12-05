@@ -1015,10 +1015,10 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             rows[:, col(f"f_dc_{i}")] = (np.clip((part["dc"][:, i] * C0 + 0.5) * part["tint"][:, i], 0, 1) - 0.5) / C0  # sRGB, as the trained splat's colours are
             if "shift" in part:
                 rows[:, col(f"f_dc_{i}")] -= part["shift"][:, i] / C0  # from its own frame's camera the harmonics give it back
+            rows[:, col(f"scale_{i}")] = part["scales"][:, i].cpu().numpy()
         if "rest" in part:
             for j in range(part["rest"].shape[1]):
                 rows[:, col(f"f_rest_{j}")] = part["rest"][:, j]
-            rows[:, col(f"scale_{i}")] = part["scales"][:, i].cpu().numpy()
         rows[:, col("opacity")] = part["opacity"]
         rows[:, col("rot_0") : col("rot_0") + 4] = quats_of(part["axes"])
         sheets.append(rows)
