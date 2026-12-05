@@ -1,7 +1,7 @@
 """Apple's SHARP, a splat from one photo, beside splats trained from the video.
 
     python sharp_view.py predict <frame> <focal px> <out.ply>
-    python sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25] [--lift 0.004] [--blend 0.1] [--claim]
+    python sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25] [--lift 0.004] [--blend 0.1] [--claim] [--facing 0.6]
     python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder or .ply> ... --data <dataset>
 
 `predict` runs SHARP (github.com/apple/ml-sharp, in its own Python
@@ -55,7 +55,10 @@ between two frames it is how much nearer to straight outside (a difference
 of cosines) leaves the other frame a tenth. With --claim (and --mesh) the
 frames take turns instead, in the order given: the first takes all it
 holds, each next one only what no earlier frame has taken; with --blend
-those edges fade too.
+those edges fade too. --facing (with either) lets a frame have only what it
+looks at from the front: the cosine, at least, between its line of sight
+and the line from the middle of the subject out through the surface; what
+no frame has is the trained splat's.
 
 Before any of it SHARP's picture of the frame is laid on the trained
 splat's (a shift of a few pixels at most), and SHARP's colours take the
@@ -328,7 +331,7 @@ def mesh_view(scene, w2c, K, width, height, ids=False):
     return depth, normal.astype(np.float32)
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, more=()):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, more=()):
     import torch
     from PIL import Image
 
@@ -568,7 +571,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             covered[part["v"], part["u"]] = 1.0
             return torch.nn.functional.max_pool2d(covered[None, None], 5, stride=1, padding=2)[0, 0] > 0.5
 
-        soft = bool(mesh) and (blend > 0 or claim)
+        soft = bool(mesh) and (blend > 0 or claim or facing > 0)
         if soft:
             # A frame's hold on each triangle of the mesh, from 0 to 1: 1
             # well inside what the frame kept of it, falling to 0 at the
@@ -583,6 +586,10 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             #   frame that looks at the triangle from straight outside:
             #   `blend` is also how much nearer to straight outside (a
             #   difference of cosines) leaves the other frame a tenth.
+            # With --facing a frame holds only what it looks at from the
+            # front: where the line from the middle of the subject through
+            # the triangle points at the frame's camera within that cosine
+            # (fading over `blend` more).
             # A Gaussian's opacity follows its frame's share of its
             # triangle, so where SHARP as a whole ends it thins out into the
             # trained splat instead of stopping.
@@ -606,15 +613,20 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                 else:
                     inside = filled
                 has = p_inside & (cam[:, 2] <= reach_to[pv, pu] + 0.01 * extent) & ((faces_to * to_camera).sum(-1) > 0.1)
-                hold[i, has] = inside[pv, pu][has]
                 straight[i] = (outwards * to_camera).sum(-1)
+                hold[i, has] = inside[pv, pu][has]
+                if facing > 0:
+                    # Only what the frame looks at from the front: scraps of a frame far to the side, filling
+                    # small holes in another's piece, look worse there than the trained splat underneath.
+                    front_on = ((straight[i] - facing) / blend).clamp(0, 1) if fade else (straight[i] >= facing).float()
+                    hold[i] = hold[i] * front_on * front_on * (3 - 2 * front_on)
             if claim:
                 share, left = torch.zeros_like(hold), torch.ones(len(middle), device=device)
                 for i in range(len(parts)):
                     share[i] = hold[i] * left
                     left = left * (1 - hold[i])
-            elif fade:
-                share = torch.softmax(torch.where(hold > 0, straight * (math.log(9) / blend) + torch.log(hold.clamp_min(1e-6)), torch.full_like(hold, -1e9)), 0) * (hold > 0)
+            else:
+                share = torch.softmax(torch.where(hold > 0, straight * (math.log(9) / max(blend, 1e-3)) + torch.log(hold.clamp_min(1e-6)), torch.full_like(hold, -1e9)), 0) * (hold > 0)
                 share = share * hold.amax(0)
             total = share.sum(0)
             print(f"fuse: {int((hold > 0).any(0).sum()):,} of the mesh's {len(middle):,} triangles carry SHARP ({'the frames claim them in turn' if claim else 'shared by how straight each frame looks at them'}; edges fade over {fade} pixels); on {int(((share > 0.1).sum(0) > 1).sum()):,} two frames or more blend, and on {int(((total > 0.02) & (total < 0.98)).sum()):,} SHARP thins out into the trained splat", flush=True)
@@ -846,10 +858,11 @@ if __name__ == "__main__":
             side_on = argv[argv.index("--side-on") + 1] if "--side-on" in argv else "0.25"
             lift = argv[argv.index("--lift") + 1] if "--lift" in argv else "0"
             blend = argv[argv.index("--blend") + 1] if "--blend" in argv else "0"
-            named = ("--masks", "--mesh", "--side-on", "--lift", "--blend")
+            facing = argv[argv.index("--facing") + 1] if "--facing" in argv else "0"
+            named = ("--masks", "--mesh", "--side-on", "--lift", "--blend", "--facing")
             rest = [a for i, a in enumerate(rest) if a not in named and a != "--claim" and (i == 0 or rest[i - 1] not in named)]
             pairs = [(rest[i], rest[i + 1]) for i in range(0, len(rest) - 2, 2)]
-            fuse(*pairs[0], rest[-2], rest[-1], data, masks=masks, mesh=mesh, side_on=float(side_on), lift=float(lift), blend=float(blend), claim="--claim" in argv, more=pairs[1:])
+            fuse(*pairs[0], rest[-2], rest[-1], data, masks=masks, mesh=mesh, side_on=float(side_on), lift=float(lift), blend=float(blend), claim="--claim" in argv, facing=float(facing), more=pairs[1:])
         else:
             sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
     else:
