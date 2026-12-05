@@ -498,7 +498,8 @@ python docs/reports/figures/sharp_view.py predict <frame.png> <focal px> <sharp.
 python docs/reports/figures/splat_mesh.py <training's --out> <masks> <mesh folder> --data <dataset>
 # the fusion: fused.ply (both) and sharp_wrapped.ply (SHARP's part alone)
 python docs/reports/figures/sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] \
-  <training's --out> <out folder> --data <dataset> --masks <masks> --mesh <mesh folder>/mesh.ply --side-on 0.4 --lift 0.004
+  <training's --out> <out folder> --data <dataset> --masks <masks> --mesh <mesh folder>/mesh.ply --side-on 0.4 --lift 0.004 \
+  [--blend 0.1 --facing 0.7] [--claim]
 ```
 
 What `fuse` does with each SHARP splat, in order:
@@ -522,9 +523,44 @@ What `fuse` does with each SHARP splat, in order:
    (`--lift`, a fraction of the subject's size: 0.004 here). The trained
    splat stays underneath, less the Gaussians that would reach through the
    shell, so nothing is missing where SHARP has nothing.
-5. **With several frames,** gives each triangle of the mesh to one frame:
-   the one a smoothed copy of the mesh faces most there, among those that
-   see it.
+5. **With several frames,** decides triangle by triangle of the mesh which
+   frame's Gaussians stay. By itself: the frame that looks at the triangle
+   most nearly along the line from the middle of the subject, among those
+   that see it, with hard edges between the pieces. The three settings that
+   came out of the tests:
+   - `--blend 0.1`, a gradient instead of edges. Where two frames have the
+     same triangle, each gives its Gaussians a share *w* of their opacity
+     (1 − (1 − α)^*w*, the shares adding up to one), more to the frame that
+     looks at it straighter; and the edge of what a frame kept fades (over
+     `blend` × a quarter of the picture's shorter side, 32 pixels here), so
+     SHARP thins out into the trained splat instead of stopping.
+   - `--facing 0.7`, front-facing only. A frame holds a triangle only where
+     the line from the middle of the subject out through it points at the
+     frame's camera within that cosine (45°). What no frame holds is the
+     trained splat's.
+   - `--claim`, the frames take turns, in the order given. The first takes
+     all it holds, each next one only what no earlier frame has taken.
+
+What the pictures showed, test by test, is in
+[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 17), a folder a
+test with notes and stamped pictures. In short, on the generated orbit of
+[A real video](#a-real-video), with SHARP of one frame and of eight frames
+around the head:
+
+| | Result |
+| --- | --- |
+| One frame, no clean-up (test 7) | As crisp as SHARP at the frame's angle; smears and streaks from any other |
+| One frame, clean-up, mesh, shell (tests 8 to 11) | Holds at 40° turns and 30° tilts; the cleanest result so far (`run11/fused-lift-0.004.ply`) |
+| Eight frames, a frame a Gaussian or a triangle (tests 12, 13) | Worse than one frame: a patchwork |
+| Eight frames, one wide piece a frame, hard edges (test 14) | The face is clean; flecks at the joins, the far eye broken |
+| Eight frames, gradient or claim in turn (test 16) | Smoother joins; the flecks stay: scraps of frames far to the side |
+| Eight frames, gradient, front-facing only (test 17) | Wide clean pieces, clean ears, few flecks; the best with eight frames (`run17/fused-8-frames-gradient-facing-0.7.ply`) |
+
+What isn't solved: some pale patches on the back of the helmet (they are in
+SHARP's shell, not holes; why is not known), and an eye that two frames
+share, since the iris sits under a clear dome and each frame sees it at a
+different place on the surface. On the face, one frame of SHARP is still a
+little cleaner than eight.
 
 The options that are patches to Brush don't exist there: **Reduce haze** and
 the experimental opacity, volume and contribution options are ignored, and
@@ -675,6 +711,11 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
   `host/smoke_gsplat.py` checks the surface on a ball of Gaussians without a
   GPU; the Export panel's switch has not been clicked in a browser against a
   real host, and `host/setup.sh` installing Open3D has not run on a machine.
+- **SHARP on the trained splat:** `sharp_view.py fuse` ran on an L40S on
+  that video, one frame and eight (tests 7 to 17 in
+  [`docs/reports/tests/`](reports/tests/README.md)); its steps are checked
+  without a GPU on a ball of Gaussians. One subject, one video; nothing was
+  scored, the pictures were looked at. It is not in the app.
 - **Not run at all:** native Brush and Chrome on an NVIDIA GPU, and GPU
   selection on a real two-GPU machine (all three mechanisms).
 
