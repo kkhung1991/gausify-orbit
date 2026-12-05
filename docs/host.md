@@ -248,7 +248,7 @@ SHARP** for the splat formats (SOG and PLY):
 |---|---|---|
 | **Off** | nothing: the splat as trained | A1 |
 | **Front** | SHARP on the one frame named as the front, as a thin shell over the trained splat (preset `shell`) | B1: the sharpest face, no joins, good to about 40° either side |
-| **All round** | SHARP on several frames round the subject, which share the surface with soft joins and each give only what they look at from the front (preset `gradient`) | G1 (C1 before test 20): detail in a belt round the subject at the cameras' height, darker on shiny parts; an eye two frames share breaks |
+| **All round** | SHARP on several frames round the subject, which share the surface with soft joins and each give only what they look at from the front (preset `gradient`) | H1 (G1 before test 25, C1 before test 20): detail in a belt round the subject at the cameras' height; an eye two frames share breaks |
 | **Front first** | the same frames taking turns: the front one keeps all it holds, each next one what is left (preset `claim`) | G3 (C2 before): close to All round |
 
 **Frames** is how many frames SHARP runs on (4 to 16; eight and sixteen were
@@ -261,9 +261,13 @@ four groups (Surface, Clean-up, Between frames, Lining up), each starting at
 its preset's value; they are the flags of [the research
 script](#sharp-on-the-trained-splat), which says what each does. One worth knowing:
 **Front-facing only** is 0.9 for All round and Front first since test 20.
-At 0.7, as before, SHARP covers about twice the surface, with pale patches
+At 0.7, as before, SHARP covers about twice the surface, with pale scuffs
 on shiny parts and flecks beside the eyes; at 0.9 those go, and SHARP is
-left in a belt at the cameras' height, darker on shiny parts.
+left in a belt at the cameras' height. And **Shine with the view** (on for
+All round and Front first since test 25): SHARP's detail brightens and
+darkens with the viewing angle as the trained splat does. Without it a
+frame's piece on a shiny part is right from its own camera and a dark
+patch from the side.
 
 The page uploads the frames, their masks, the cameras and the trained splat
 (what the host has from the cutout, the poses and the training stays), and
@@ -613,9 +617,17 @@ What `fuse` does with each SHARP splat, in order:
      until test 20, is 45°). What no frame holds is the trained splat's.
    - `--claim`, the frames take turns, in the order given. The first takes
      all it holds, each next one only what no earlier frame has taken.
+6. **Lets SHARP change with the view** (`--shine`, in the presets with
+   several frames). One of SHARP's Gaussians has one colour, its frame's;
+   the surface hasn't: the helmet's leather is a third brighter from 45°
+   round, in the video's own frames (test 24). So each of SHARP's
+   Gaussians takes the trained splat's spherical harmonics above the
+   constant, blended as its frame sees them at its pixel, and its own
+   colour is set so that from its frame's camera it shows what it showed.
+   From anywhere else it changes as the trained splat beside it does.
 
 What the pictures showed, test by test, is in
-[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 20), a folder a
+[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 25), a folder a
 test with notes and stamped pictures; the same as one PDF, with which file
 to use, is [the research notes](reports/gausify-orbit-rs2-sharp-fusion-research.pdf),
 and the model files are listed in [`MODELS.md`](reports/tests/MODELS.md). In short, on the generated orbit of
@@ -632,11 +644,16 @@ around the head:
 | Eight frames, gradient, front-facing only 0.7 (test 17) | Wide clean pieces, clean ears, few flecks; pale patches on the back of the helmet (`run17/fused-8-frames-gradient-facing-0.7.ply`) |
 | Eight frames, gradient, front-facing only 0.9 (test 20) | No pale patches, no flecks beside the eye; SHARP only in a belt at the cameras' height, darker on the helmet; the presets' value now (`run20/8-frames-facing-0.9.ply`) |
 | Sixteen frames (test 20) | No better than eight: more joins at 0.7, the near eye broken too at 0.9 |
+| The dark band at 0.9: a cross-fade under SHARP, a full middle of each piece, a second tone match (tests 21, 23) | None of them: the band as it was. Each frame's piece is right from its own camera (test 23) |
+| The same leather in two frames (test 24) | A third brighter from 45° round, in the video itself; the trained splat follows, SHARP's one colour a Gaussian can't |
+| Eight frames, gradient, 0.9, shine (test 25) | The dark band nearly gone: even from 45° round, turned and tilted; from straight behind 7% darker where it was 12%. The presets now (`run25/shine-facing-0.9.ply`) |
 
-What isn't solved: on the back of the helmet, pale patches at front-facing
-0.7 (test 18: a frame's SHARP layer seen from 45° off its own angle, which
-the shiny leather does not forgive) and at 0.9 a darker, mottled band where
-SHARP's belt lies, for a reason not yet found (test 20); and an eye that two frames
+What isn't solved: from straight behind, a faint darker area is left on
+the helmet where SHARP's belt lies (5 to 8% off either way: the harmonics
+are the trained splat's as one frame sees them, not fitted to the other
+views); at front-facing 0.7, pale scuffs on the helmet and flecks beside
+the eye, with shine too; SHARP only in a belt at the cameras' height, the
+orbit being level; and an eye that two frames
 share, since the iris sits under a clear dome and each frame sees it at a
 different place on the surface. On the face, one frame of SHARP is still a
 little cleaner than eight.

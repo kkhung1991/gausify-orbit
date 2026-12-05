@@ -6,7 +6,7 @@ repository; a copy of this list is `README.md` there). The letter is the kind,
 the number the order to look at them in, `T..` the test that made the file.
 Splats are `.ply` (3D Gaussian Splatting); the mesh is `.ply`, `.obj` and `.glb`.
 
-Everything with SHARP in it (B, C, E, F, G) is for research use only: SHARP's licence.
+Everything with SHARP in it (B, C, E, F, G, H) is for research use only: SHARP's licence.
 
 ## Which one
 
@@ -14,7 +14,8 @@ Everything with SHARP in it (B, C, E, F, G) is for research use only: SHARP's li
 | --- | --- | --- |
 | Showing the piece from its front | **B1** | One SHARP frame on the 360° splat. The sharpest face, no joins, holds to about 40° either way; the back is the plain 360° splat. The cleanest result so far. |
 | Walking all round it | **C1** | Eight SHARP frames, gradient, front-facing only. SHARP's detail all round the head. Two known flaws: pale patches on the back of the helmet, and the far eye. |
-| All round, no pale patches | **G1** | Eight frames, front-facing 0.9 (test 20). Cleaner than C1 on the face and no pale patches; SHARP only in a belt at the camera's height, and a darker band on the helmet. |
+| Walking all round it, the cleanest | **H1** | Eight frames, front-facing 0.9, shine (test 25): the app's All round as it is now. No pale patches, the face clean, and SHARP's detail changes with the view like the splat under it, so the dark band of G1 is nearly gone. SHARP only in a belt at the camera's height; the far eye's highlight is broken. |
+| The same without shine | **G1** | Eight frames, front-facing 0.9 (test 20). As H1, with a darker band on the back of the helmet. |
 | Nothing wrong anywhere | **A1** | The 360° splat alone: softer, and no flaw of the fusion. |
 
 ## A · The 360° splat alone (no SHARP)
@@ -84,6 +85,22 @@ In `run20/` of the same bucket, not copied to `models/`.
 | G3 | `run20/16-frames-facing-0.9-front-first.ply` | 107 MB | The same as `claim`. As G2. |
 | G4 | `run20/16-frames-facing-0.7.ply` | 205 MB | 16 frames, 0.7: more flecks than eight. For comparison. |
 | G5 | `run20/16-frames-facing-0.9-which-frame.ply` | 61 MB | The SHARP layer of G2 alone, one flat colour a frame. |
+
+## H · Shine (test 25)
+
+In `run25/` of the same bucket, not copied to `models/`.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| H1 | `run25/shine-facing-0.9.ply` | 80 MB | 8 frames, gradient, front-facing 0.9, shine: preset `gradient` as it is now. **The best all round.** |
+| H2 | `run25/shine-facing-0.7.ply` | 122 MB | The same at 0.7: SHARP on twice the surface, no dark mottling, pale scuffs on the helmet and flecks beside the eye. |
+| H3 | `run25/shine-facing-0.5.ply` | 143 MB | At 0.5: more of both. For comparison. |
+| H4 | `run25/shine-facing-0.7-which-frame.ply` | 79 MB | The SHARP layer of H2 alone, one flat colour a frame. |
+
+`run21/` (the cross-fade and the full middle) and `run23/` (the second tone
+match, four widths) hold the cures that did not work; `run23/pred/` has
+SHARP's own splats of the eight frames. `run24/`'s fused files are broken (a
+bug, fixed): not to be used.
 
 Every other file of a test stays where the test put it, `run<number>/` in the
 same bucket.

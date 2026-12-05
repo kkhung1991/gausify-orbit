@@ -4,11 +4,12 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Open
 
-- **The dark band at 0.9.** Why SHARP's layer is darker and mottled on the
-  helmet against the trained splat is not known (nearly all of the belt is
-  where SHARP thins out). To try: a narrower fade, a tone match piece by
-  piece. About $0.20 on an L40S. Chosen by the user on 2026-12-05 as the
-  next thing; in progress.
+- **What is left of the dark band.** With shine (test 25) the helmet's belt
+  is 7% darker than the trained splat from straight behind, where it was
+  12%; from other views it is even. To try: fit the harmonics to the
+  neighbouring views instead of copying them. About $0.20 on an L40S.
+- **Shine with one frame.** The shell preset (the app's Front) has no shine:
+  not tested. One fusion, about $0.15.
 - **Above and below the belt.** The orbit is level; detail higher and lower
   needs frames from there or a looser rule there. Not started.
 - **One frame an eye.** The far eye breaks where two frames share it (the
@@ -19,6 +20,12 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-05 · the dark band (tests 21 to 25, the user's choice after test
+  20). Three cures that did not work (a cross-fade, a full middle, a second
+  tone match), then the cause measured on the video's own frames: the
+  leather is a third brighter from 45° round, and SHARP's Gaussians have one
+  colour each. `--shine` gives them the trained splat's change with the
+  view; it is in the presets `gradient` and `claim` and a switch in the app.
 - 2026-12-05 · front-facing 0.9 in the presets `gradient` and `claim` (the
   app's All round and Front first), the user's choice after test 20. 0.7 is
   under Advanced → Front-facing only.

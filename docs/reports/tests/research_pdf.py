@@ -27,14 +27,14 @@ OUT = os.path.join(HERE, "..", "gausify-orbit-rs2-sharp-fusion-research.pdf")
 
 SUMMARY = [
     ("The question", "A splat trained from an orbit video is right from every side and a little soft. Apple's SHARP makes a splat from one photo that is crisp from that photo's angle and wrong from any other. Can SHARP's detail be put on the trained splat's shape, cleanly, from all round?"),
-    ("The answer so far", "Yes for one frame; nearly for eight. One SHARP frame, cleaned and laid as a thin shell over the trained splat, is crisp at its own angle and holds to about 40° either way (test 11). Eight frames round the head work once three ideas are in: a shell, a gradient between frames instead of edges, and each frame keeping only what it looks at from the front (test 17). Two flaws are left with eight frames: pale patches on the back of the helmet, which are a frame's layer seen from 45° off its own angle (test 18), and an eye that two frames share. Test 20 tried the cure proposed for the first: a stricter front-facing rule (0.9) does clear the patches, and the flecks on the face, with eight frames as well as with sixteen; sixteen frames add nothing but joins. What the stricter rule leaves is SHARP in a belt at the camera's height only, darker than the trained splat on the helmet."),
+    ("The answer so far", "Yes for one frame; nearly for eight. One SHARP frame, cleaned and laid as a thin shell over the trained splat, is crisp at its own angle and holds to about 40° either way (test 11). Eight frames round the head work once three ideas are in: a shell, a gradient between frames instead of edges, and each frame keeping only what it looks at from the front (test 17). Two flaws are left with eight frames: pale patches on the back of the helmet, which are a frame's layer seen from 45° off its own angle (test 18), and an eye that two frames share. Test 20 tried the cure proposed for the first: a stricter front-facing rule (0.9) does clear the patches, and the flecks on the face, with eight frames as well as with sixteen; sixteen frames add nothing but joins. What the stricter rule left was SHARP in a belt at the camera's height only, and that belt a dark band on the helmet. Three cures for the band did not work (tests 21 and 23); then it was measured on the video itself (test 24): the leather is a third brighter from 45° round, and one of SHARP's Gaussians has one colour, its own frame's. With <b>shine</b> (test 25) SHARP's Gaussians take the trained splat's change with the view, and the band is nearly gone."),
     ("How sure", "One subject, one generated video, 220 frames, on a rented L40S. Nothing was scored: the pictures were looked at. The fusion began as a research script; since test 19 the app has it as Export → Detail from SHARP, on a training host, for research use only."),
 ]
 
 WHICH = [
     ("Showing the piece from its front", "B1", "one SHARP frame, shell 0.4%", "preset shell, one frame", "The sharpest face and no joins. Holds to about 40° either way. The back is the plain 360° splat. The cleanest result so far, and the one to show today."),
-    ("Walking all round it (Vision Pro)", "G1", "eight frames, gradient, front-facing 0.9", "preset gradient", "The app's All round since test 20. No pale patches and no flecks beside the eye; SHARP's detail only in a belt round the head at the cameras' height, and that belt darker on the helmet. The far eye still breaks."),
-    ("The same with more of the surface covered", "C1", "eight frames, gradient, front-facing 0.7", "preset gradient with --facing 0.7", "SHARP's detail all round the head, wide clean pieces, clean ears. Two known flaws: pale patches on the back of the helmet, and the far eye. The direction to keep working in. With front-facing 0.9 instead (test 20, <code>run20/8-frames-facing-0.9.ply</code>) the patches and the flecks on the face go and a darker band on the helmet comes."),
+    ("Walking all round it (Vision Pro)", "H1", "eight frames, gradient, front-facing 0.9, shine", "preset gradient", "The app's All round since test 25 (<code>run25/shine-facing-0.9.ply</code>). No pale patches, no flecks beside the eye, and SHARP's detail brightens and darkens with the view as the splat under it does, so the dark band of test 20 is nearly gone: a faint darker area from straight behind. SHARP's detail only in a belt round the head at the cameras' height. The far eye still breaks."),
+    ("The same with more of the surface covered", "C1", "eight frames, gradient, front-facing 0.7", "preset gradient with --facing 0.7", "SHARP's detail all round the head, wide clean pieces, clean ears. Two known flaws: pale patches on the back of the helmet, and the far eye. The direction to keep working in. With front-facing 0.9 instead (test 20) the patches and the flecks on the face go; with shine at 0.7 (test 25, <code>run25/shine-facing-0.7.ply</code>) the dark mottling goes and pale scuffs stay."),
     ("One side matters most, the rest should still have detail", "C2", "eight frames, claim in turn, front-facing 0.7", "preset claim with --facing 0.7", "Very close to C1; the frame given first keeps everything it holds. A little rougher on the fur than the gradient."),
     ("Nothing may be wrong anywhere", "A1", "the 360° splat alone", "no SHARP", "Softer, and none of the fusion's flaws."),
 ]
@@ -47,6 +47,8 @@ WORKS = [
         "One wide piece a frame, chosen by the line from the middle of the subject, not by which way each crease of the mesh faces (test 14).",
         "A <b>gradient</b> between frames and at SHARP's edge, by opacity (test 16, the user's idea).",
         "<b>Front-facing only</b>: a frame keeps what it looks at from the front; the rest is the trained splat's (test 17, the user's idea).",
+        "<b>Shine</b>: SHARP's Gaussians take the trained splat's spherical harmonics, so their colour changes with the view as the surface's does; from their own frame's camera nothing changes (test 25).",
+        "<b>Measuring before curing.</b> The same points of the subject in two frames of the video said in one run what three guessed cures had not (test 24).",
     ]),
     ("Doesn't", [
         "SHARP as it comes, scaled onto the splat: smears and streaks from any other angle (test 7).",
@@ -54,10 +56,11 @@ WORKS = [
         "Hard edges between frames: flecks at every join (tests 14, 16).",
         "Letting frames fill small holes in each other's pieces: scraps seen from far to the side look worse than the trained splat underneath (test 16).",
         "<b>More frames.</b> Sixteen instead of eight: more joins and more flecks at front-facing 0.7; at 0.9 no gain on the helmet, and the near eye breaks too (test 20).",
+        "For the dark band: a cross-fade of the trained splat under SHARP, a piece whole in its middle, a second tone match of what is kept (tests 21, 23). Each frame's piece was right from its own camera all along.",
         "A check that assumed one SHARP Gaussian a pixel: there is one every few pixels (test 15, a mistake in the code).",
     ]),
     ("Not solved", [
-        "Pale patches on the back of the helmet with eight frames. Test 18 found the cause: a frame's SHARP layer seen from 45° off its own angle, which dark shiny leather does not forgive. The back frame alone is clean from the back; each neighbour alone is patchy from there. Test 20: a stricter front-facing rule (0.9) clears them, and leaves SHARP only in a belt at the camera's height, darker and mottled on the helmet against the trained splat above it, with an edge that shows. Why it is darker is not known.",
+        "Pale patches on the back of the helmet with eight frames. Test 18 found the cause: a frame's SHARP layer seen from 45° off its own angle, which dark shiny leather does not forgive. The back frame alone is clean from the back; each neighbour alone is patchy from there. Test 20: a stricter front-facing rule (0.9) clears them and leaves SHARP only in a belt at the camera's height. With shine (test 25) that belt is no longer a dark band, but from straight behind it is still 7% darker than the trained splat (it was 12%), and at 0.7 pale scuffs stay.",
         "An eye shared by two frames. The iris sits under a clear dome, so each frame sees it at a different place on the surface.",
         "On the face, one frame is still a little cleaner than eight.",
     ]),
@@ -69,18 +72,20 @@ STEPS = [
     ("Throw away what isn't the visible surface", "Outside the outline in this frame or any other, nearly transparent, too large, far from the surface, on a surface seen from the side, SHARP's hidden second layer, backdrop-coloured."),
     ("Lay it flat, as a shell", "The Gaussians lie flat on the mesh's faces, a little off the surface. The trained splat stays underneath, less what would reach through, so nothing is missing where SHARP has nothing."),
     ("Share the surface between frames", "Triangle by triangle of the mesh: a frame holds what it looks at from the front; where two hold the same triangle they share its opacity; at the edge of what a frame kept it fades into the trained splat."),
+    ("Let it change with the view", "A frame's colours are right from its own camera only. SHARP's Gaussians take the trained splat's spherical harmonics where they lie, and their own colour is set so that from their frame nothing changes."),
 ]
 
 NEXT = [
     "<b>One frame an eye.</b> Give each eye to the one frame that looks at it straightest, so no two frames share an eye.",
-    "<b>The dark band at front-facing 0.9.</b> Find why SHARP's layer is darker than the trained splat on the helmet (nearly all of the belt is where SHARP thins out into the trained splat), and whether a narrower fade or a tone match piece by piece cures it.",
+    "<b>What is left of the dark band.</b> From straight behind the belt is still 7% darker. Fit the harmonics to the neighbouring views instead of copying them. And shine with one frame (the shell preset), not tested.",
     "<b>Above and below the belt.</b> The orbit is level, so only a belt at the camera's height is looked at from the front. Detail higher and lower needs frames from higher and lower, or a looser rule there.",
     "<b>A second subject.</b> A video that is not generated; scores beside the pictures.",
 ]
 
 APP = [
-    ("Detail from SHARP", [("Off", "The 360° splat alone."), ("Front", "preset shell on the one frame named as the front (B1)."), ("All round", "preset gradient on frames spread round the subject (G1; C1 until test 20)."), ("Front first", "preset claim: the front frame keeps all it holds, the others what is left (C2).")]),
+    ("Detail from SHARP", [("Off", "The 360° splat alone."), ("Front", "preset shell on the one frame named as the front (B1)."), ("All round", "preset gradient on frames spread round the subject (H1; G1 until test 25, C1 until test 20)."), ("Front first", "preset claim: the front frame keeps all it holds, the others what is left (C2).")]),
     ("Frames", [("4, 8, 12, 16", "How many frames SHARP is run on, for All round and Front first. Eight and sixteen were tested; sixteen was no better (test 20).")]),
+    ("Shine with the view", [("on / off", "Under Advanced. On for All round and Front first: SHARP's detail changes with the viewing angle as the trained splat does (test 25).")]),
     ("Front frame", [("a number", "The frame that shows the subject's front, counted from 1. The host takes it first, then each time the frame farthest in angle from all taken so far.")]),
 ]
 

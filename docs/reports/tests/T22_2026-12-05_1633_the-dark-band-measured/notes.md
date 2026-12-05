@@ -4,7 +4,7 @@
 - **Where:** L40S (48 GB), Hugging Face Jobs, $1.80 an hour
 - **Code at:** `ddaac84`
 - **Cost:** about $0.10
-- **Verdict:** the cause found (a measurement, no new splat)
+- **Verdict:** measured; its reading was wrong (see tests 23 and 24)
 - **Files, full size:** `hf://buckets/kkshi91/gausify-orbit-runs/run22/`
 
 ## Tested
@@ -17,7 +17,7 @@ After test 21's wrong guess: what the two layers of a fused splat are by themsel
 
 ## Result
 
-**What is kept of SHARP is itself darker than the frame, on the helmet only.** In the belt on the back of the helmet (frame 00119, 97,117 pixels) SHARP's layer covers 98% of the view, so nothing shows through it; its own brightness is 0.248 where the frame has 0.319 and the trained splat 0.317: **22% darker**. The fused splat shows 0.292 there. Blending in linear light instead makes 0.254: the colour space is not it. Before test 21's fixes the numbers are the same (0.248 against 0.317). At 00114 the same (0.251 against 0.327). **On the face it is right**: SHARP's layer 0.407, the frame 0.403 (8 frames); 0.405 against 0.410 for the one-frame shell. So the three guesses fall: not see-through, not the missing trained splat under it, not the blending. What is left: the clean-up. SHARP's whole splat does show the frame's brightness (that is what its tone is matched on), and the clean-up then takes away its large, faint and floating Gaussians. On matt skin and fur they carry little; on glossy leather they carry the gloss, and what stays is the darker leather under it. The cure to try (test 23): match the tone a second time, on what is kept, shown by itself.
+**What is kept of SHARP is itself darker than the frame, on the helmet only.** In the belt on the back of the helmet (frame 00119, 97,117 pixels) SHARP's layer covers 98% of the view, so nothing shows through it; its own brightness is 0.248 where the frame has 0.319 and the trained splat 0.317: **22% darker**. The fused splat shows 0.292 there. Blending in linear light instead makes 0.254: the colour space is not it. Before test 21's fixes the numbers are the same (0.248 against 0.317). At 00114 the same (0.251 against 0.327). **On the face it is right**: SHARP's layer 0.407, the frame 0.403 (8 frames); 0.405 against 0.410 for the one-frame shell. So the three guesses fall: not see-through, not the missing trained splat under it, not the blending. What is left: the clean-up. SHARP's whole splat does show the frame's brightness (that is what its tone is matched on), and the clean-up then takes away its large, faint and floating Gaussians. On matt skin and fur they carry little; on glossy leather they carry the gloss, and what stays is the darker leather under it. The cure to try (test 23): match the tone a second time, on what is kept, shown by itself. **Corrected since:** the numbers stand, this reading does not. Test 23 showed that what is kept of each frame is as bright as the trained splat from its own camera; test 24, that the leather itself is a third brighter from 45° round, and that the dark part of the belt is the pieces of frames farther round, seen from here. It is gloss, but not gloss lost in the clean-up: gloss that SHARP's one colour a Gaussian cannot follow.
 
 ## Pictures
 
