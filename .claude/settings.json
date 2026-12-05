@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__Hugging_Face__hf_fs",
+      "mcp__Hugging_Face__hf_fs_write",
+      "mcp__Hugging_Face__hf_jobs",
+      "mcp__Hugging_Face__create_repo",
+      "mcp__Hugging_Face__hub_repo_details",
+      "mcp__Hugging_Face__hf_whoami"
+    ]
+  }
+}
