@@ -1,14 +1,15 @@
 #!/usr/bin/env node
-// Stand-in for host/cutout.py, host/poses.py and host/mesh.py, for developing and testing
+// Stand-in for host/cutout.py, host/poses.py, host/mesh.py and host/sharp_fuse.py's stage, for developing and testing
 // the host without a GPU or the Python packages (`node host/server.mjs
 // --fake`): speaks their output protocol and writes files of the right
 // names, with made-up contents.
 //
 //   node host/fake-stage.mjs cutout|poses|mesh <project files> [--triangles N]
+//   node host/fake-stage.mjs sharp <project files> [--frames N] [--front-frame F] [--preset P] [settings]
 //
 // FAKE_STEP_MS: delay per image (default 20). FAKE_FAIL=1: dies midway.
 
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, parse } from "node:path";
 
 const [kind, data] = process.argv.slice(2);
@@ -75,6 +76,34 @@ if (kind === "cutout") {
   say({ t: "progress", phase: "writing", i: 1, n: 1 });
   const asked = process.argv.indexOf("--triangles");
   say({ t: "result", vertices: 4, triangles: 4, frames: masks, points: 1000, openEdges: 0, asked: asked > 0 ? Number(process.argv[asked + 1]) : null, backend: "stand-in · host" });
+} else if (kind === "sharp") {
+  // The trained splat with a line added: which frames SHARP "saw", and how.
+  const given = process.argv.slice(4);
+  const value = (flag, otherwise) => (given.includes(flag) ? given[given.indexOf(flag) + 1] : otherwise);
+  const stems = images.map((n) => parse(n).name).filter((s) => existsSync(join(data, "masks", `${s}.png`)));
+  const count = Math.min(stems.length, Number(value("--frames", 8)));
+  const preset = value("--preset", count > 1 ? "gradient" : "shell");
+  const front = value("--front-frame", stems[0]);
+  const first = Math.max(0, stems.findIndex((s) => s === front || String(Number(s)) === String(Number(front))));
+  // Spread round the orbit from the front one, as the stage's are.
+  const frames = Array.from({ length: count }, (_, i) => stems[(first + Math.round((i * stems.length) / count)) % stems.length]);
+  say({ t: "log", line: `sharp: a stand-in, no model; preset ${preset}, ${count} of ${stems.length} frames: ${frames.join(", ")}` });
+  for (const [i] of frames.entries()) {
+    await sleep(stepMs);
+    if (process.env.FAKE_FAIL && i === 1) {
+      console.error("torch.OutOfMemoryError: CUDA out of memory");
+      process.exit(1);
+    }
+    say({ t: "progress", phase: "sharp", i: i + 1, n: count });
+  }
+  say({ t: "progress", phase: "mesh", i: 1, n: 1 });
+  await sleep(stepMs);
+  say({ t: "progress", phase: "fuse", i: count, n: count });
+  mkdirSync(join(data, "sharp"), { recursive: true });
+  const fused = Buffer.concat([readFileSync(join(data, "splat.ply")), Buffer.from(`\n+ SHARP: ${preset}, ${frames.join(" ")}`)]);
+  writeFileSync(join(data, "sharp", "fused.ply"), fused);
+  say({ t: "progress", phase: "writing", i: 1, n: 1 });
+  say({ t: "result", preset, frames, settings: {}, asked: given, sharp: 1000 * count, trained: 5000, gaussians: 5000 + 1000 * count, bytes: fused.length, backend: "stand-in · host" });
 } else {
   console.error(`unknown stage "${kind}"`);
   process.exit(2);

@@ -2,9 +2,11 @@
 // host/poses.py, docs/host.md) instead of this browser: the frames go up
 // once, each stage runs there as a job on the same files, and what it made
 // comes back to be stored in the project as if it had been made here. A
-// polygon mesh of the trained splat (host/mesh.py) is made the same way.
+// polygon mesh of the trained splat (host/mesh.py) is made the same way, and
+// so is the trained splat with detail from SHARP (host/sharp_fuse.py).
 
 import type { MaskStats, ModelStats, Msg, TrainHost } from "../../../src/lib/api";
+import { sharpChanged, type SharpDetail } from "../../../src/lib/sharp.ts";
 import { TrainHostClient, type HostInfo } from "../../../src/lib/trainhost.ts";
 import { cancelled, explain, follow, openJob, syncFiles, type DatasetFiles, type HostSession } from "./remote-train.ts";
 
@@ -27,9 +29,9 @@ export async function hostStages(host: TrainHost, signal: AbortSignal, client = 
   }
 }
 
-/** A cutout, poses or mesh job from creation to its `done` event; the job
- *  stays on the host afterwards, holding the files for the next one. */
-async function runStage<K extends "cutout" | "poses" | "mesh">(
+/** A cutout, poses, mesh or sharp job from creation to its `done` event; the
+ *  job stays on the host afterwards, holding the files for the next one. */
+async function runStage<K extends "cutout" | "poses" | "mesh" | "sharp">(
   kind: K,
   options: object,
   files: DatasetFiles,
@@ -212,4 +214,56 @@ export async function meshRemote(
   rep.progress(1, { key: "host.downloading" });
   const ply = await client.download(jobId, "mesh/mesh.ply", signal);
   return { ply, stats: { vertices: done.vertices, triangles: done.triangles, frames: done.frames, openEdges: done.openEdges, backend: done.backend, seconds: done.seconds } };
+}
+
+/**
+ * The trained splat with detail from Apple's SHARP on it, made on the host's
+ * GPU (host/sharp_fuse.py): SHARP makes a splat of a few frames round the
+ * subject, each is wrapped onto a mesh of the trained splat and cleaned up,
+ * and the trained splat stays underneath. Research use only: SHARP's model's
+ * licence.
+ * @param splat the trained splat, in the frame of `model`
+ * @param frames the project's frames, by file name ("00001.jpg")
+ * @param model the project's COLMAP model ("cameras.bin", "images.bin", …)
+ * @param masks the project's masks ("00001.png"): the subject's cutout
+ * @returns the fused splat, a .ply with the trained splat's own properties
+ */
+export async function sharpRemote(
+  splat: Blob,
+  frames: DatasetFiles,
+  model: DatasetFiles,
+  masks: DatasetFiles,
+  detail: SharpDetail,
+  host: TrainHost,
+  session: HostSession,
+  rep: StageReport,
+  signal: AbortSignal,
+  client = new TrainHostClient(host),
+  retryForMs?: number,
+): Promise<{ ply: Blob; stats: { preset: string; frames: string[]; sharp: number; trained: number; gaussians: number; backend: string; seconds: number } }> {
+  const stages = (await client.info(signal).catch((e) => Promise.reject(signal.aborted ? cancelled() : explain(e, host)))).stages;
+  if (!stages?.sharp) throw new Error("this training host is from before it could add SHARP's detail: update it (git pull, pnpm host:setup --sharp)");
+  if (!stages.sharp.ok) throw new Error(`the training host can't add SHARP's detail yet: ${stages.sharp.detail}`);
+  const names = await frames.list();
+  if (!names.length) throw new Error("the project has no frames");
+  const front = names[Math.min(names.length, Math.max(1, Math.round(detail.frontFrame))) - 1];
+  const files: DatasetFiles = {
+    list: async () => ["splat.ply", ...names.map((n) => `images/${n}`), ...(await model.list()).map((n) => `sparse/0/${n}`), ...(await masks.list()).map((n) => `masks/${n}`)],
+    read: async (p) => (p === "splat.ply" ? splat : p.startsWith("images/") ? frames.read(p.slice("images/".length)) : p.startsWith("sparse/0/") ? model.read(p.slice("sparse/0/".length)) : masks.read(p.slice("masks/".length))),
+  };
+  // As for a mesh: the project's model has the refined cameras already.
+  // sharp/ stays: SHARP's splat of each frame and the mesh are kept there,
+  // so another preset on the same splat takes the fusion alone.
+  const prune = ["images/", "sparse/", "masks/", "cameras_refined.json"];
+  const options = { preset: detail.preset, frames: detail.frames, frontFrame: front.replace(/\.[^.]+$/, ""), settings: sharpChanged(detail) };
+  const { jobId, done } = await runStage("sharp", options, files, prune, host, session, rep, signal, client, (phase, i, n) => {
+    if (phase === "sharp") rep.progress((0.6 * i) / Math.max(n, 1), { key: "sharp.predicting", args: { i, n } });
+    else if (phase === "mesh") rep.progress(0.6 + (0.1 * i) / Math.max(n, 1), { key: "sharp.mesh" });
+    else if (phase === "fuse") rep.progress(0.7 + (0.25 * i) / Math.max(n, 1), { key: "sharp.fusing", args: { i, n } });
+    else rep.progress(0.97, { key: "sharp.writing" });
+  }, retryForMs);
+  rep.progress(1, { key: "host.downloading" });
+  const ply = await client.download(jobId, "sharp/fused.ply", signal);
+  if (ply.size !== done.bytes) throw new Error(`the host made a splat of ${done.bytes} bytes and sent ${ply.size}`);
+  return { ply, stats: { preset: done.preset, frames: done.frames, sharp: done.sharp, trained: done.trained, gaussians: done.gaussians, backend: done.backend, seconds: done.seconds } };
 }

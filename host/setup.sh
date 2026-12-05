@@ -7,6 +7,8 @@
 #   pnpm host:setup --brush      only native Brush (Vulkan)
 #   pnpm host:setup --gsplat     only gsplat (CUDA)
 #   pnpm host:setup --app        only the app the host serves (dist-web)
+#   pnpm host:setup --sharp      Apple's SHARP in host/.sharp, for "Detail from SHARP" (never set up
+#                                unless asked for: its model is licensed for research use only)
 #   pnpm host:setup --check      only report what is there and what is missing
 #   pnpm host:setup --apt        also install the missing system packages (sudo apt-get)
 #
@@ -21,19 +23,20 @@
 set -u
 cd "$(dirname "$0")/.."
 
-want_brush=0 want_gsplat=0 want_app=0 check_only=0 use_apt=0
+want_brush=0 want_gsplat=0 want_app=0 want_sharp=0 check_only=0 use_apt=0
 for arg in "$@"; do
   case "$arg" in
     --brush) want_brush=1 ;;
     --gsplat) want_gsplat=1 ;;
     --app) want_app=1 ;;
+    --sharp) want_sharp=1 ;;
     --check) check_only=1 ;;
     --apt) use_apt=1 ;;
     *) echo "unknown option $arg (see the top of host/setup.sh)"; exit 2 ;;
   esac
 done
 # Nothing chosen: everything.
-if [ $((want_brush + want_gsplat + want_app)) = 0 ]; then want_brush=1 want_gsplat=1 want_app=1; fi
+if [ $((want_brush + want_gsplat + want_app + want_sharp)) = 0 ]; then want_brush=1 want_gsplat=1 want_app=1; fi
 
 if [ -t 1 ]; then G=$'\e[32m' R=$'\e[31m' Y=$'\e[33m' B=$'\e[1m' N=$'\e[0m'; else G= R= Y= B= N=; fi
 ok()   { echo "  ${G}✓${N} $*"; }
@@ -112,6 +115,9 @@ if has g++; then :; else miss "g++ (compiles gsplat's CUDA code)"; apt_missing+=
 if ldconfig -p 2>/dev/null | grep -q 'libSM\.so\.6'; then :; else note "X11 client libraries missing: only COLMAP needs them (the camera poses on the host)"; apt_missing+=(libsm6 libice6 libx11-6 libxext6); fi
 if ldconfig -p 2>/dev/null | grep -q 'libEGL\.so\.1'; then :; else note "EGL, OpenGL and OpenMP libraries missing: only Open3D needs them (a mesh on the host)"; apt_missing+=(libegl1 libgl1 libgomp1); fi
 if [ -x host/.venv/bin/python ]; then ok "host/.venv exists"; else note "host/.venv not created yet"; fi
+
+section "SHARP (optional, research use only)"
+if [ -x host/.sharp/venv/bin/python ]; then ok "host/.sharp exists"; else note "not set up: pnpm host:setup --sharp (Detail from SHARP, on top of the gsplat set-up)"; fi
 
 # ---------- system packages ----------
 
@@ -273,6 +279,51 @@ if [ $want_gsplat = 1 ]; then
         echo "$out" | tail -n 12 | sed 's/^/      /'
         failed+=("gsplat")
       fi
+    fi
+  fi
+fi
+
+# ---------- SHARP ----------
+
+if [ $want_sharp = 1 ]; then
+  section "Setting up SHARP"
+  echo "  Apple's SHARP makes a detailed splat from one photo; the host lays it on the splat trained"
+  echo "  from the video (host/sharp_fuse.py). Its model may be used for research only: the licence is"
+  echo "  host/.sharp/ml-sharp/LICENSE_MODEL once this has run, and what is made with it falls under it."
+  sharp_py=host/.sharp/venv/bin/python
+  mkdir -p host/.sharp
+  if ! has git; then
+    miss "git isn't installed"
+    failed+=("SHARP")
+  elif [ ! -d host/.sharp/ml-sharp/.git ] && ! git clone -q --depth 1 https://github.com/apple/ml-sharp host/.sharp/ml-sharp; then
+    miss "couldn't fetch github.com/apple/ml-sharp"
+    failed+=("SHARP")
+  else
+    # SHARP is written for Python 3.13, in an environment of its own (its
+    # PyTorch isn't gsplat's). uv fetches that Python when the machine has
+    # none; without uv, a python3.13 already here does.
+    uv_bin=$(command -v uv || true)
+    if [ -z "$uv_bin" ] && [ -x host/.venv/bin/python ] && host/.venv/bin/python -m pip install -q uv >/dev/null 2>&1; then uv_bin=$PWD/host/.venv/bin/uv; fi
+    if [ -n "$uv_bin" ]; then
+      { [ -x $sharp_py ] || "$uv_bin" venv -q --python 3.13 host/.sharp/venv; } && (cd host/.sharp/ml-sharp && "$uv_bin" pip install -q --python ../venv/bin/python -r requirements.txt) || failed+=("SHARP")
+    elif has python3.13; then
+      { [ -x $sharp_py ] || python3.13 -m venv host/.sharp/venv; } && (cd host/.sharp/ml-sharp && ../venv/bin/python -m pip install -q -r requirements.txt) || failed+=("SHARP")
+    else
+      miss "neither uv nor python3.13 is here: pnpm host:setup --gsplat first (it brings uv), or install uv (https://docs.astral.sh/uv)"
+      failed+=("SHARP")
+    fi
+    if [ -x $sharp_py ] && out=$($sharp_py -c 'import sharp, torch; print("torch", torch.__version__, "on the GPU" if torch.cuda.is_available() else "on the CPU: no CUDA device seen, it will be slow")' 2>&1); then
+      ok "SHARP with $(echo "$out" | tail -n1)"
+      echo "  Fetching SHARP's model (a few GB, once)…"
+      if $sharp_py -c 'import torch; from sharp.cli.predict import DEFAULT_MODEL_URL as u; torch.hub.load_state_dict_from_url(u, progress=False)' >/dev/null 2>&1; then
+        ok "the model is in ~/.cache/torch/hub/checkpoints"
+      else
+        note "the model didn't download; the first job fetches it"
+      fi
+    else
+      miss "SHARP doesn't import:"
+      echo "${out:-}" | tail -n 6 | sed 's/^/      /'
+      failed+=("SHARP")
     fi
   fi
 fi

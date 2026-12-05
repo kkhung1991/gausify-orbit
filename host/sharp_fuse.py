@@ -430,6 +430,9 @@ def fuse_options(args):
                 raise SystemExit(f"--preset is one of: {', '.join(PRESETS)}")
             options.update(PRESETS[args[i + 1]][1])
             i += 2
+        elif args[i].startswith("--no-") and known.get("--" + args[i][5:], (None, None))[1] is bool:
+            given[known["--" + args[i][5:]][0]] = False  # a preset's switch, turned off
+            i += 1
         elif args[i] in known:
             name, kind = known[args[i]]
             given[name] = True if kind is bool else kind(args[i + 1])
@@ -1026,7 +1029,6 @@ def stage(argv, rasterize=None, device=None):
     are for tests without a GPU."""
     import argparse
     import subprocess
-    import time
 
     import train_gsplat as tg
 
@@ -1041,7 +1043,6 @@ def stage(argv, rasterize=None, device=None):
     parser.add_argument("--sharp-python", default=os.path.join(HERE, ".sharp", "venv", "bin", "python"), help="the Python of SHARP's own environment")
     args = parser.parse_args(rest)
     data, out = args.data, args.out or os.path.join(args.data, "sharp")
-    began = time.time()
     NOTE[0] = lambda line: tg.say(t="log", line=line)
     preset = argv[argv.index("--preset") + 1] if "--preset" in argv else ("gradient" if args.frames > 1 else "shell")
     options = {**PRESETS[preset][1], **given}
@@ -1122,7 +1123,8 @@ def stage(argv, rasterize=None, device=None):
         from gsplat.rendering import rasterization as rasterize
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     mesh_path = os.path.join(out, "mesh.ply")
-    mesh_stamp = stamp(splat, dict(triangles=max(1000, args.triangles)))
+    # ... as long as its cameras and the masks it was cut with are the same ones.
+    mesh_stamp = stamp(splat, dict(triangles=max(1000, args.triangles), cameras=os.stat(os.path.join(data, "sparse", "0", "images.bin")).st_mtime_ns, masks=max(os.stat(os.path.join(data, "masks", n)).st_mtime_ns for n in os.listdir(os.path.join(data, "masks")))))
     if fresh(mesh_path, mesh_stamp):
         note("sharp: the mesh of this trained splat is here from before")
     else:
@@ -1148,7 +1150,7 @@ def stage(argv, rasterize=None, device=None):
     pairs = [(os.path.join(out, "pred", stem + ".ply"), os.path.join(data, "masks", stem + ".png")) for stem in stems]
     made = fuse(*pairs[0], splat, out, data, masks=os.path.join(data, "masks"), mesh=mesh_path, rasterize=rasterize, device=device, more=pairs[1:], progress=lambda i, n: tg.say(t="progress", phase="fuse", i=i, n=n), **options)
     tg.say(t="progress", phase="writing", i=1, n=1)
-    tg.say(t="result", preset=preset, frames=stems, settings=options, bytes=os.path.getsize(os.path.join(out, "fused.ply")), took=round(time.time() - began, 1), backend=f"SHARP · gsplat · {device} · host", **made)
+    tg.say(t="result", preset=preset, frames=stems, settings=options, bytes=os.path.getsize(os.path.join(out, "fused.ply")), backend=f"SHARP · gsplat · {device} · host", **made)
 
 
 def main(argv=None):

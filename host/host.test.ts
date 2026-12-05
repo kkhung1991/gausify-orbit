@@ -3,7 +3,7 @@
 // trainer (no GPU needed), through the same client the app uses.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,8 @@ import { after, before, test } from "node:test";
 import type { TrainHost, TrainOptions } from "../src/lib/api.ts";
 import { defaultTrainHost, parseRefinedPoses, parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
 import type { TrainEvents } from "../web/src/brush.ts";
-import { cutoutRemote, hostStages, meshRemote, posesRemote } from "../web/src/host/remote-stages.ts";
+import { cutoutRemote, hostStages, meshRemote, posesRemote, sharpRemote } from "../web/src/host/remote-stages.ts";
+import { SHARP_PRESETS, sharpChanged, sharpSettings, sharpTag } from "../src/lib/sharp.ts";
 import { joined, syncFiles, trainRemote, type DatasetFiles, type HostSession } from "../web/src/host/remote-train.ts";
 import { writeMeshGlb } from "../web/src/mesh/glb.ts";
 import { readMeshPly } from "../web/src/mesh/ply.ts";
@@ -19,7 +20,7 @@ import { trainConfig } from "../web/src/pipeline/train-config.ts";
 import { replacePoses, rewriteImages } from "../web/src/sfm/colmap.ts";
 import { GpuPool, parseNvidiaSmi, pciTag, pinEnv } from "./gpus.mjs";
 import { createHost } from "./server.mjs";
-import { alphaArgs, brushArgs, cutoutArgs, gsplatArgs, gsplatIgnored, meshArgs, parseBrushLine, parseGsplatLine, posesArgs, posesIgnored } from "./trainers.mjs";
+import { alphaArgs, brushArgs, cutoutArgs, gsplatArgs, gsplatIgnored, meshArgs, parseBrushLine, parseGsplatLine, posesArgs, posesIgnored, sharpArgs } from "./trainers.mjs";
 
 const SMI = `0, NVIDIA GeForce RTX 4090, GPU-11111111-2222-3333-4444-555555555555, 00000000:01:00.0, 24564, 512
 1, NVIDIA GeForce RTX 4090, GPU-66666666-7777-8888-9999-aaaaaaaaaaaa, 00000000:41:00.0, 24564, 3
@@ -137,6 +138,14 @@ test("the cutout and the poses become command lines over the project's files", (
   assert.deepEqual(meshArgs("mesh.py", "/w/files", { triangles: 50_000 }), ["mesh.py", "/w/files", "--triangles", "50000"]);
   assert.deepEqual(meshArgs("mesh.py", "/w/files", {}).slice(2), ["--triangles", "200000"]);
   assert.deepEqual(meshArgs("mesh.py", "/w/files", { triangles: 5 }).slice(2), ["--triangles", "1000"]);
+  // SHARP's detail: the stage's own choices, then the fusion's settings, each within its range.
+  assert.deepEqual(sharpArgs("sharp_fuse.py", "/w/files", {}), ["sharp_fuse.py", "stage", "/w/files", "--frames", "8", "--triangles", "200000"]);
+  assert.deepEqual(
+    sharpArgs("sharp_fuse.py", "/w/files", { preset: "claim", frames: 16, frontFrame: "00031", settings: { facing: 0.9, lift: 9, edge: 2.6, claim: false, nonsense: 1, blend: "wide" } }, "/sharp/python").slice(3),
+    ["--frames", "16", "--triangles", "200000", "--front-frame", "00031", "--preset", "claim", "--lift", "0.05", "--edge", "3", "--facing", "0.9", "--no-claim", "--sharp-python", "/sharp/python"],
+  );
+  assert.deepEqual(sharpArgs("s", "/w", { preset: "rm -rf", frames: 999, frontFrame: "--out", settings: { claim: true } }).slice(3), ["--frames", "32", "--triangles", "200000", "--claim"]);
+  assert.deepEqual(sharpArgs("s", "/w", { frames: 0, frontFrame: 12 }).slice(3), ["--frames", "1", "--triangles", "200000", "--front-frame", "12"]);
 });
 
 test("the stored setting survives bad data", () => {
@@ -207,8 +216,8 @@ test("the host reports its GPUs and which trainers are installed", async () => {
   assert.equal(info.backends.gsplat.ok, false);
   assert.equal(info.abandonAfterS, 600);
   // No Python here: the stand-ins answer for the stages.
-  assert.deepEqual(Object.keys(info.stages ?? {}).sort(), ["alpha", "cutout", "mesh", "poses"]);
-  assert.ok(info.stages?.cutout?.ok && info.stages.poses?.ok && info.stages.mesh?.ok);
+  assert.deepEqual(Object.keys(info.stages ?? {}).sort(), ["alpha", "cutout", "mesh", "poses", "sharp"]);
+  assert.ok(info.stages?.cutout?.ok && info.stages.poses?.ok && info.stages.mesh?.ok && info.stages.sharp?.ok);
   assert.deepEqual(await hostStages(fake(), new AbortController().signal), info.stages);
   assert.equal(await hostStages({ ...fake(), url: "http://127.0.0.1:1" }, new AbortController().signal), null);
 });
@@ -507,6 +516,88 @@ test("a mesh job needs the cameras and the trained splat, and a host that builds
     await client.remove(session.job!);
   } finally {
     delete process.env.FAKE_FAIL;
+  }
+});
+
+test("SHARP's detail on the host: frames, masks, cameras and splat up, the fused splat back", async () => {
+  const session: HostSession = {};
+  const client = new Counting();
+  const frames = blobs([0, 1, 2, 3, 4, 5].map((i) => ({ name: `0000${i}.jpg`, data: bytes(`frame ${i}`) })));
+  const masks = blobs([0, 1, 2, 3, 4, 5].map((i) => ({ name: `0000${i}.png`, data: bytes(`mask ${i}`) })));
+  const model = blobs(["cameras.bin", "images.bin", "points3D.bin"].map((name) => ({ name, data: bytes(name) })));
+  const made = stageReport();
+  // The third frame shows the front; one setting is the preset's own and isn't sent, one is changed.
+  const detail = { preset: "gradient" as const, frames: 3, frontFrame: 3, settings: { facing: 0.9, lift: 0.004 } };
+  const { ply, stats } = await sharpRemote(bytes("ply\nthe trained splat"), frames, model, masks, detail, fake(), session, made.rep, none(), client);
+  assert.equal(client.sent.length, 1 + 6 + 3 + 6);
+  assert.equal(await ply.text(), "ply\nthe trained splat\n+ SHARP: gradient, 00002 00004 00000");
+  assert.deepEqual({ ...stats, seconds: 0 }, { preset: "gradient", frames: ["00002", "00004", "00000"], sharp: 3000, trained: 5000, gaussians: 8000, backend: "stand-in · host", seconds: 0 });
+  for (const key of ["sharp.predicting", "sharp.mesh", "sharp.fusing", "sharp.writing", "host.downloading"]) assert.ok(made.seen.keys.includes(key), `${key} in ${made.seen.keys.join()}`);
+  const files = [...host.spaces.values()][0].dir;
+  const job = [...host.jobs.values()].find((j) => j.kind === "sharp")!;
+  assert.deepEqual(job.options, { preset: "gradient", frames: 3, frontFrame: "00002", settings: { facing: 0.9 } });
+  assert.ok(existsSync(join(files, "sharp", "fused.ply")));
+
+  // Another preset on the same project: nothing is uploaded again, and what the host kept in sharp/ stays.
+  client.sent = [];
+  const again = await sharpRemote(bytes("ply\nthe trained splat"), frames, model, masks, { preset: "shell", frames: 1, frontFrame: 99, settings: {} }, fake(), session, stageReport().rep, none(), client);
+  assert.deepEqual(client.sent, []);
+  assert.deepEqual(again.stats.frames, ["00005"]);
+  await client.remove(session.job!);
+});
+
+test("a sharp job needs the splat, the masks and the frames, and a host with SHARP", async () => {
+  const client = new TrainHostClient({ url, token: TOKEN });
+  const { id } = await client.openJob({ kind: "sharp", backend: "fake", gpu: "auto", masked: false, options: { preset: "gradient", frames: 8 }, brushConfig: {} });
+  await client.upload(id, "sparse/0/images.bin", bytes("i"));
+  await assert.rejects(client.start(id), /no splat\.ply/);
+  await client.upload(id, "splat.ply", bytes("ply"));
+  await assert.rejects(client.start(id), /no masks/);
+  await client.upload(id, "masks/00000.png", bytes("m"));
+  await assert.rejects(client.start(id), /no images/);
+  await client.remove(id);
+  const older = new (class extends TrainHostClient {
+    override async info(signal?: AbortSignal) {
+      const info = await super.info(signal);
+      return { ...info, stages: { cutout: info.stages!.cutout, mesh: info.stages!.mesh } };
+    }
+  })({ url, token: TOKEN });
+  const none6 = blobs([]);
+  await assert.rejects(sharpRemote(bytes("ply"), none6, none6, none6, { preset: "shell", frames: 1, frontFrame: 1, settings: {} }, fake(), {}, stageReport().rep, none(), older), /from before it could add SHARP's detail/);
+  const without = new (class extends TrainHostClient {
+    override async info(signal?: AbortSignal) {
+      const info = await super.info(signal);
+      return { ...info, stages: { ...info.stages, sharp: { ok: false, detail: 'SHARP isn\'t installed here: run "pnpm host:setup --sharp"' } } };
+    }
+  })({ url, token: TOKEN });
+  await assert.rejects(sharpRemote(bytes("ply"), none6, none6, none6, { preset: "shell", frames: 1, frontFrame: 1, settings: {} }, fake(), {}, stageReport().rep, none(), without), /can't add SHARP's detail yet: SHARP isn't installed here/);
+  process.env.FAKE_FAIL = "1";
+  try {
+    const frames = blobs([0, 1].map((i) => ({ name: `0000${i}.jpg`, data: bytes(`frame ${i}`) })));
+    const masks = blobs([0, 1].map((i) => ({ name: `0000${i}.png`, data: bytes(`mask ${i}`) })));
+    const session: HostSession = {};
+    await assert.rejects(sharpRemote(bytes("ply"), frames, blobs([{ name: "images.bin", data: bytes("i") }]), masks, { preset: "gradient", frames: 2, frontFrame: 1, settings: {} }, fake(), session, stageReport().rep, none()), /sharp on the host failed: .*exited with code 1[\s\S]*CUDA out of memory/);
+    await client.remove(session.job!);
+  } finally {
+    delete process.env.FAKE_FAIL;
+  }
+});
+
+test("SHARP's presets: what is sent is only what differs from the preset", () => {
+  assert.deepEqual(sharpChanged({ preset: "gradient", settings: { facing: 0.7, blend: 0.2, claim: false } }), { blend: 0.2 });
+  assert.equal(sharpSettings({ preset: "claim", settings: { facing: 0.9 } }).facing, 0.9);
+  assert.equal(sharpSettings({ preset: "claim", settings: {} }).claim, true);
+  assert.equal(SHARP_PRESETS.shell.blend, 0);
+  assert.equal(sharpTag({ preset: "gradient", frames: 8, frontFrame: 1, settings: {} }), "sharp-gradient-8f");
+  assert.equal(sharpTag({ preset: "gradient", frames: 16, frontFrame: 1, settings: { facing: 0.9 } }), "sharp-gradient-16f-custom");
+  // The presets are host/sharp_fuse.py's own: its PRESETS, read from the script.
+  const script = readFileSync(new URL("./sharp_fuse.py", import.meta.url), "utf8");
+  const names: Record<string, string> = { side_on: "sideOn" };
+  for (const [preset, values] of Object.entries(SHARP_PRESETS)) {
+    const said = new RegExp(`"${preset}": \\(\\s*"[^"]*",\\s*dict\\(([^)]*)\\)`).exec(script)?.[1];
+    assert.ok(said, `${preset} in sharp_fuse.py`);
+    const theirs = Object.fromEntries(said.split(",").map((pair) => pair.trim().split("=")).map(([k, v]) => [names[k] ?? k, v === "True" ? true : Number(v)]));
+    assert.deepEqual(sharpChanged({ preset: "shell", settings: values }), sharpChanged({ preset: "shell", settings: { ...SHARP_PRESETS.shell, ...theirs } }), preset);
   }
 });
 

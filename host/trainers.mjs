@@ -145,6 +145,51 @@ export function posesArgs(script, data, o) {
  * @param {Record<string, unknown>} o `triangles`: how many the mesh is
  *   brought down to
  */
+export const SHARP_PRESETS = ["shell", "gradient", "claim"];
+/** The fusion's numeric settings: the app's name → [flag, least, most, whole number]. */
+const SHARP_SETTINGS = {
+  lift: ["--lift", 0, 0.05],
+  sideOn: ["--side-on", 0, 0.95],
+  beyond: ["--beyond", 0.005, 0.5],
+  outside: ["--outside", 0, 1],
+  edge: ["--edge", 0, 64, true],
+  hidden: ["--hidden", 0, 1],
+  spill: ["--spill", 0, 1],
+  blend: ["--blend", 0, 1],
+  facing: ["--facing", 0, 0.99],
+  smooth: ["--smooth", 0.001, 0.5],
+  layers: ["--layers", 1, 64, true],
+  reach: ["--reach", 0, 64, true],
+  front: ["--front", 0, 1],
+};
+
+/**
+ * host/sharp_fuse.py's `stage` over the project's files (images/, masks/,
+ * sparse/0, splat.ply), writing sharp/fused.ply: SHARP's detail on the
+ * trained splat. Research use only: SHARP's model's licence.
+ * @param {Record<string, unknown>} o `preset` (shell, gradient or claim),
+ *   `frames` (how many SHARP is run on), `frontFrame` (the frame showing the
+ *   subject's front, by name or number), `triangles` (of the mesh SHARP is
+ *   wrapped onto) and `settings`: the fusion's own, each one beside a
+ *   preset winning over it
+ * @param {string} [sharpPython] the Python of SHARP's environment
+ */
+export function sharpArgs(script, data, o, sharpPython) {
+  const args = [script, "stage", data, "--frames", String(Math.min(32, Math.max(1, Math.round(num(o.frames, 8))))), "--triangles", String(Math.min(2_000_000, Math.max(1000, Math.round(num(o.triangles, 200_000)))))];
+  const front = typeof o.frontFrame === "number" ? String(Math.round(o.frontFrame)) : o.frontFrame;
+  if (typeof front === "string" && /^[\w.-]{1,64}$/.test(front) && !front.startsWith("-")) args.push("--front-frame", front);
+  if (SHARP_PRESETS.includes(o.preset)) args.push("--preset", o.preset);
+  const s = o.settings && typeof o.settings === "object" ? o.settings : {};
+  for (const [key, [flag, least, most, whole]] of Object.entries(SHARP_SETTINGS)) {
+    if (typeof s[key] !== "number" || !Number.isFinite(s[key])) continue;
+    const v = Math.min(most, Math.max(least, s[key]));
+    args.push(flag, String(whole ? Math.round(v) : v));
+  }
+  if (typeof s.claim === "boolean") args.push(s.claim ? "--claim" : "--no-claim");
+  if (sharpPython) args.push("--sharp-python", sharpPython);
+  return args;
+}
+
 export function meshArgs(script, data, o) {
   return [script, data, "--triangles", String(Math.min(2_000_000, Math.max(1000, Math.round(num(o.triangles, 200_000)))))];
 }

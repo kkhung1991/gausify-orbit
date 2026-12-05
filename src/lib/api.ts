@@ -1,3 +1,5 @@
+import type { SharpDetail } from "./sharp";
+
 export type Stage = "frames" | "masks" | "poses" | "train";
 export const STAGES: Stage[] = ["frames", "masks", "poses", "train"];
 
@@ -352,11 +354,16 @@ export interface ExportOptions {
   /** Mesh: build it on the training host's GPU (host/mesh.py) instead of
    *  this browser: seconds, vertex colours, no fine-tune of the splat. */
   meshOnHost?: boolean;
-  /** The training host `meshOnHost` means; set when the export starts. */
+  /** Splats (sog, ply): detail from Apple's SHARP laid on the trained splat
+   *  first, on the training host (host/sharp_fuse.py). Research use only. */
+  sharp?: SharpDetail | null;
+  /** The training host `meshOnHost` and `sharp` mean; set when the export starts. */
   trainHost?: TrainHost;
 }
 
 export interface ExportStats {
+  /** Set when SHARP's detail was laid on the splat first. */
+  sharp?: { preset: string; frames: number; gaussians: number };
   path: string;
   inputCount: number;
   /** After opacity pruning. */

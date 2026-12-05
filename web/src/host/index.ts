@@ -1,7 +1,8 @@
 // Web host: the app's commands, implemented in the browser (WebGPU, WASM,
 // OPFS), behind the `Host` interface the UI (src/) uses.
 
-import { IMAGE_EXT, PACKAGE_EXT, type Api, type Host, type InstallEvent, type JobEvent, type Tools } from "../../../src/lib/api";
+import { IMAGE_EXT, PACKAGE_EXT, type Api, type ExportStats, type Host, type InstallEvent, type JobEvent, type Tools } from "../../../src/lib/api";
+import { sharpTag } from "../../../src/lib/sharp";
 import { brushRuntime } from "../brush";
 import { probeVideo } from "../pipeline/frames";
 import { cachedModel, downloadModel, MODELS } from "../pipeline/segment";
@@ -26,13 +27,13 @@ import {
 } from "./files";
 import { applyUpdate, onUpdate } from "./update";
 import { hostSession, runJob } from "./job";
-import { meshRemote } from "./remote-stages";
+import { meshRemote, sharpRemote } from "./remote-stages";
 import { opfsFolder } from "./remote-train";
 import { maskPreview, previewIdle } from "./preview";
 import { packProject, pickPackageDest, unpackProject } from "./package";
 import { retouchApi } from "./retouch";
 import { maskSourceApi } from "./masksource";
-import { importFolder, importUrl, keepProjects, layout, openProject, projectFor, readState, saveState, setFramesRejected } from "./project";
+import { IMAGE_EXT as FRAME_FILE, importFolder, importUrl, keepProjects, layout, openProject, projectFor, readState, saveState, setFramesRejected } from "./project";
 
 const params = new URLSearchParams(location.search);
 let job: AbortController | null = null;
@@ -181,10 +182,38 @@ const api: Api = {
       await saveState(dir, { ...(await readState(dir)), lastExport: result });
       return result;
     }
-    const { name, bytes, stats } = await exportSplat(await readFile(l.finalPly), options, onProgress);
-    const path = `${l.exports}/${name}`;
+    let source: Blob = await readFile(l.finalPly);
+    let sharp: ExportStats["sharp"];
+    let progress = onProgress;
+    if (options.sharp && options.trainHost && options.trainHost.backend !== "browser") {
+      // SHARP's detail first, on the training host's GPU: the splat, the
+      // frames, their masks and the cameras go up, the fused splat comes
+      // back and is exported like the trained one. Research use only.
+      const remote = options.trainHost;
+      if (!(await readState(dir)).finalPly) throw new Error("the project has no trained splat yet");
+      if (!(await exists(`${l.model}/images.bin`))) throw new Error("the project has no camera poses");
+      if (!(await exists(l.masks))) throw new Error("SHARP's detail needs the subject's cutout: this project has no masks");
+      const { ply, stats } = await sharpRemote(
+        source,
+        opfsFolder(await dirAt(l.images), FRAME_FILE),
+        opfsFolder(await dirAt(l.model), /\.bin$/),
+        opfsFolder(await dirAt(l.masks), /\.png$/i),
+        options.sharp,
+        remote,
+        hostSession(remote.url, l.root),
+        { log: (line) => console.info(`[sharp] ${line}`), progress: (fraction, message) => onProgress({ fraction: 0.9 * fraction, message }) },
+        signal ?? new AbortController().signal,
+      );
+      console.info(`[sharp] ${stats.backend}: ${stats.sharp} of SHARP's Gaussians from ${stats.frames.length} frames (${stats.frames.join(", ")}) on ${stats.trained} of the trained splat's, in ${stats.seconds.toFixed(1)} s on the host`);
+      source = ply;
+      sharp = { preset: stats.preset, frames: stats.frames.length, gaussians: stats.sharp };
+      progress = (p) => onProgress({ ...p, fraction: 0.9 + 0.1 * p.fraction });
+    }
+    const { name, bytes, stats } = await exportSplat(source, options, progress);
+    // "splat_sharp-gradient-8f.sog": told apart from the trained splat's own export.
+    const path = `${l.exports}/${options.sharp && sharp ? name.replace(/^splat(_export(?=\.ply$))?/, `splat_${sharpTag(options.sharp)}`) : name}`;
     publish(path, await writeFile(path, bytes as BufferSource));
-    const result = { ...stats, path, seconds: (performance.now() - t0) / 1000 };
+    const result = { ...stats, ...(sharp ? { sharp } : {}), path, seconds: (performance.now() - t0) / 1000 };
     await saveState(dir, { ...(await readState(dir)), lastExport: result });
     return result;
   },

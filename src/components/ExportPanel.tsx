@@ -6,6 +6,7 @@ import { Field, NumField, Segmented, Select, Toggle } from "./fields";
 import { SharePanel } from "./SharePanel";
 import { savedShare, shareKey } from "../lib/share";
 import type { BulkExport } from "../lib/batch";
+import { SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, sharpChanged, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
 import { useI18n } from "../i18n";
 
 const STORE_KEY = "splatforge.export.v1";
@@ -32,7 +33,8 @@ interface Props {
   onPreview: (on: boolean) => void;
   /** Video framing, passed along with the share link. */
   frame: SceneFrame | null;
-  /** Where training runs: a host with a GPU can build the mesh too. */
+  /** Where training runs: a host with a GPU can build the mesh too, and add
+   *  SHARP's detail to the splat. */
   trainHost: TrainHost;
   /** Batch: "Export all" with these options; missing with a single item. */
   bulk?: {
@@ -76,8 +78,20 @@ export function ExportPanel(p: Props) {
   const mesh = opts.format === "glb";
   const remote = p.trainHost.backend !== "browser";
   const meshOnHost = mesh && remote && opts.meshOnHost === true;
-  /** The options as the export takes them: the host, when it builds the mesh. */
-  const resolved = (): ExportOptions => ({ ...opts, shDegree, meshOnHost, trainHost: meshOnHost ? p.trainHost : undefined });
+  // Detail from SHARP: for splats, on a training host. Research use only.
+  const sharp: SharpDetail | null = !mesh && remote ? (opts.sharp ?? null) : null;
+  const sharpChoice: SharpChoice | "off" = !sharp ? "off" : sharp.preset === "shell" ? "front" : sharp.preset === "gradient" ? "round" : "frontFirst";
+  const sharpValues = sharp ? sharpSettings(sharp) : null;
+  const setSharp = (patch: Partial<SharpDetail>) => sharp && set({ sharp: { ...sharp, ...patch } });
+  const setSharpValue = (patch: Partial<SharpSettings>) => sharp && setSharp({ settings: sharpChanged({ preset: sharp.preset, settings: { ...sharp.settings, ...patch } }) });
+  const chooseSharp = (choice: SharpChoice | "off") => {
+    if (choice === "off") return set({ sharp: null });
+    const { preset, frames } = SHARP_CHOICES[choice];
+    // The frames chosen before stay, between the two that go all round.
+    set({ sharp: { preset, frames: frames > 1 && sharp && sharp.frames > 1 ? sharp.frames : frames, frontFrame: opts.sharp?.frontFrame ?? 1, settings: {} } });
+  };
+  /** The options as the export takes them: the host, when it builds the mesh or adds SHARP's detail. */
+  const resolved = (): ExportOptions => ({ ...opts, shDegree, meshOnHost, sharp, trainHost: meshOnHost || sharp ? p.trainHost : undefined });
   const abort = useRef<AbortController | null>(null);
   const trained = info?.shDegree ?? 3;
   const shDegree = opts.shDegree != null && opts.shDegree < trained ? opts.shDegree : null;
@@ -193,6 +207,62 @@ export function ExportPanel(p: Props) {
             ]}
           />
         </Field>
+        {remote && (
+          <>
+            <Field label={te.sharp} hint={`${te.sharpHint} · ${te.sharpChoiceHints[sharpChoice]}`}>
+              <Segmented<SharpChoice | "off">
+                value={sharpChoice}
+                onChange={chooseSharp}
+                options={(["off", "front", "round", "frontFirst"] as const).map((value) => ({ value, label: te.sharpChoices[value], title: te.sharpChoiceHints[value] }))}
+              />
+            </Field>
+            {sharp && sharpValues && (
+              <>
+                <div className="grid2">
+                  {sharp.frames > 1 && (
+                    <Field label={te.sharpFrames} hint={te.sharpFramesHint}>
+                      <Select<number>
+                        value={sharp.frames}
+                        onChange={(frames) => setSharp({ frames })}
+                        options={[...new Set([...SHARP_FRAMES, sharp.frames])].sort((a, b) => a - b).map((n) => ({ value: n, label: String(n) }))}
+                      />
+                    </Field>
+                  )}
+                  <NumField label={te.sharpFront} hint={te.sharpFrontHint} value={sharp.frontFrame} min={1} step={1} onChange={(v) => setSharp({ frontFrame: Math.max(1, Math.round(v)) })} />
+                </div>
+                <p className="help">{te.sharpLicence}</p>
+                <details className="advanced">
+                  <summary>{te.sharpAdvanced}</summary>
+                  {SHARP_GROUPS.map((group) => (
+                    <div key={group.id}>
+                      <h3>{te.sharpGroups[group.id]}</h3>
+                      <div className="grid2">
+                        {group.fields.map((f) => (
+                          <NumField
+                            key={f.key}
+                            label={te.sharpFields[f.key][0]}
+                            hint={te.sharpFields[f.key][1]}
+                            value={sharpValues[f.key]}
+                            min={f.min}
+                            max={f.max}
+                            step={f.step}
+                            onChange={(v) => setSharpValue({ [f.key]: Math.min(f.max, Math.max(f.min, v)) })}
+                          />
+                        ))}
+                      </div>
+                      {group.id === "frames" && <Toggle label={te.sharpClaim} hint={te.sharpClaimHint} checked={sharpValues.claim} onChange={(claim) => setSharpValue({ claim })} />}
+                    </div>
+                  ))}
+                  {Object.keys(sharp.settings).length > 0 && (
+                    <button type="button" className="link" onClick={() => setSharp({ settings: {} })}>
+                      {te.sharpReset}
+                    </button>
+                  )}
+                </details>
+              </>
+            )}
+          </>
+        )}
           </>
         )}
       </fieldset>
@@ -204,7 +274,7 @@ export function ExportPanel(p: Props) {
           </div>
           <div className="export-status">
             <span className="help">{tm(progress.message)}…</span>
-            {mesh && (
+            {(mesh || sharp) && (
               <button className="btn-sm ghost" onClick={() => abort.current?.abort()}>
                 {te.cancel}
               </button>
@@ -215,9 +285,11 @@ export function ExportPanel(p: Props) {
         <button className="btn-sm export-run" onClick={run} disabled={busy}>
           {mesh
             ? te.runMesh(fmtCount(opts.meshTriangles ?? 50_000))
-            : estimate != null && opts.decimate > 0
-              ? te.runApprox(fmtCount(estimate))
-              : te.run}
+            : sharp
+              ? te.runSharp(sharp.frames)
+              : estimate != null && opts.decimate > 0
+                ? te.runApprox(fmtCount(estimate))
+                : te.run}
         </button>
       )}
 
@@ -317,6 +389,7 @@ export function ExportPanel(p: Props) {
             <span>{fmtDuration(last.seconds)}</span>
           </div>
           )}
+          {last.sharp && <p className="help">{te.sharpResult(fmtCount(last.sharp.gaussians), last.sharp.frames)}</p>}
           {!last.mesh && last.prunedCount < last.inputCount && (
             <p className="help">
               {te.pruned(fmtCount(last.inputCount - last.prunedCount), fmtCount(last.prunedCount - last.outputCount))}
