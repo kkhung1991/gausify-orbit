@@ -1,0 +1,95 @@
+#!/bin/bash
+# A video of docs/reports/data through the whole recipe on a rented GPU, as
+# the SHARP fusion tests ran it (docs/reports/tests): frames, cutout, camera
+# poses, training, mesh, SHARP on eight frames, the fusions, and sheets of
+# pictures. Everything worth keeping goes to /out/$RUN (a bucket mounted
+# there), the log to /out/$RUN.log.
+#
+#     V=2yd1dnp F=00000 RUN=run27-grey bash docs/reports/figures/subject_run.sh
+#
+# V: the video's folder in docs/reports/data. F: the frame (of 220, 00000 to
+# 00219) that shows the subject's front. Wants git, ffmpeg and the libraries
+# Open3D loads (libegl1 libgl1 libgomp1 libsm6 libice6 libx11-6 libxext6), a
+# CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
+: "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
+mkdir -p /work /out/$RUN; (while sleep 30; do cp /work/run.log /out/$RUN.log 2>/dev/null; done) &
+main() {
+set -o pipefail
+echo "job ${HF_JOB_ID:-unknown} on ${HF_JOB_FLAVOR:-?}: video $V, front frame $F"; date -u
+cd "$(dirname "$0")/../../.." || return 1; git log --oneline -3
+pip install -q uv 2>&1 | tail -1
+( bash host/setup.sh --sharp > /work/setup-sharp.log 2>&1; echo "setup --sharp ended with $? at $(date -u)" >> /work/setup-sharp.log ) &
+SHARP_SETUP=$!
+pip install -q gsplat pillow numpy 'onnxruntime-gpu[cuda,cudnn]<1.27' pycolmap-cuda12 'torch==2.5.1' open3d 2>&1 | grep -v WARNING | tail -2
+pip install -q --no-build-isolation 'git+https://github.com/rahul-goel/fused-ssim' 2>&1 | tail -1
+(python host/train_gsplat.py --self-test 2>&1 | tail -1) &
+SELF_TEST=$!
+python docs/reports/figures/video_dataset.py docs/reports/data/$V /work/v --frames 220 || return 1
+T0=$(date +%s); python host/cutout.py /work/v/images /work/v/masks 2>&1 | grep '"result"' | cut -c1-200
+[ "$(ls /work/v/masks | wc -l)" = 220 ] || { echo CUTOUT FAILED; return 1; }
+echo "=== cutout took $(( $(date +%s) - T0 )) s"
+wait $SELF_TEST
+T0=$(date +%s); timeout 1200 python host/poses.py /work/v --masks /work/v/masks --window 20 2>&1 | grep -v '"progress"' | tail -6 | cut -c1-400
+echo "=== poses took $(( $(date +%s) - T0 )) s"
+[ -f /work/v/sparse/0/images.bin ] || { echo POSES FAILED; return 1; }
+mkdir -p /out/$RUN/sparse; cp -r /work/v/sparse/0 /out/$RUN/sparse/
+python - <<PY
+import sys
+sys.path.insert(0, 'host')
+import train_gsplat as tg
+cams = tg.read_cameras('/work/v/sparse/0/cameras.bin'); images = tg.read_images('/work/v/sparse/0/images.bin')
+c = next(iter(cams.values()))
+import math
+print('registered', len(images), 'of 220; focal', round(c['fx'], 1), 'px of', c['width'], 'x', c['height'], ':', round(2 * math.degrees(math.atan(c['width'] / 2 / c['fx'])), 1), 'degrees across')
+PY
+T0=$(date +%s); python host/cutout.py --alpha /work/v/images /work/v/masks /work/a/images --rename /work/v/sparse/0 /work/a/sparse/0 | tail -1 | cut -c1-200
+echo "=== cut-out images took $(( $(date +%s) - T0 )) s"; T0=$(date +%s)
+python host/train_gsplat.py --data /work/a --out /work/o --steps 15000 --sh-degree 2 --max-splats 3000000 --max-resolution 1920 --ssim-weight 0.2 --export-every 5000 --eval-split-every 16 --strategy mcmc --masked --pose-opt 2>&1 | grep --line-buffered '"eval"\|"done"\|"dataset"\|Traceback\|Error' | stdbuf -oL cut -c1-400
+echo "=== training took $(( $(date +%s) - T0 )) s"
+[ -f /work/o/splat_15000.ply ] || { echo TRAINING FAILED; return 1; }
+mkdir -p /out/$RUN/train; cp /work/o/splat_15000.ply /work/o/cameras_refined.json /out/$RUN/train/
+TR=/work/o
+P=/work/proj; mkdir -p $P/sparse /work/d/sparse; cp -r /work/v/images $P/images; cp -r /work/v/masks $P/masks
+python docs/reports/figures/refined_model.py /work/v/sparse/0 $TR/cameras_refined.json $P/sparse/0 || return 1
+cp $TR/splat_15000.ply $P/splat.ply; cp -r /work/v/sparse/0 /work/d/sparse/0
+wait $SHARP_SETUP
+tail -1 /work/setup-sharp.log; [ -x host/.sharp/venv/bin/python ] || { echo "SHARP SETUP FAILED"; tail -30 /work/setup-sharp.log; return 1; }
+echo "=== set-up done"; date -u
+run() { name=$1; shift; echo "--- $name: $*"; T0=$(date +%s); rm -f $P/sharp/fused.ply; python -u host/sharp_fuse.py stage $P --front-frame $F --sharp-python $PWD/host/.sharp/venv/bin/python "$@" 2>&1 | grep -v '"progress"' | grep -v -i 'warn' | grep 'evened out\|fused.ply\|make way\|result\|rror\|SHARP isn\|mesh of\|triangles carry\|harmonics\|to match the trained\|Traceback\|line ' | cut -c1-900 | tail -40; [ -f $P/sharp/fused.ply ] || { echo "STAGE FAILED: $name"; return 1; }; cp $P/sharp/fused.ply /out/$RUN/$name.ply; echo "    $name took $(( $(date +%s) - T0 )) s"; }
+run shine --preset gradient --frames 8 || return 1
+cp $P/sharp/sharp_frames.ply /out/$RUN/which-frame.ply
+mkdir -p /out/$RUN/pred; cp $P/sharp/pred/* /out/$RUN/pred/ 2>/dev/null
+ls -la $P $P/sharp | cut -c1-120
+for m in $P/mesh.ply $P/mesh.obj $P/mesh.jpg $P/sharp/mesh.ply; do [ -f $m ] && cp $m /out/$RUN/; done
+run shine-even --preset gradient --frames 8 --even 36 || echo "the fusion with --even failed: the sheets go on without it"
+run shell-one-frame --preset shell --frames 1 || echo "the one-frame fusion failed"
+echo "=== fusions done"; date -u
+FOCAL=$(python -c "import sys; sys.path.insert(0,'host'); import train_gsplat as tg; c=list(tg.read_cameras('$P/sparse/0/cameras.bin').values())[0]; print(c['fx'])"); echo "focal $FOCAL"
+FRAMES=$(python - <<PY
+import os
+have = sorted(int(n[:-4]) for n in os.listdir('/out/$RUN/pred') if n.endswith('.ply'))
+front = int('$F')
+around = lambda a, b: min((a - b) % 220, (b - a) % 220)
+back = max(have, key=lambda s: around(s, front))
+after = lambda s: min((h for h in have if h != s), key=lambda h: (h - s) % 220)
+mid = lambda s: (s + ((after(s) - s) % 220) // 2) % 220
+print(' '.join(f'{s:05d}' for s in (front, (back - 5) % 220, mid(back), mid(front))))
+PY
+)
+echo "sheets from frames: $FRAMES (the front frame, 5 frames before the back one, and two half-way between frames SHARP was given)"
+for f in $FRAMES; do
+  [ -f /work/v/images/$f.png ] || { echo "no frame $f"; continue; }
+  S0=$P/sharp/pred/$f.ply
+  [ -f $S0 ] || { S0=/work/extra-$f.ply; host/.sharp/venv/bin/python -u host/sharp_fuse.py predict /work/v/images/$f.png $FOCAL $S0 2>&1 | tail -1 | cut -c1-200; }
+  [ -f $S0 ] || { echo "no SHARP splat of $f: no sheet"; continue; }
+  LABELS=("trained from the whole video=$TR" "8 frames, shine=/out/$RUN/shine.ply")
+  [ -f /out/$RUN/shine-even.ply ] && LABELS+=("8 frames, shine and even=/out/$RUN/shine-even.ply")
+  [ -f /out/$RUN/shell-one-frame.ply ] && LABELS+=("one frame (shell)=/out/$RUN/shell-one-frame.ply")
+  LABELS+=("which frame gave which part=/out/$RUN/which-frame.ply")
+  python host/sharp_fuse.py sheet /work/v/images/$f.png $S0 /out/$RUN/sheets-$f "${LABELS[@]}" --data /work/d 2>&1 | grep -v -i 'warn' | tail -2 | cut -c1-300
+done
+ls -la /out/$RUN /out/$RUN/sheets-* | cut -c1-120
+echo '=== END'; date -u
+}
+main 2>&1 | tee /work/run.log
+cp /work/run.log /out/$RUN.log; sync; sleep 15
