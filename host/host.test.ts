@@ -145,6 +145,7 @@ test("the cutout and the poses become command lines over the project's files", (
     ["--frames", "16", "--triangles", "200000", "--front-frame", "00031", "--preset", "claim", "--lift", "0.05", "--edge", "3", "--facing", "0.9", "--no-claim", "--sharp-python", "/sharp/python"],
   );
   assert.deepEqual(sharpArgs("s", "/w", { preset: "rm -rf", frames: 999, frontFrame: "--out", settings: { claim: true } }).slice(3), ["--frames", "32", "--triangles", "200000", "--claim"]);
+  assert.deepEqual(sharpArgs("s", "/w", { preset: "gradient", frames: 8, settings: { shine: false, tone: 0.1 } }).slice(3), ["--frames", "8", "--triangles", "200000", "--preset", "gradient", "--no-shine"]);
   assert.deepEqual(sharpArgs("s", "/w", { frames: 0, frontFrame: 12 }).slice(3), ["--frames", "1", "--triangles", "200000", "--front-frame", "12"]);
 });
 
@@ -588,6 +589,9 @@ test("SHARP's presets: what is sent is only what differs from the preset", () =>
   assert.equal(sharpSettings({ preset: "claim", settings: { facing: 0.5 } }).facing, 0.5);
   assert.deepEqual(sharpChanged({ preset: "claim", settings: { facing: 0.7 } }), { facing: 0.7 });
   assert.equal(sharpSettings({ preset: "claim", settings: {} }).claim, true);
+  assert.equal(sharpSettings({ preset: "gradient", settings: {} }).shine, true);
+  assert.equal(sharpSettings({ preset: "shell", settings: {} }).shine, false);
+  assert.deepEqual(sharpChanged({ preset: "gradient", settings: { shine: false } }), { shine: false });
   assert.equal(SHARP_PRESETS.shell.blend, 0);
   assert.equal(sharpTag({ preset: "gradient", frames: 8, frontFrame: 1, settings: {} }), "sharp-gradient-8f");
   assert.equal(sharpTag({ preset: "gradient", frames: 16, frontFrame: 1, settings: { facing: 0.7 } }), "sharp-gradient-16f-custom");

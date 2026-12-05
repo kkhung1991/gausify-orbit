@@ -155,7 +155,6 @@ const SHARP_SETTINGS = {
   edge: ["--edge", 0, 64, true],
   hidden: ["--hidden", 0, 1],
   spill: ["--spill", 0, 1],
-  tone: ["--tone", 0, 0.2],
   blend: ["--blend", 0, 1],
   facing: ["--facing", 0, 0.99],
   smooth: ["--smooth", 0.001, 0.5],
@@ -187,6 +186,7 @@ export function sharpArgs(script, data, o, sharpPython) {
     args.push(flag, String(whole ? Math.round(v) : v));
   }
   if (typeof s.claim === "boolean") args.push(s.claim ? "--claim" : "--no-claim");
+  if (typeof s.shine === "boolean") args.push(s.shine ? "--shine" : "--no-shine");
   if (sharpPython) args.push("--sharp-python", sharpPython);
   return args;
 }

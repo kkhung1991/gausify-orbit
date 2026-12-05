@@ -420,12 +420,12 @@ PRESETS = {
         dict(side_on=0.4, lift=0.004),
     ),
     "gradient": (
-        "Several frames, no edges: frames share where they overlap, SHARP thins out into the trained splat, and a frame has only what it looks at from the front. The best with eight frames (test 17; front-facing 0.9 since test 20, 0.7 before).",
-        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.9),
+        "Several frames, no edges: frames share where they overlap, SHARP thins out into the trained splat, and a frame has only what it looks at from the front. The best with eight frames (test 17; front-facing 0.9 since test 20, 0.7 before; --shine since test 25).",
+        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.9, shine=True),
     ),
     "claim": (
         "As gradient, but the frames take turns in the order given: the first keeps all it holds, the next ones only what is left. For a subject with one side that matters most; give that frame first (test 17).",
-        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.9, claim=True),
+        dict(side_on=0.4, lift=0.004, blend=0.1, facing=0.9, shine=True, claim=True),
     ),
 }
 
@@ -443,8 +443,8 @@ SETTINGS = {
         ("--edge", "edge", int, "Pixels: how far inside the frame's own outline SHARP is trusted, and the largest Gaussian kept. 4."),
         ("--hidden", "hidden", float, "SHARP's second layer: what lies behind its own front by more than this share of the distance goes. 0.01."),
         ("--spill", "spill", float, "How near the backdrop's colour a Gaussian must be to go, where the trained splat isn't that colour. 0.10."),
-        ("--shine", "shine", bool, "SHARP's Gaussians change with the view as the trained splat does there (they take its spherical harmonics): a frame's piece is right from its own camera only, and leather that shines more from the side showed dark from there (test 23)."),
-        ("--tone", "tone", float, "What is kept takes the trained splat's tone again, over this share of the picture's width: the clean-up takes away light with what it takes away (gloss, on shiny parts). 0: not at all."),
+        ("--shine", "shine", bool, "SHARP's Gaussians change with the view as the trained splat does there: they take its spherical harmonics. A frame's colours are right from its own camera only, and leather, brighter from the side, showed a third darker from 45° round (tests 24, 25). In the presets with several frames."),
+        ("--tone", "tone", float, "What is kept takes the trained splat's tone again, over this share of the picture's width. 0: not at all. Tested 0.1 to 0.004: nothing to see, what is kept was within 2% already (test 23)."),
     ],
     "Several frames: which frame gives which part": [
         ("--blend", "blend", float, "A gradient instead of edges; its width. 0: hard edges. 0.1 (kept): edges fade over a fortieth of the picture's shorter side."),

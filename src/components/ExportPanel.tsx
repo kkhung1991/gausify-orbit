@@ -251,6 +251,7 @@ export function ExportPanel(p: Props) {
                         ))}
                       </div>
                       {group.id === "frames" && <Toggle label={te.sharpClaim} hint={te.sharpClaimHint} checked={sharpValues.claim} onChange={(claim) => setSharpValue({ claim })} />}
+                      {group.id === "frames" && <Toggle label={te.sharpShine} hint={te.sharpShineHint} checked={sharpValues.shine} onChange={(shine) => setSharpValue({ shine })} />}
                     </div>
                   ))}
                   {Object.keys(sharp.settings).length > 0 && (
