@@ -83,7 +83,9 @@ holds, each next one only what no earlier frame has taken; with --blend
 those edges fade too. --facing (with either) lets a frame have only what it
 looks at from the front: the cosine, at least, between its line of sight
 and the line from the middle of the subject out through the surface; what
-no frame has is the trained splat's. Where SHARP is there in part, the trained splat's
+no frame has is the trained splat's. That edge fades over --blend of the
+cosine, and over no more than half of what the rule leaves, so that a piece
+is whole in its middle. Where SHARP is there in part, the trained splat's
 Gaussians under it keep the share of their opacity SHARP leaves: the two
 cross-fade (taken away whole from under a SHARP that is not whole, they let
 the inside of the subject show through: test 20's dark band).
@@ -800,7 +802,9 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                 if facing > 0:
                     # Only what the frame looks at from the front: scraps of a frame far to the side, filling
                     # small holes in another's piece, look worse there than the trained splat underneath.
-                    front_on = ((straight[i] - facing) / blend).clamp(0, 1) if fade else (straight[i] >= facing).float()
+                    # The edge of that fades over `blend` of the cosine, and over no more than half of what the
+                    # rule leaves (0.9 leaves 0.1): a piece is whole in its middle however strict the rule.
+                    front_on = ((straight[i] - facing) / min(blend, (1 - facing) / 2)).clamp(0, 1) if fade else (straight[i] >= facing).float()
                     hold[i] = hold[i] * front_on * front_on * (3 - 2 * front_on)
             if claim:
                 share, left = torch.zeros_like(hold), torch.ones(len(middle), device=device)
