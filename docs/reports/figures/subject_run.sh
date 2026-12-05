@@ -8,7 +8,11 @@
 #     V=2yd1dnp F=00000 RUN=run27-grey bash docs/reports/figures/subject_run.sh
 #
 # V: the video's folder in docs/reports/data. F: the frame (of 220, 00000 to
-# 00219) that shows the subject's front. Wants git, ffmpeg and the libraries
+# 00219) that shows the subject's front. REUSE=1: the poses, the training and
+# SHARP's splats that an earlier run left in /out/$RUN, for more fusions of
+# the same subject. VARIANTS: those fusions, "name=settings|name=settings"
+# (the default: shine, shine-even, shell-one-frame). SHEETS: a folder name
+# for the sheets other than "sheets". Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libsm6 libice6 libx11-6 libxext6), a
 # CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
 : "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
@@ -29,6 +33,10 @@ T0=$(date +%s); python host/cutout.py /work/v/images /work/v/masks 2>&1 | grep '
 [ "$(ls /work/v/masks | wc -l)" = 220 ] || { echo CUTOUT FAILED; return 1; }
 echo "=== cutout took $(( $(date +%s) - T0 )) s"
 wait $SELF_TEST
+if [ -n "$REUSE" ] && [ -f /out/$RUN/train/splat_15000.ply ] && [ -f /out/$RUN/sparse/0/images.bin ]; then
+echo "=== poses and training: the ones in /out/$RUN"
+mkdir -p /work/v/sparse /work/o; cp -r /out/$RUN/sparse/0 /work/v/sparse/0; cp /out/$RUN/train/splat_15000.ply /out/$RUN/train/cameras_refined.json /work/o/
+else
 T0=$(date +%s); timeout 1200 python host/poses.py /work/v --masks /work/v/masks --window 20 2>&1 | grep -v '"progress"' | tail -8 | cut -c1-400 | tee /work/poses.txt
 echo "=== poses took $(( $(date +%s) - T0 )) s"
 [ -f /work/v/sparse/0/images.bin ] || { echo POSES FAILED; return 1; }
@@ -54,6 +62,7 @@ python host/train_gsplat.py --data /work/a --out /work/o --steps 15000 --sh-degr
 echo "=== training took $(( $(date +%s) - T0 )) s"
 [ -f /work/o/splat_15000.ply ] || { echo TRAINING FAILED; return 1; }
 mkdir -p /out/$RUN/train; cp /work/o/splat_15000.ply /work/o/cameras_refined.json /out/$RUN/train/
+fi
 TR=/work/o
 P=/work/proj; mkdir -p $P/sparse /work/d/sparse; cp -r /work/v/images $P/images; cp -r /work/v/masks $P/masks
 python docs/reports/figures/refined_model.py /work/v/sparse/0 $TR/cameras_refined.json $P/sparse/0 || return 1
@@ -62,13 +71,18 @@ wait $SHARP_SETUP
 tail -1 /work/setup-sharp.log; [ -x host/.sharp/venv/bin/python ] || { echo "SHARP SETUP FAILED"; tail -30 /work/setup-sharp.log; return 1; }
 echo "=== set-up done"; date -u
 run() { name=$1; shift; echo "--- $name: $*"; T0=$(date +%s); rm -f $P/sharp/fused.ply; python -u host/sharp_fuse.py stage $P --front-frame $F --sharp-python $PWD/host/.sharp/venv/bin/python "$@" 2>&1 | grep -v '"progress"' | grep -v -i 'warn' | grep 'evened out\|fused.ply\|make way\|result\|rror\|SHARP isn\|mesh of\|triangles carry\|harmonics\|to match the trained\|Traceback\|line ' | cut -c1-900 | tail -40; [ -f $P/sharp/fused.ply ] || { echo "STAGE FAILED: $name"; return 1; }; cp $P/sharp/fused.ply /out/$RUN/$name.ply; echo "    $name took $(( $(date +%s) - T0 )) s"; }
-run shine --preset gradient --frames 8 || return 1
+[ -n "$REUSE" ] && [ -d /out/$RUN/pred ] && { mkdir -p $P/sharp/pred; cp /out/$RUN/pred/* $P/sharp/pred/; echo "SHARP's splats: the ones in /out/$RUN/pred"; }
+# VARIANTS: the fusions, "name=settings" with | between; the first one's
+# frames are the ones in which-frame.ply.
+VARIANTS=${VARIANTS:-shine=--preset gradient --frames 8|shine-even=--preset gradient --frames 8 --even 36|shell-one-frame=--preset shell --frames 1}
+IFS='|' read -ra FUSIONS <<< "$VARIANTS"
+FIRST=${FUSIONS[0]}
+run ${FIRST%%=*} ${FIRST#*=} || return 1
 cp $P/sharp/sharp_frames.ply /out/$RUN/which-frame.ply
 mkdir -p /out/$RUN/pred; cp $P/sharp/pred/* /out/$RUN/pred/ 2>/dev/null
 ls -la $P $P/sharp | cut -c1-120
 for m in $P/mesh.ply $P/mesh.obj $P/mesh.jpg $P/sharp/mesh.ply; do [ -f $m ] && cp $m /out/$RUN/; done
-run shine-even --preset gradient --frames 8 --even 36 || echo "the fusion with --even failed: the sheets go on without it"
-run shell-one-frame --preset shell --frames 1 || echo "the one-frame fusion failed"
+for one in "${FUSIONS[@]:1}"; do run ${one%%=*} ${one#*=} || echo "the fusion ${one%%=*} failed: the sheets go on without it"; done
 echo "=== fusions done"; date -u
 FOCAL=$(python -c "import sys; sys.path.insert(0,'host'); import train_gsplat as tg; c=list(tg.read_cameras('$P/sparse/0/cameras.bin').values())[0]; print(c['fx'])"); echo "focal $FOCAL"
 FRAMES=$(python - <<PY
@@ -91,13 +105,12 @@ for f in $FRAMES; do
   S0=$P/sharp/pred/$f.ply
   [ -f $S0 ] || { S0=/work/extra-$f.ply; host/.sharp/venv/bin/python -u host/sharp_fuse.py predict /work/v/images/$f.png $FOCAL $S0 2>&1 | tail -1 | cut -c1-200; }
   [ -f $S0 ] || { echo "no SHARP splat of $f: no sheet"; continue; }
-  LABELS=("trained from the whole video=$TR" "8 frames, shine=/out/$RUN/shine.ply")
-  [ -f /out/$RUN/shine-even.ply ] && LABELS+=("8 frames, shine and even=/out/$RUN/shine-even.ply")
-  [ -f /out/$RUN/shell-one-frame.ply ] && LABELS+=("one frame (shell)=/out/$RUN/shell-one-frame.ply")
+  LABELS=("trained from the whole video=$TR")
+  for one in "${FUSIONS[@]}"; do n=${one%%=*}; [ -f /out/$RUN/$n.ply ] && LABELS+=("${n//-/ }=/out/$RUN/$n.ply"); done
   LABELS+=("which frame gave which part=/out/$RUN/which-frame.ply")
-  python host/sharp_fuse.py sheet /work/v/images/$f.png $S0 /out/$RUN/sheets-$f "${LABELS[@]}" --data /work/d 2>&1 | grep -v -i 'warn' | tail -2 | cut -c1-300
+  python host/sharp_fuse.py sheet /work/v/images/$f.png $S0 /out/$RUN/${SHEETS:-sheets}-$f "${LABELS[@]}" --data /work/d 2>&1 | grep -v -i 'warn' | tail -2 | cut -c1-300
 done
-ls -la /out/$RUN /out/$RUN/sheets-* | cut -c1-120
+ls -la /out/$RUN /out/$RUN/${SHEETS:-sheets}-* | cut -c1-120
 echo '=== END'; date -u
 }
 main 2>&1 | tee /work/run.log
