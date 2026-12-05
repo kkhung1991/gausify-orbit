@@ -1,7 +1,7 @@
 """Apple's SHARP, a splat from one photo, beside splats trained from the video.
 
     python sharp_view.py predict <frame> <focal px> <out.ply>
-    python sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25] [--lift 0.004]
+    python sharp_view.py fuse <sharp.ply> <mask.png> [<sharp.ply> <mask.png> ...] <training's --out folder> <out folder> --data <dataset> [--masks <folder>] [--mesh <mesh.ply>] [--side-on 0.25] [--lift 0.004] [--blend 0.1]
     python sharp_view.py sheet <frame> <sharp.ply> <out folder> <label>=<training's --out folder or .ply> ... --data <dataset>
 
 `predict` runs SHARP (github.com/apple/ml-sharp, in its own Python
@@ -46,7 +46,12 @@ frame's give way where another has its own, in view and at a better angle
 (with --mesh: each triangle of the mesh takes its Gaussians from the one
 frame that looks at it most nearly from straight outside the subject, so
 that each frame gives one wide piece; `sharp_frames.ply` shows which, a
-flat colour a frame).
+flat colour a frame). With --blend (and --mesh) there are no edges: where
+two frames have the same triangle each gives its Gaussians a share of
+their opacity, and where SHARP ends it thins out into the trained splat
+instead of stopping. --blend is the width of the passage from one frame to
+the next: how much nearer to straight outside (a difference of cosines)
+leaves the other frame a tenth; 0.1 is some 15° between frames 45° apart.
 
 Before any of it SHARP's picture of the frame is laid on the trained
 splat's (a shift of a few pixels at most), and SHARP's colours take the
@@ -319,7 +324,7 @@ def mesh_view(scene, w2c, K, width, height, ids=False):
     return depth, normal.astype(np.float32)
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, more=()):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, more=()):
     import torch
     from PIL import Image
 
@@ -559,7 +564,55 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             covered[part["v"], part["u"]] = 1.0
             return torch.nn.functional.max_pool2d(covered[None, None], 5, stride=1, padding=2)[0, 0] > 0.5
 
-        if len(parts) > 1:
+        soft = blend > 0 and bool(mesh)
+        if soft:
+            # No edges: where two frames both have a triangle of the mesh,
+            # each gives its Gaussians a share of their opacity, more to the
+            # frame that looks at the triangle from straight outside and to
+            # the one with more of its Gaussians around it, the shares
+            # adding up to one. `blend` is how much nearer to straight
+            # outside (a difference of cosines) leaves the other frame a
+            # tenth. And where SHARP as a whole ends, it thins out over the
+            # same few pixels instead of stopping.
+            middle, faces_to = (torch.from_numpy(a).to(device) for a in triangles_of(mesh))
+            outwards = torch.nn.functional.normalize(middle - (middle.min(0).values + middle.max(0).values) / 2, dim=-1)
+            pull = torch.full((len(parts), len(middle)), -1e9, device=device)
+            around = torch.zeros(len(parts), len(middle), device=device)
+            for i, part in enumerate(parts):
+                eye = -(part["R"].T @ part["t"])
+                cam = middle @ part["R"].T + part["t"]
+                pu, pv, p_inside = pixels(cam, torch.as_tensor(K, device=device))
+                reach_to = torch.nn.functional.max_pool2d(part["seen"][None, None], 3, stride=1, padding=1)[0, 0]
+                to_camera = torch.nn.functional.normalize(eye - middle, dim=-1)
+                exact = torch.zeros(height, width, device=device)
+                exact[part["v"], part["u"]] = 1.0
+                # How much of the 15 pixels around is covered: 1 well inside what the frame kept, falling to 0 past its edge.
+                density = torch.nn.functional.avg_pool2d(torch.nn.functional.avg_pool2d(exact[None, None], 5, stride=1, padding=2), 11, stride=1, padding=5)[0, 0]
+                has = p_inside & (density[pv, pu] > 0.02) & (cam[:, 2] <= reach_to[pv, pu] + 0.01 * extent) & ((faces_to * to_camera).sum(-1) > 0.1)
+                around[i, has] = density[pv, pu][has]
+                pull[i, has] = (outwards * to_camera).sum(-1)[has] * (math.log(9) / blend) + torch.log(density[pv, pu][has])
+            share = torch.softmax(pull, 0) * (around > 0)
+            # Where SHARP ends: full where a frame covers well, thinning to nothing.
+            whole = around.amax(0).clamp(0, 1)
+            whole = whole * whole * (3 - 2 * whole)
+            print(f"fuse: {int((around > 0).any(0).sum()):,} of the mesh's {len(middle):,} triangles carry SHARP; on {int(((share > 0.1).sum(0) > 1).sum()):,} two frames or more blend, and on {int(((whole > 0.02) & (whole < 0.98)).sum()):,} SHARP thins out into the trained splat", flush=True)
+            for i, part in enumerate(parts):
+                on_mesh = part["triangle"] >= 0
+                tri = part["triangle"].clamp_min(0)
+                weight = torch.where(on_mesh, share[i, tri] * whole[tri], torch.ones(len(tri), device=device))
+                stay = weight >= 0.02
+                print(f"fuse {part['stem']}: {int((~stay).sum()):,} of its {len(stay):,} Gaussians are left to other frames, {int((stay & (weight < 0.98)).sum()):,} are shared or thinned", flush=True)
+                stay_np = stay.cpu().numpy()
+                for key in ("means", "scales", "normals", "u", "v", "triangle"):
+                    part[key] = part[key][stay]
+                for key in ("axes", "tint", "dc", "opacity"):
+                    part[key] = part[key][stay_np]
+                # A share w of a Gaussian's opacity a: 1 - (1 - a)^w, so that shares adding up to one cover as the whole would.
+                part["weight"] = weight[stay]
+                alpha = 1 / (1 + np.exp(-part["opacity"].astype(np.float64)))
+                thinned = np.clip(1 - (1 - alpha) ** part["weight"].cpu().numpy().astype(np.float64), 1e-6, 1 - 1e-6)
+                part["opacity"] = np.log(thinned / (1 - thinned)).astype(np.float32)
+        elif len(parts) > 1:
             # Each bit of surface from the frame that sees it most face-on:
             # a Gaussian goes when another frame has its own there, in view
             # (not behind something) and at a better angle.
@@ -626,6 +679,11 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         replaced = torch.zeros_like(gone)
         for part in parts:
             covered = cover(part)
+            if soft:
+                # Only under SHARP at nearly its full strength: where it is shared thinly or thins out, the trained splat stays whole.
+                strength = torch.zeros(height, width, device=device)
+                strength[part["v"], part["u"]] = part["weight"]
+                covered = torch.nn.functional.avg_pool2d(strength[None, None], 5, stride=1, padding=2)[0, 0] >= 0.6
             cam = trained["means"] @ part["R"].T + part["t"]
             tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
             nearest = cam[:, 2] - trained["scales"].max(-1).values if lift > 0 else cam[:, 2]
@@ -766,9 +824,11 @@ if __name__ == "__main__":
             mesh = argv[argv.index("--mesh") + 1] if "--mesh" in argv else None
             side_on = argv[argv.index("--side-on") + 1] if "--side-on" in argv else "0.25"
             lift = argv[argv.index("--lift") + 1] if "--lift" in argv else "0"
-            rest = [a for i, a in enumerate(rest) if a not in ("--masks", "--mesh", "--side-on", "--lift") and (i == 0 or rest[i - 1] not in ("--masks", "--mesh", "--side-on", "--lift"))]
+            blend = argv[argv.index("--blend") + 1] if "--blend" in argv else "0"
+            named = ("--masks", "--mesh", "--side-on", "--lift", "--blend")
+            rest = [a for i, a in enumerate(rest) if a not in named and (i == 0 or rest[i - 1] not in named)]
             pairs = [(rest[i], rest[i + 1]) for i in range(0, len(rest) - 2, 2)]
-            fuse(*pairs[0], rest[-2], rest[-1], data, masks=masks, mesh=mesh, side_on=float(side_on), lift=float(lift), more=pairs[1:])
+            fuse(*pairs[0], rest[-2], rest[-1], data, masks=masks, mesh=mesh, side_on=float(side_on), lift=float(lift), blend=float(blend), more=pairs[1:])
         else:
             sheet(rest[0], rest[1], rest[2], [a.split("=", 1) for a in rest[3:]], data)
     else:
