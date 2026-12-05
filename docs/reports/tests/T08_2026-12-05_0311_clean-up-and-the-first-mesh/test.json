@@ -1,0 +1,34 @@
+{
+ "number": 8,
+ "when": "2026-12-05 03:11",
+ "title": "clean-up and the first mesh",
+ "commit": "8dbf7b7",
+ "cost": "about $0.14",
+ "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+ "verdict": "better",
+ "files": "hf://buckets/kkshi91/gausify-orbit-runs/run8/",
+ "tested": "Throwing away what is not the subject's visible surface (backdrop, streaks, surfaces seen from the side: `--side-on`), laying the Gaussians flat, and wrapping onto a mesh of the trained splat instead of its blurred depth.",
+ "result": "The streaks and the backdrop are gone. The first mesh has the right shape and a crumpled surface.",
+ "pictures": [
+  [
+   "T08-1_tilts.jpg",
+   "tilts",
+   "Rows: raw SHARP, the trained splat, before clean-up, cleaned and laid flat, guided by the mesh, mesh and face-on parts only."
+  ],
+  [
+   "T08-2_turns.jpg",
+   "turns",
+   "The same rows, turned."
+  ],
+  [
+   "T08-3_close-up.jpg",
+   "close-up",
+   "The same, close up."
+  ],
+  [
+   "T08-4_the-first-mesh.jpg",
+   "the first mesh",
+   "The mesh of the trained splat: right shape, crumpled surface."
+  ]
+ ]
+}

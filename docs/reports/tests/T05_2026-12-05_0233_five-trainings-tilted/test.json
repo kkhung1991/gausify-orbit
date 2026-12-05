@@ -1,0 +1,24 @@
+{
+ "number": 5,
+ "when": "2026-12-05 02:33",
+ "title": "five trainings, tilted",
+ "commit": "bd2b594",
+ "cost": "about $1.05",
+ "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+ "verdict": "baseline",
+ "files": "hf://buckets/kkshi91/gausify-orbit-runs/run5…",
+ "tested": "Five ways of training the same video (the trainer's options on the weak spots), each looked at tilted 30° down and up, front and back; and where the splat and the frames disagree.",
+ "result": "The disagreement is at the ears. None of the five trainings fixes the tilted views by itself.",
+ "pictures": [
+  [
+   "T05-1_where-splat-and-frames-disagree.jpg",
+   "where splat and frames disagree",
+   "Frame, splat, and in red where they differ: the ears."
+  ],
+  [
+   "T05-2_five-trainings-tilted-30-degrees.jpg",
+   "five trainings tilted 30 degrees",
+   "A row for each training (named at the bottom left of the row), tilted 30° down and up, front and back."
+  ]
+ ]
+}

@@ -1,0 +1,24 @@
+# Tests
+
+Every GPU test with pictures, one folder each: `T<number>_<date>_<time UTC>_<what>`.
+In a folder, `notes.md` says what was tested and what came of it, and each picture
+carries the same stamp along its bottom edge. The number is the run's: the files of
+test 16 are under `run16/` in the bucket named in its notes. `file_test.py` files a test.
+
+The pictures here are no wider than 2,560 pixels; the full-size sheets are in the bucket.
+Tests with SHARP in them are research only: its model's licence allows nothing else.
+
+| Test | When (UTC) | What | Verdict | Cost | Pictures |
+| --- | --- | --- | --- | --- | --- |
+| [T04](T04_2026-12-05_0023_the-splat-against-the-video-s-frames/notes.md) | 2026-12-05 00:23 | the splat against the video's frames | baseline | about $0.41 | 4 |
+| [T05](T05_2026-12-05_0233_five-trainings-tilted/notes.md) | 2026-12-05 02:33 | five trainings, tilted | baseline | about $1.05 | 2 |
+| [T06](T06_2026-12-05_0240_sharp-alone-against-the-360-splat/notes.md) | 2026-12-05 02:40 | SHARP alone against the 360 splat | baseline | about $1.09 | 3 |
+| [T07](T07_2026-12-05_0256_first-fusion-before-clean-up/notes.md) | 2026-12-05 02:56 | first fusion, before clean-up | worse | about $0.30 | 3 |
+| [T08](T08_2026-12-05_0311_clean-up-and-the-first-mesh/notes.md) | 2026-12-05 03:11 | clean-up and the first mesh | better | about $0.14 | 4 |
+| [T09](T09_2026-12-05_0319_the-shell/notes.md) | 2026-12-05 03:19 | the shell | better | about $0.12 | 4 |
+| [T11](T11_2026-12-05_0424_hidden-layer-and-backdrop-colour-removed/notes.md) | 2026-12-05 04:24 | hidden layer and backdrop colour removed | better (the best one-frame result) | about $0.11 | 3 |
+| [T12](T12_2026-12-05_0506_eight-sharp-frames-first-try/notes.md) | 2026-12-05 05:06 | eight SHARP frames, first try | worse | about $0.27 | 4 |
+| [T13](T13_2026-12-05_0527_eight-frames-triangles-decide/notes.md) | 2026-12-05 05:27 | eight frames, triangles decide | about the same | about $0.17 | 3 |
+| [T14](T14_2026-12-05_0536_eight-frames-one-wide-piece-a-frame/notes.md) | 2026-12-05 05:36 | eight frames, one wide piece a frame | better (the best eight-frame result before the gradient) | about $0.13 | 3 |
+| [T15](T15_2026-12-05_0548_eight-frames-solid-pieces-a-bug/notes.md) | 2026-12-05 05:48 | eight frames, solid pieces (a bug) | worse (a mistake in the code) | about $0.15 | 2 |
+| [T16](T16_2026-12-05_0555_gradient-and-claim-in-turn/notes.md) | 2026-12-05 05:55 | gradient and claim in turn | better (the gradient is the best eight-frame result so far; one frame is still cleaner) | about $0.20 (and a few cents for a run cancelled before its pictures) | 3 |

@@ -1,0 +1,25 @@
+{
+ "number": 15,
+ "when": "2026-12-05 05:48",
+ "title": "eight frames, solid pieces (a bug)",
+ "commit": "dcf08ad",
+ "cost": "about $0.15",
+ "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+ "verdict": "worse (a mistake in the code)",
+ "files": "hf://buckets/kkshi91/gausify-orbit-runs/run15/",
+ "tested": "A frame may have a triangle only where the triangle faces it and the frame's Gaussians cover it solidly.",
+ "settings": "`--side-on 0.4 --lift 0.004`",
+ "result": "Worse, and by a mistake: the test for solid cover assumed a Gaussian a pixel, and SHARP has one every few pixels. Only 12,606 of the mesh's 200,000 triangles got a frame, nothing was cut, and all eight frames stayed on top of each other: the which-frame map is confetti. Corrected in `c3bb5c3`.",
+ "pictures": [
+  [
+   "T15-1_close-up.jpg",
+   "close-up",
+   "Columns: the frame, raw SHARP, the trained splat, one frame of SHARP, eight frames of test 14, eight frames of this test, the shells alone, which frame."
+  ],
+  [
+   "T15-2_turns-front.jpg",
+   "turns, front",
+   "The same as rows, turned."
+  ]
+ ]
+}

@@ -1,0 +1,30 @@
+{
+ "number": 11,
+ "when": "2026-12-05 04:24",
+ "title": "hidden layer and backdrop colour removed",
+ "commit": "ceb01fb",
+ "cost": "about $0.11",
+ "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+ "verdict": "better (the best one-frame result)",
+ "files": "hf://buckets/kkshi91/gausify-orbit-runs/run11/",
+ "tested": "SHARP makes two Gaussians a pixel, one behind the visible one and often backdrop-coloured. This test drops that second layer and the backdrop-coloured Gaussians where the trained splat has none.",
+ "settings": "`--side-on 0.4 --lift 0.004` (and 0.01)",
+ "result": "Cleaner edges. `run11/fused-lift-0.004.ply` is the one-frame result every later test is compared with, and still the cleanest.",
+ "pictures": [
+  [
+   "T11-1_tilts.jpg",
+   "tilts",
+   "Rows: raw SHARP, the trained splat, the last test's shell 0.4%, new shell 0.4%, new shell 1%, the SHARP shell alone."
+  ],
+  [
+   "T11-2_turns.jpg",
+   "turns",
+   "The same rows, turned."
+  ],
+  [
+   "T11-3_close-up.jpg",
+   "close-up",
+   "The same, close up."
+  ]
+ ]
+}

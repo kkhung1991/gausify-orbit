@@ -32,6 +32,9 @@ with what was measured and what wasn't run:
   (`figures/sharp_view.py`, `figures/splat_mesh.py`). SHARP's model is
   licensed for research use only.
 
+Every GPU test with pictures is filed in [`tests/`](tests/README.md): a folder a
+test, named by its number, date and time, with notes and stamped pictures.
+
 There is no RS2 PDF: the RS1 report stays as it was.
 
 ## The before/after pictures

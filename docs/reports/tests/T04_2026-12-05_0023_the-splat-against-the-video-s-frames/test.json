@@ -1,0 +1,34 @@
+{
+ "number": 4,
+ "when": "2026-12-05 00:23",
+ "title": "the splat against the video's frames",
+ "commit": "b068b6a",
+ "cost": "about $0.41",
+ "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+ "verdict": "baseline",
+ "files": "hf://buckets/kkshi91/gausify-orbit-runs/run4…",
+ "tested": "The splat trained from the whole video, looked at from the video's own cameras (frames the training never saw) and from above and below the orbit.",
+ "result": "From the front it matches the frame closely (31.9 dB); from the side less (27.6 dB); the worst frame is at the back (21.0 dB). Off the orbit it holds its shape 15° up or down and starts to come apart at 30°.",
+ "pictures": [
+  [
+   "T04-1_front-frame-and-splat.jpg",
+   "front, frame and splat",
+   "The video's frame on the left, the splat from the same camera on the right: 31.9 dB."
+  ],
+  [
+   "T04-2_side-frame-and-splat.jpg",
+   "side, frame and splat",
+   "The same from the side: 27.6 dB."
+  ],
+  [
+   "T04-3_worst-frame-the-back.jpg",
+   "worst frame, the back",
+   "The worst frame of the test set, at the back: 21.0 dB."
+  ],
+  [
+   "T04-4_off-the-orbit-up-and-down.jpg",
+   "off the orbit, up and down",
+   "Four angles, a row each: the frame, then the splat from 30° and 15° lower, the same angle, and 15° and 30° higher."
+  ]
+ ]
+}
