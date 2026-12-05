@@ -154,22 +154,34 @@ training does on the host. With **Cutout and poses on the host** (under
   the host forgets it (as for an abandoned job); the page then uploads the
   frames again.
 
-Measured on an A10G with four CPU cores, on 220 frames of 1592×1300 (the
-scripts by themselves, in a container):
+Measured on 220 frames of 1592×1300 (the scripts by themselves, in a
+container), on two rented machines:
 
-| | Time | Where it goes |
+| | A10G, 4 CPU cores | L40S, 8 CPU cores |
 |---|---|---|
-| Cutout | 80 s | includes downloading the model, once |
-| Poses | 1,319 s | features 15 s and matching 131 s with the GPU, mapping 1,172 s on the CPU |
-| Cut-out training images from frames and masks | 153 s | CPU |
+| Cutout | 80 s with the model's download | 26 s |
+| Poses: features, matching (GPU) | 15 s, 131 s | 8 s, 48 s |
+| Poses: mapping (CPU), COLMAP's defaults | 1,172 s | 240 s |
+| Poses: mapping, the script's settings | | 135 s |
+| Cut-out training images from frames and masks | 153 s, one at a time | 28 s, on eight threads |
+| Training, 15,000 steps | 831 s | 345 s |
 
-COLMAP's mapper is the wait, and it runs on the CPU: on four faster cores
-without a GPU the same mapping took 415 s, and the whole of the poses 646 s.
-`host/poses.py --gpu-ba` asks COLMAP to solve its bundle adjustment on the
-GPU (not measured yet). `--mapper global`, COLMAP's global mapper, halved
-the mapping (221 s) and got this video's cameras wrong, by 5.7° on average
-and up to 72° against the incremental mapper's, so it is not offered in the
-app.
+COLMAP's mapper is the wait, and it runs on the CPU: the cores decide, not
+the GPU. What was tried on it, on this video:
+
+- **Less bundle adjustment** (the global one when the model has grown by
+  half instead of a tenth, two rounds of refinement instead of five, one
+  local round instead of two): 240 s to 135 s. The cameras end 0.2° from the
+  defaults', where two runs of the defaults end 0.7° apart, and the splat
+  trained from them scores the same (27.5 dB). These are the script's
+  settings now; `--mapper-opt` sets them back.
+- **Bundle adjustment on the GPU** (`--gpu-ba`): 246 s against 240 s.
+  pycolmap-cuda12 4.2.1 doesn't do it; off.
+- **Fewer features or fewer pairs** (4,096 features, 10 neighbours instead
+  of 20): the same mapping time and the same cameras, within 0.2°.
+- **The global mapper** (`--mapper global`): half the mapping time and wrong
+  cameras, 5.7° on average and up to 72° from the incremental mapper's. Not
+  offered in the app.
 
 `node host/server.mjs --check` prints a line for each (`✓ cutout on the
 host…`, `✓ poses on the host…`) or what is missing. The cutout model
@@ -387,6 +399,16 @@ trainer on the A10G at full size: 220 frames cut out, MCMC, cameras refined,
   they differ by 1.2° on average and up to 4.4°, which a lens this long
   leaves open and the refinement takes up.
 - Both runs filled the 400,000 budget and wrote about 343,000 Gaussians.
+- Around the orbit the held-out views score from 33 dB at the front to
+  21 dB behind the head, where the two sets of cameras also disagree most
+  and the generated ears don't hold their shape from frame to frame: there
+  the limit is the video, not the cameras or the splat.
+
+`train_gsplat.py --eval-save <folder>` writes what the scores are made
+from: each held-out frame beside the splat from its fitted camera, and
+`off_orbit.jpg`, the splat from 15° and 30° below and above the orbit. On
+this video, one orbit at one height, 15° holds up and 30° smears over the
+top of the head and under the chin, which no frame ever showed.
 
 The options that are patches to Brush don't exist there: **Reduce haze** and
 the experimental opacity, volume and contribution options are ignored, and

@@ -16,9 +16,11 @@ every image, the registered images only, nothing rescaled or recentred.
 - --mapper global is COLMAP's global mapper (GLOMAP): every camera at once
   instead of one after another, faster and usually a little less exact.
   --gpu-ba asks the incremental mapper to solve its bundle adjustment on the
-  GPU, which a COLMAP built without that keeps on the CPU.
+  GPU, which a COLMAP built without that keeps on the CPU (pycolmap-cuda12
+  4.2.1 is one: no faster with it).
   --mapper-opt sets any other option of COLMAP's incremental mapper
-  (pycolmap.IncrementalPipelineOptions), for trying faster settings.
+  (pycolmap.IncrementalPipelineOptions); the script itself lowers how often
+  and how long the global bundle adjustment runs.
 - Pairs are the page's (orbitPairs in web/src/sfm/index.ts): each image
   with its next --window neighbours and a few farther ones, wrapping around
   unless --open.
@@ -165,6 +167,15 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
             mapper.multiple_models = False
             mapper.num_threads = threads
             mapper.ba_use_gpu = bool(gpu and gpu_ba)
+            # Bundle adjustment is nearly all of the mapping, and COLMAP's
+            # defaults redo the global one each time the model has grown by
+            # a tenth. Half as often, with fewer rounds of refinement: 240 s
+            # to 135 s on 220 frames, the cameras 0.2° away, less than two
+            # runs of the defaults differ by (docs/host.md).
+            mapper.ba_global_frames_ratio = 1.5
+            mapper.ba_global_points_ratio = 1.5
+            mapper.ba_global_max_refinements = 2
+            mapper.ba_local_max_refinements = 1
             for item in mapper_opts:
                 name, _, text = item.partition("=")
                 setattr(mapper, name, type(getattr(mapper, name))(float(text) if "." in text else int(text)))
