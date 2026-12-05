@@ -627,7 +627,7 @@ What `fuse` does with each SHARP splat, in order:
    From anywhere else it changes as the trained splat beside it does.
 
 What the pictures showed, test by test, is in
-[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 25), a folder a
+[`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 26), a folder a
 test with notes and stamped pictures; the same as one PDF, with which file
 to use, is [the research notes](reports/gausify-orbit-rs2-sharp-fusion-research.pdf),
 and the model files are listed in [`MODELS.md`](reports/tests/MODELS.md). In short, on the generated orbit of
@@ -647,11 +647,14 @@ around the head:
 | The dark band at 0.9: a cross-fade under SHARP, a full middle of each piece, a second tone match (tests 21, 23) | None of them: the band as it was. Each frame's piece is right from its own camera (test 23) |
 | The same leather in two frames (test 24) | A third brighter from 45° round, in the video itself; the trained splat follows, SHARP's one colour a Gaussian can't |
 | Eight frames, gradient, 0.9, shine (test 25) | The dark band nearly gone: even from 45° round, turned and tilted; from straight behind 7% darker where it was 12%. The presets now (`run25/shine-facing-0.9.ply`) |
+| The same, evened out from 36 cameras round (`--even 36`, test 26) | The band's tone and its arch-shaped edge gone: from straight behind 3% darker where it was 7%, over all SHARP covers 0.3%. Where SHARP thins out, pale mottling and a few flecks instead. A setting, not in the presets yet (`run26/even-36.ply`) |
 
 What isn't solved: from straight behind, a faint darker area is left on
-the helmet where SHARP's belt lies (5 to 8% off either way: the harmonics
-are the trained splat's as one frame sees them, not fitted to the other
-views); at front-facing 0.7, pale scuffs on the helmet and flecks beside
+the helmet where SHARP's belt lies (7% dark: SHARP's layer is darker there
+than the trained splat even from its own frame's camera, under the trained
+splat's own glossy haze, which stays in front of it). `--even` takes most of
+it away (test 26) and leaves pale mottling where SHARP thins out into the
+trained splat. At front-facing 0.7, pale scuffs on the helmet and flecks beside
 the eye, with shine too; SHARP only in a belt at the cameras' height, the
 orbit being level; and an eye that two frames
 share, since the iris sits under a clear dome and each frame sees it at a

@@ -4,10 +4,12 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Open
 
-- **What is left of the dark band.** With shine (test 25) the helmet's belt
-  is 7% darker than the trained splat from straight behind, where it was
-  12%; from other views it is even. To try: fit the harmonics to the
-  neighbouring views instead of copying them. About $0.20 on an L40S.
+- **The mottling where SHARP thins out.** `--even` (test 26) sets the
+  band's tone right (7% dark to 3% from straight behind) and leaves pale,
+  mottled patches and flecks at the upper edge of SHARP's layer, where its
+  Gaussians are few and faint and take large corrections. To try: smaller
+  corrections where the layer is thin, or more rounds of the fit. About
+  $0.20 on an L40S. Then `--even` into the presets and the app.
 - **Shine with one frame.** The shell preset (the app's Front) has no shine:
   not tested. One fusion, about $0.15.
 - **Above and below the belt.** The orbit is level; detail higher and lower
@@ -19,6 +21,11 @@ Things decided to come back to, so they are not forgotten. Newest first.
   pictures. Not started.
 
 ## Done
+
+- 2026-12-05 · what was left of the dark band (test 26, the user's choice
+  after test 25): `--even 36`, the fused splat's tone matched to the
+  trained one from 36 cameras round the subject. Better, not clean: see
+  Open.
 
 - 2026-12-05 · the dark band (tests 21 to 25, the user's choice after test
   20). Three cures that did not work (a cross-fade, a full middle, a second

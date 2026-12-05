@@ -15,6 +15,7 @@ Everything with SHARP in it (B, C, E, F, G, H) is for research use only: SHARP's
 | Showing the piece from its front | **B1** | One SHARP frame on the 360° splat. The sharpest face, no joins, holds to about 40° either way; the back is the plain 360° splat. The cleanest result so far. |
 | Walking all round it | **C1** | Eight SHARP frames, gradient, front-facing only. SHARP's detail all round the head. Two known flaws: pale patches on the back of the helmet, and the far eye. |
 | Walking all round it, the cleanest | **H1** | Eight frames, front-facing 0.9, shine (test 25): the app's All round as it is now. No pale patches, the face clean, and SHARP's detail changes with the view like the splat under it, so the dark band of G1 is nearly gone. SHARP only in a belt at the camera's height; the far eye's highlight is broken. |
+| The same with the back of the helmet evened out | **I1** or **I2** | H1 with `--even 36` (test 26): the dark band on the back is gone in tone, turned and tilted it is the most even; close up, pale mottling where SHARP's layer ends. Try both beside H1. |
 | The same without shine | **G1** | Eight frames, front-facing 0.9 (test 20). As H1, with a darker band on the back of the helmet. |
 | Nothing wrong anywhere | **A1** | The 360° splat alone: softer, and no flaw of the fusion. |
 
@@ -96,6 +97,19 @@ In `run25/` of the same bucket, not copied to `models/`.
 | H2 | `run25/shine-facing-0.7.ply` | 122 MB | The same at 0.7: SHARP on twice the surface, no dark mottling, pale scuffs on the helmet and flecks beside the eye. |
 | H3 | `run25/shine-facing-0.5.ply` | 143 MB | At 0.5: more of both. For comparison. |
 | H4 | `run25/shine-facing-0.7-which-frame.ply` | 79 MB | The SHARP layer of H2 alone, one flat colour a frame. |
+
+## I · Even (test 26)
+
+In `run26/` of the same bucket, not copied to `models/`.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| I1 | `run26/even-36.ply` | 80 MB | H1's settings with `--even 36`: the tone matched to the trained splat from 36 cameras round. The dark band's tone and edge gone; pale mottling where SHARP thins out. |
+| I2 | `run26/even-36-wide.ply` | 80 MB | The same, measured over twice the width (`--even-width 0.02`): a little smoother. |
+| I3 | `run26/even-36-fine.ply` | 80 MB | Over half the width (0.005). For comparison. |
+| I4 | `run26/even-36-no-shine.ply` | 80 MB | Without shine: a little worse. For comparison. |
+| I5 | `run26/even-36-facing-0.7.ply` | 122 MB | At front-facing 0.7: SHARP on twice the surface, the pale scuffs stay. |
+| I6 | `run26/which-frame.ply` | 34 MB | The SHARP layer of I1 alone, one flat colour a frame. |
 
 `run21/` (the cross-fade and the full middle) and `run23/` (the second tone
 match, four widths) hold the cures that did not work; `run23/pred/` has
