@@ -91,6 +91,9 @@ def build(folder, masks, out, data, rasterize=None, device="cuda", stride=4, dep
         mesh = mesh.simplify_quadric_decimation(triangles)
     mesh.remove_degenerate_triangles()
     mesh.remove_unreferenced_vertices()
+    # What the tidying left open is closed again: only a closed mesh has an inside.
+    if not mesh.is_edge_manifold(allow_boundary_edges=False):
+        mesh = o3d.t.geometry.TriangleMesh.from_legacy(mesh).fill_holes(hole_size=extent).to_legacy()
     mesh.compute_vertex_normals()
     os.makedirs(out, exist_ok=True)
     o3d.io.write_triangle_mesh(os.path.join(out, "mesh.ply"), mesh)
