@@ -669,6 +669,15 @@ def mcmc_schedule(steps, growth_stop, n_start, cap):
     return start, stop, every
 
 
+def effective_rank(log_scales):
+    """1 for a line, 2 for a disc, 3 for a ball: exp of the entropy of each
+    Gaussian's variances as shares of their sum."""
+    import torch
+
+    share = torch.softmax(2 * log_scales, dim=-1)
+    return torch.exp(-(share * torch.log(share.clamp_min(1e-12))).sum(-1))
+
+
 def train(args, rasterize=None, device="cuda"):
     import torch
 
@@ -739,7 +748,7 @@ def train(args, rasterize=None, device="cuda"):
     alpha_weight = args.alpha_weight if args.masked else 0.0
     extras = [name for name, on in (
         ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
-        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0),
+        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0), (f"needle penalty {args.erank_reg:g}", args.erank_reg > 0),
     ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
@@ -847,11 +856,29 @@ def train(args, rasterize=None, device="cuda"):
                     Image.fromarray((pair * 255).round().byte().cpu().numpy()).save(os.path.join(args.eval_save, stem + ".jpg"), quality=88)
                     pictures[stem] = {"psnr": psnrs[-1], "ssim": ssims[-1], "psnr_as_posed": posed[-1]}
                     used.append((v, camera))
+        with torch.no_grad():
+            shown = torch.sigmoid(params["opacities"]) > args.min_opacity
+            rank = effective_rank(params["scales"][shown])
+            shapes = {"mean_rank": float(rank.mean()), "needles": float((rank < 1.2).float().mean())} if rank.numel() else {}
         if pictures:
+            # The training frames from their refined cameras as well: a frame
+            # the splat can't match even after training on it disagrees with
+            # the others (a subject that moved, a generated video that isn't
+            # one solid object), which held-out scores alone can't tell from
+            # a splat that fails between its frames.
+            fitted_train = {}
+            with torch.no_grad():
+                for v in train_views:
+                    image = render(v, args.sh_degree, background, training=True)[0][0][..., :3]
+                    if apply_exposure:
+                        image = apply_exposure(image, v["index"])
+                    fitted_train[os.path.splitext(v["name"])[0]] = float(-10 * torch.log10(torch.mean((image.clamp(0, 1) - target_over(v["image"], black)) ** 2).clamp_min(1e-10)))
             with open(os.path.join(args.eval_save, "scores.json"), "w") as f:
-                json.dump({"iter": step, "views": pictures}, f, indent=1)
+                json.dump({"iter": step, "shapes": shapes, "views": pictures, "train": fitted_train}, f, indent=1)
             with torch.no_grad():
                 off_orbit(used)
+        if shapes:
+            say(t="log", line=f"shapes at step {step}: effective rank {shapes['mean_rank']:.2f} on average (1 a line, 2 a disc, 3 a ball), {100 * shapes['needles']:.0f}% needles (under 1.2)")
         mean = lambda xs: sum(xs) / len(xs)
         if fit_eval:
             say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), psnr_as_posed=mean(posed))
@@ -943,6 +970,10 @@ def train(args, rasterize=None, device="cuda"):
             loss = loss + args.opacity_reg * torch.sigmoid(params["opacities"]).mean() + args.scale_reg * torch.exp(params["scales"]).mean()
         else:
             strategy.step_pre_backward(params, optimizers, state, step, info)
+        if args.erank_reg > 0 and step > steps // 4:
+            # Grows without bound as a Gaussian nears a line (rank 1) and is
+            # zero from a disc (rank 2) on.
+            loss = loss + args.erank_reg * torch.clamp(-torch.log(effective_rank(params["scales"]) - 1 + 1e-5), min=0).mean()
         loss.backward()
         if probe is not None:
             guided.accumulate(probe.grad)
@@ -1018,6 +1049,11 @@ def parse_args(argv=None):
     p.add_argument("--mcmc-cap", type=int, default=None)
     p.add_argument("--opacity-reg", type=float, default=0.01)
     p.add_argument("--scale-reg", type=float, default=0.01)
+    # Against needles: Gaussians stretched along one axis fit the frames they
+    # were trained on and show as streaks from anywhere else (above and below
+    # a one-height orbit). Weight of the effective-rank penalty of Hyung et
+    # al. 2024 (arXiv 2406.11672), from a quarter of the run on; 0 = off.
+    p.add_argument("--erank-reg", type=float, default=0.0)
     # Opacity at or below which a Gaussian is left out of the .ply; gsplat's
     # strategies treat those as dead.
     p.add_argument("--min-opacity", type=float, default=0.005)

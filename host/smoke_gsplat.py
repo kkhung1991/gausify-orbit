@@ -255,7 +255,10 @@ def main():
         check(error(fitted) < 0.5 * error(off), f"a camera moved off its view comes most of the way back ({error(off):.4f} → {error(fitted):.4f})")
         check(all(v.grad is None for v in frozen.values()), "and the splat gets no gradient from it")
 
-        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"])]
+        lines = torch.tensor([[0.0, -9.0, -9.0], [0.0, 0.0, -9.0], [0.0, 0.0, 0.0]])
+        rank = tg.effective_rank(lines)
+        check(abs(float(rank[0]) - 1) < 1e-3 and abs(float(rank[1]) - 2) < 1e-3 and abs(float(rank[2]) - 3) < 1e-3, "effective rank: 1 for a line, 2 for a disc, 3 for a ball")
+        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"]), ("mcmc", ["--erank-reg", "0.1"])]
         for strategy, options in runs:
             print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
             out = os.path.join(tmp, strategy + "".join(options))
@@ -276,6 +279,8 @@ def main():
             saved = json.load(open(os.path.join(out, "views", "scores.json")))
             check(saved["iter"] == 60 and len(saved["views"]) > 0 and all(os.path.exists(os.path.join(out, "views", name + ".jpg")) for name in saved["views"]), "a picture of each held-out view, frame beside splat, with its scores")
             check(os.path.exists(os.path.join(out, "views", "off_orbit.jpg")), "and a sheet of the splat from above and below the orbit")
+            check(len(saved["train"]) == len(views) - len(views[::6]) and all(np.isfinite(x) for x in saved["train"].values()), "each training frame's score from its own camera")
+            check(1 <= saved["shapes"]["mean_rank"] <= 3 and 0 <= saved["shapes"]["needles"] <= 1, f"the Gaussians' shapes: effective rank {saved['shapes']['mean_rank']:.2f}, {100 * saved['shapes']['needles']:.0f}% needles")
             if "--pose-opt" in options:
                 check(all(e["psnr"] >= e["psnr_as_posed"] for e in evals), "held-out cameras are fitted before scoring, which never scores below the dataset's poses")
             else:
