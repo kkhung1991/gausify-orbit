@@ -14,10 +14,15 @@ splat trained from the whole video. SHARP's is the whole photo, backdrop
 included, with a shape guessed from that one photo; so its Gaussians outside
 the frame's cutout mask are dropped, and the rest slide along their rays
 from the camera until SHARP's surface lies on the trained splat's (by the
-ratio of the two depths, smoothed, which keeps SHARP's fine relief). What
-SHARP leaves around the subject goes too: Gaussians that still hang in
-front of or behind the trained surface (it stretches some from the subject
-to the backdrop), ones too large or reaching over the outline, and the
+ratio of the two depths, smoothed within each layer of depth, so that an
+ear is not pulled towards the head behind it; SHARP's fine relief stays).
+Each is then laid flat on that surface: SHARP's Gaussians face their
+photo's camera and smear from above or below, a disc on the surface
+doesn't, and from the frame's own camera it covers the same pixels. What
+SHARP leaves around the subject goes too: Gaussians on surfaces seen from
+nearly side-on (the rims of ears, where it stretches them towards whatever
+is behind), ones that still hang in front of or behind the trained
+surface, ones too large or reaching over the outline, and the
 nearly transparent. With --masks, every frame's mask carves both splats:
 a Gaussian outside the subject's outline in more than a tenth of the
 training frames is dropped, SHARP's or the trained splat's own haze.
@@ -217,13 +222,6 @@ def depth_map(splat, w2c, K, width, height, rasterize):
     return image[0, ..., 0] / alpha[0, ..., 0].clamp_min(1e-6), alpha[0, ..., 0]
 
 
-def quat_product(a, b):
-    """a ⊗ b for (w, x, y, z), b an array of them."""
-    w, x, y, z = a
-    bw, bx, by, bz = b.T
-    return np.stack([w * bw - x * bx - y * by - z * bz, w * bx + x * bw + y * bz - z * by, w * by - x * bz + y * bw + z * bx, w * bz + x * by - y * bx + z * bw], 1)
-
-
 def write_ply(path, names, rows):
     header = "ply\nformat binary_little_endian 1.0\n" + f"element vertex {len(rows)}\n" + "".join(f"property float {n}\n" for n in names) + "end_header\n"
     with open(path, "wb") as f:
@@ -231,7 +229,62 @@ def write_ply(path, names, rows):
         f.write(np.ascontiguousarray(rows, "<f4").tobytes())
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6):
+def normals_from_depth(depth, f, cx, cy):
+    """[H, W, 3] unit normals of the surface a depth map shows, in the
+    camera's frame and turned towards the camera, and [H, W] the cosine of
+    the angle each is seen at (1 face-on, 0 side-on)."""
+    import torch
+
+    h, w = depth.shape
+    ys, xs = torch.meshgrid(torch.arange(h, device=depth.device, dtype=torch.float32), torch.arange(w, device=depth.device, dtype=torch.float32), indexing="ij")
+    points = torch.stack([(xs + 0.5 - cx) / f * depth, (ys + 0.5 - cy) / f * depth, depth], -1)
+    du, dv = torch.zeros_like(points), torch.zeros_like(points)
+    du[:, 1:-1] = points[:, 2:] - points[:, :-2]
+    dv[1:-1] = points[2:] - points[:-2]
+    normal = torch.nn.functional.normalize(torch.linalg.cross(du, dv), dim=-1)
+    ray = torch.nn.functional.normalize(points, dim=-1)
+    facing = -(normal * ray).sum(-1)
+    normal = torch.where(facing[..., None] < 0, -normal, normal)
+    return normal, facing.abs()
+
+
+def flattened(covariance, normal, ray, thickness):
+    """Each Gaussian ([N, 3, 3]) as a disc in the plane across `normal`,
+    `thickness` thick: slid there along `ray`, the line of sight, so that
+    from the camera it covers what it covered."""
+    import torch
+
+    eye = torch.eye(3, device=covariance.device)
+    Q = eye - ray[:, :, None] * normal[:, None, :] / (normal * ray).sum(-1)[:, None, None]
+    return Q @ covariance @ Q.transpose(1, 2) + thickness[:, None, None] ** 2 * normal[:, :, None] * normal[:, None, :]
+
+
+def matrices_of(quats):
+    """[N, 3, 3] from (w, x, y, z) rows."""
+    import torch
+
+    w, x, y, z = torch.nn.functional.normalize(quats, dim=-1).unbind(-1)
+    return torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1).reshape(-1, 3, 3)
+
+
+def quats_of(R):
+    """(w, x, y, z) rows from [N, 3, 3] rotations, numpy."""
+    q = np.sqrt(np.maximum(0, np.stack([1 + R[:, 0, 0] + R[:, 1, 1] + R[:, 2, 2], 1 + R[:, 0, 0] - R[:, 1, 1] - R[:, 2, 2], 1 - R[:, 0, 0] + R[:, 1, 1] - R[:, 2, 2], 1 - R[:, 0, 0] - R[:, 1, 1] + R[:, 2, 2]], 1))) / 2
+    # The largest component is the well-conditioned one: the others take their size from it.
+    big = q.argmax(1)
+    plus = lambda i, j: (R[:, i, j] + R[:, j, i]) / 4
+    minus = lambda i, j: (R[:, i, j] - R[:, j, i]) / 4
+    cases = [
+        np.stack([q[:, 0], minus(2, 1) / q[:, 0].clip(1e-12), minus(0, 2) / q[:, 0].clip(1e-12), minus(1, 0) / q[:, 0].clip(1e-12)], 1),
+        np.stack([minus(2, 1) / q[:, 1].clip(1e-12), q[:, 1], plus(0, 1) / q[:, 1].clip(1e-12), plus(0, 2) / q[:, 1].clip(1e-12)], 1),
+        np.stack([minus(0, 2) / q[:, 2].clip(1e-12), plus(0, 1) / q[:, 2].clip(1e-12), q[:, 2], plus(1, 2) / q[:, 2].clip(1e-12)], 1),
+        np.stack([minus(1, 0) / q[:, 3].clip(1e-12), plus(0, 2) / q[:, 3].clip(1e-12), plus(1, 2) / q[:, 3].clip(1e-12), q[:, 3]], 1),
+    ]
+    out = np.choose(big[:, None], cases)
+    return out / np.linalg.norm(out, axis=1, keepdims=True)
+
+
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25):
     import torch
     from PIL import Image
 
@@ -278,6 +331,17 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, rasterize=None, de
         blur = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
         weight = blur(both)
         smoothed = torch.where(weight > 1e-3, blur(ratio * both) / weight.clamp_min(1e-6), torch.full_like(ratio, middle))
+        # ... and within layers of the trained depth only: an ear and the
+        # head behind it are neighbours in the picture and not in space,
+        # and SHARP's guess of the gap between them needn't be the splat's.
+        low, high = torch.quantile(depth_trained[both > 0][:: max(1, int(both.sum()) // 200_000)], torch.tensor([0.01, 0.99], device=device))
+        level = ((depth_trained - low) / (high - low).clamp_min(1e-9)).clamp(0, 1) * (layers - 1)
+        top, bottom = torch.zeros_like(ratio), torch.zeros_like(ratio)
+        for layer in range(layers):
+            share = (1 - (level - layer).abs()).clamp_min(0)
+            top += share * blur(ratio * share * both)
+            bottom += share * blur(share * both)
+        smoothed = torch.where(bottom > 1e-3, top / bottom.clamp_min(1e-6), smoothed)
         relief = (ratio / smoothed)[both > 0]
         print(f"fuse {stem}: SHARP's depths × {middle:.4f} reach the trained splat; before wrapping its shape is off by {100 * float((ratio[both > 0] / middle - 1).abs().median()):.1f}% of the distance (median), after by {100 * float((relief - 1).abs().median()):.2f}%", flush=True)
 
@@ -299,15 +363,34 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, rasterize=None, de
         # a few times what the wrapping leaves of the two shapes' difference.
         slack = max(0.005, 4 * float((relief - 1).abs().median()))
         on_surface = ((sharp["means"][:, 2] * smoothed[v, u]) / depth_trained[v, u].clamp_min(1e-9) - 1).abs() < slack
-        keep = on_subject & fits & solid & on_surface
+        # Nor those on a surface this frame sees from nearly side-on: there
+        # SHARP has little to go by, and at the rim of an ear the "surface"
+        # is its stretch to whatever lies behind. The surface is SHARP's
+        # own, wrapped, a little smoothed.
+        fine = torch.exp(-torch.arange(-4, 5, device=device, dtype=torch.float32) ** 2 / (2 * 1.5**2))
+        fine = fine / fine.sum()
+        soften = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], fine[None, None, None, :], padding=(0, 4)), fine[None, None, :, None], padding=(4, 0))[0, 0]
+        shown = (alpha_sharp > 0.5).float()
+        wrapped_depth = depth_sharp * smoothed
+        normal, facing = normals_from_depth(soften(wrapped_depth * shown) / soften(shown).clamp_min(1e-6), f, width / 2, height / 2)
+        face_on = facing[v, u] >= side_on
+        keep = on_subject & fits & solid & on_surface & face_on
         count = lambda m: f"{int((on_subject & ~m).sum()):,}"
-        print(f"fuse {stem}: of SHARP's {int(on_subject.sum()):,} Gaussians on the subject, dropped as too large or over the outline {count(fits)}, nearly transparent {count(solid)}, more than {100 * slack:.2f}% of the distance off the trained surface {count(on_surface)}", flush=True)
+        print(f"fuse {stem}: of SHARP's {int(on_subject.sum()):,} Gaussians on the subject, dropped as too large or over the outline {count(fits)}, nearly transparent {count(solid)}, more than {100 * slack:.2f}% of the distance off the trained surface {count(on_surface)}, on a surface seen from the side {count(face_on)}", flush=True)
         k = smoothed[v, u][keep]
         R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
         # Along its ray, and as much larger as it is farther: the frame's
         # own view of it doesn't change.
-        means = ((sharp["means"][keep] * k[:, None]) - t) @ R
-        scales = torch.log(sharp["scales"][keep] * k[:, None])
+        placed = sharp["means"][keep] * k[:, None]
+        means = (placed - t) @ R
+        # Laid flat on the surface, a tenth as thick as it is wide.
+        size = sharp["scales"][keep] * k[:, None]
+        turn = matrices_of(sharp["quats"][keep])
+        covariance = flattened(turn @ torch.diag_embed(size**2) @ turn.transpose(1, 2), normal[v, u][keep], torch.nn.functional.normalize(placed, dim=-1), 0.1 * size.mean(-1))
+        spread, axes = torch.linalg.eigh(covariance.double())
+        axes[:, :, 0] *= torch.sign(torch.linalg.det(axes))[:, None]
+        scales = torch.log(spread.clamp_min(1e-20).sqrt()).float()
+        axes = (R.double().T @ axes).cpu().numpy()  # in the trained splat's frame
 
         # The trained splat's front surface as this frame sees it, which
         # SHARP's Gaussians take the place of where they cover it: under
@@ -341,7 +424,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, rasterize=None, de
         carved_sharp, carved_own = carve(means), carve(trained["means"])
         if masks:
             print(f"fuse {stem}: {len(wide)} frames' masks carve away {int(carved_sharp.sum()):,} more of SHARP's Gaussians and {int((carved_own & ~replaced).sum()):,} of the trained splat's", flush=True)
-        means, scales = means[~carved_sharp], scales[~carved_sharp]
+        means, scales, axes = means[~carved_sharp], scales[~carved_sharp], axes[~carved_sharp.cpu().numpy()]
         keep[keep.clone()] = ~carved_sharp
         replaced = replaced | carved_own
 
@@ -355,8 +438,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, rasterize=None, de
         rows[:, col(f"f_dc_{i}")] = raw[f"f_dc_{i}"][keep_np]  # sRGB, as the trained splat's colours are
         rows[:, col(f"scale_{i}")] = scales[:, i].cpu().numpy()
     rows[:, col("opacity")] = raw["opacity"][keep_np]
-    turned = quat_product(tg.quat_from_matrix(w2c[:3, :3].T), np.stack([raw[f"rot_{i}"][keep_np] for i in range(4)], 1).astype(np.float64))
-    rows[:, col("rot_0") : col("rot_0") + 4] = turned / np.linalg.norm(turned, axis=1, keepdims=True)
+    rows[:, col("rot_0") : col("rot_0") + 4] = quats_of(axes)
     os.makedirs(out, exist_ok=True)
     write_ply(os.path.join(out, "sharp_wrapped.ply"), names, rows)
     rest = np.stack([own[n] for n in names], 1)[~replaced.cpu().numpy()]
