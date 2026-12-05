@@ -75,6 +75,9 @@ import sys
 
 import numpy as np
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "host"))
+from mesh import depth_map, normals_from_depth, read_ply, w2c_of  # noqa: E402  shared with the host's mesh stage
+
 TILTS = (-30, -15, 0, 15, 30)
 TURNS = (-40, -20, 20, 40)
 C0 = 0.28209479177387814
@@ -105,25 +108,6 @@ def predict(frame, focal, out):
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     save_ply(gaussians, focal, image.shape[:2], Path(out))
     print(f"sharp: {gaussians.mean_vectors.shape[1]:,} Gaussians from {image.shape[1]}×{image.shape[0]} on {device}, focal {focal:.0f} px", flush=True)
-
-
-def read_ply(path):
-    """The vertex element's float columns by name; other elements (SHARP adds
-    its camera and colour space) are left unread."""
-    with open(path, "rb") as f:
-        data = f.read()
-    end = data.index(b"end_header\n") + len(b"end_header\n")
-    names, count, inside = [], 0, False
-    for line in data[:end].decode().split("\n"):
-        word = line.split()
-        if word[:1] == ["element"]:
-            inside = word[1] == "vertex"
-            count = int(word[2]) if inside else count
-        elif word[:1] == ["property"] and inside:
-            assert word[1] in ("float", "float32"), line
-            names.append(word[2])
-    rows = np.frombuffer(data, "<f4", count * len(names), end).reshape(count, len(names))
-    return {name: rows[:, i] for i, name in enumerate(names)}
 
 
 def to_linear(srgb):
@@ -161,18 +145,6 @@ def load_splat(path, device, linear):
         sh_degree=degree,
         linear=linear,
     )
-
-
-def w2c_of(q, t):
-    w, x, y, z = np.asarray(q, np.float64) / np.linalg.norm(q)
-    m = np.eye(4)
-    m[:3, :3] = [
-        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
-        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
-        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
-    ]
-    m[:3, 3] = t
-    return m
 
 
 def looked_at(cameras):
@@ -229,45 +201,11 @@ def shoot(splat, w2c, K, width, height, rasterize, grey=0.5):
     return (to_srgb(image) if splat["linear"] else image).clamp(0, 1)
 
 
-def depth_map(splat, w2c, K, width, height, rasterize):
-    """(depth, opacity), [H, W] each: every pixel's blended distance along
-    the camera's axis, the Gaussians' own depths splatted as a colour."""
-    import torch
-
-    device = splat["means"].device
-    w2c = torch.as_tensor(w2c, dtype=torch.float32, device=device)
-    z = splat["means"] @ w2c[2, :3] + w2c[2, 3]
-    image, alpha, _ = rasterize(
-        means=splat["means"], quats=splat["quats"], scales=splat["scales"], opacities=splat["opacities"], colors=z[:, None],
-        viewmats=w2c[None], Ks=torch.as_tensor(K, dtype=torch.float32, device=device)[None], width=width, height=height, sh_degree=None, packed=False,
-    )
-    return image[0, ..., 0] / alpha[0, ..., 0].clamp_min(1e-6), alpha[0, ..., 0]
-
-
 def write_ply(path, names, rows):
     header = "ply\nformat binary_little_endian 1.0\n" + f"element vertex {len(rows)}\n" + "".join(f"property float {n}\n" for n in names) + "end_header\n"
     with open(path, "wb") as f:
         f.write(header.encode("ascii"))
         f.write(np.ascontiguousarray(rows, "<f4").tobytes())
-
-
-def normals_from_depth(depth, f, cx, cy):
-    """[H, W, 3] unit normals of the surface a depth map shows, in the
-    camera's frame and turned towards the camera, and [H, W] the cosine of
-    the angle each is seen at (1 face-on, 0 side-on)."""
-    import torch
-
-    h, w = depth.shape
-    ys, xs = torch.meshgrid(torch.arange(h, device=depth.device, dtype=torch.float32), torch.arange(w, device=depth.device, dtype=torch.float32), indexing="ij")
-    points = torch.stack([(xs + 0.5 - cx) / f * depth, (ys + 0.5 - cy) / f * depth, depth], -1)
-    du, dv = torch.zeros_like(points), torch.zeros_like(points)
-    du[:, 1:-1] = points[:, 2:] - points[:, :-2]
-    dv[1:-1] = points[2:] - points[:-2]
-    normal = torch.nn.functional.normalize(torch.linalg.cross(du, dv), dim=-1)
-    ray = torch.nn.functional.normalize(points, dim=-1)
-    facing = -(normal * ray).sum(-1)
-    normal = torch.where(facing[..., None] < 0, -normal, normal)
-    return normal, facing.abs()
 
 
 def flattened(covariance, normal, ray, thickness):

@@ -4,7 +4,8 @@
 gsplat only rasterizes on CUDA, so this replaces its rasterizer (and the two
 CUDA helpers of the MCMC strategy) with small PyTorch stand-ins and runs the
 real trainer around them: dataset loading, scene normalization, both
-strategies, the losses, evaluation and the .ply export. It says nothing about
+strategies, the losses, evaluation and the .ply export; and, when Open3D is
+installed, the mesh stage (host/mesh.py) the same way. It says nothing about
 image quality or speed; `python host/train_gsplat.py --self-test` and a real
 run cover the CUDA side.
 
@@ -114,6 +115,62 @@ def check(condition, message):
         print(f"FAILED: {message}")
         sys.exit(1)
     print(f"  ok  {message}")
+
+
+def mesh_checks(data):
+    """host/mesh.py on a hollow ball of Gaussians seen from the dataset's
+    cameras: its surface comes back closed, ball-sized and coloured."""
+    try:
+        import open3d  # noqa: F401
+    except ImportError:
+        return print("the mesh stage: skipped, Open3D isn't installed here")
+    import mesh as host_mesh
+
+    print("the mesh stage")
+    cameras = tg.read_cameras(os.path.join(data, "sparse", "0", "cameras.bin"))
+    images = tg.read_images(os.path.join(data, "sparse", "0", "images.bin"))
+    eyes = np.stack([-m[:3, :3].T @ m[:3, 3] for _, _, m in images])
+    # Where the cameras look: the point nearest to all their lines of sight.
+    aims = np.stack([m[2, :3] for _, _, m in images])
+    A = sum(np.eye(3) - np.outer(d, d) for d in aims)
+    pivot = np.linalg.solve(A, sum((np.eye(3) - np.outer(d, d)) @ e for d, e in zip(aims, eyes)))
+    radius = 0.25 * float(np.linalg.norm(eyes[0] - pivot))
+    rng = np.random.default_rng(1)
+    d = rng.normal(size=(3000, 3))
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    splat = dict(
+        means=torch.tensor(pivot + radius * d, dtype=torch.float32), quats=torch.tensor([[1.0, 0, 0, 0]]).repeat(3000, 1), scales=torch.full((3000, 3), radius / 25),
+        opacities=torch.full((3000,), 0.95), rgb=torch.tensor([[0.8, 0.3, 0.1]]).repeat(3000, 1),
+    )
+
+    def near_side(means, quats, scales, opacities, colors, viewmats, **kw):
+        # The stand-in doesn't sort by depth: it gets the side the camera sees.
+        eye, centre = -viewmats[0, :3, :3].T @ viewmats[0, :3, 3], torch.tensor(pivot, dtype=torch.float32)
+        near = ((means - centre) * (eye - centre)).sum(-1) > 0.3 * radius * (eye - centre).norm()
+        return fake_rasterization(means[near], quats[near], scales[near], opacities[near], colors[near], viewmats, **kw)
+
+    def views():
+        for _, cam_id, w2c in images:
+            c = cameras[cam_id]
+            s = 96 / c["width"]
+            yield w2c, np.array([[c["fx"] * s, 0, c["cx"] * s], [0, c["fy"] * s, c["cy"] * s], [0, 0, 1]]), 96, round(c["height"] * s), None
+
+    seen = []
+    mesh, points, frames = host_mesh.surface(splat, views(), near_side, stride=1, depth=6, triangles=4000, progress=lambda i, n: seen.append((i, n)))
+    radii = np.linalg.norm(np.asarray(mesh.vertices) - pivot, axis=1)
+    check(frames == len(images) and seen[-1] == (len(images), len(images)), f"every one of the {frames} cameras is rendered, and reported")
+    check(len(mesh.get_non_manifold_edges(allow_boundary_edges=False)) == 0, "the surface is closed, the caps no camera saw included")
+    check(abs(float(np.median(radii)) / radius - 1) < 0.1 and float(radii.min()) > 0.7 * radius and float(radii.max()) < 1.3 * radius, f"and the size of the ball (radius {float(np.median(radii)) / radius:.2f} of it)")
+    check(len(mesh.triangles) <= 4000, f"brought down to the triangles asked for ({len(mesh.triangles):,})")
+    colour = np.asarray(mesh.vertex_colors).mean(0)
+    check(float(np.abs(colour - [0.8, 0.3, 0.1]).max()) < 0.1, "in the splat's colour")
+    with tempfile.TemporaryDirectory() as tmp:
+        host_mesh.write_mesh_ply(os.path.join(tmp, "mesh.ply"), mesh)
+        raw = open(os.path.join(tmp, "mesh.ply"), "rb").read()
+        body = raw[raw.index(b"end_header\n") + 11 :]
+        check(len(body) == len(mesh.vertices) * 27 + len(mesh.triangles) * 13, "mesh.ply has the layout the app reads: 27 bytes a vertex, 13 a triangle")
+        back = np.frombuffer(body, "<f4", 3, 0)
+        check(np.allclose(back, np.asarray(mesh.vertices)[0], atol=1e-5), "starting with the first vertex")
 
 
 def main():
@@ -306,6 +363,7 @@ def main():
             else:
                 check(not os.path.exists(refined_path), "no cameras written when they weren't refined")
             print("  " + next(json.dumps(e) for e in events if e["t"] == "log" and "strategy" in e["line"]))
+    mesh_checks(data)
     print("all checks passed")
 
 
