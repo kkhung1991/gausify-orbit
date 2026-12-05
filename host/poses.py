@@ -4,6 +4,7 @@
                          [--max-side 1600] [--max-features 8192] [--cpu]
                          [--threads N] [--mapper incremental|global]
                          [--gpu-ba] [--mapper-opt name=value ...]
+                         [--focal-factor 4]
     python host/poses.py --self-test
 
 Reads <dataset>/images and writes <dataset>/sparse/0/{cameras,images,
@@ -21,6 +22,11 @@ every image, the registered images only, nothing rescaled or recentred.
   --mapper-opt sets any other option of COLMAP's incremental mapper
   (pycolmap.IncrementalPipelineOptions); the script itself lowers how often
   and how long the global bundle adjustment runs.
+- The focal length is COLMAP's to find, starting from an ordinary lens (1.2
+  × the picture's longer side). When that places fewer than half of the
+  images, it is run again starting from a long lens (4 ×): a turntable
+  filmed or generated from far away. --focal-factor F starts from F × and
+  tries nothing else.
 - Pairs are the page's (orbitPairs in web/src/sfm/index.ts): each image
   with its next --window neighbours and a few farther ones, wrapping around
   unless --open.
@@ -93,7 +99,12 @@ def watched(phase, database, table, total, work):
     say(t="progress", phase=phase, i=total, n=total)
 
 
-def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=8192, cpu=False, threads=-1, mapper_kind="incremental", gpu_ba=False, mapper_opts=()):
+# The focal length a second try starts from, in longer sides of the picture:
+# about 14° across, a head filling the frame from far away.
+LONG_LENS = 4.0
+
+
+def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=8192, cpu=False, threads=-1, mapper_kind="incremental", gpu_ba=False, mapper_opts=(), focal_factor=0.0):
     import pycolmap
 
     pycolmap.logging.minloglevel = 2  # COLMAP's own progress lines stay out of the log
@@ -106,10 +117,17 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
     say(t="log", line=f"poses: COLMAP {pycolmap.__version__}, SIFT on the {'GPU' if gpu else 'CPU'}; {len(names)} images")
     started = time.time()
 
-    with tempfile.TemporaryDirectory(prefix="gausify-poses-") as tmp:
+    def attempt(tmp, factor):
+        """One run of COLMAP: (the largest model, its times) or None. `factor`:
+        the focal length it starts from, in longer sides of the picture
+        (0: COLMAP's own 1.2, an ordinary lens)."""
+        nonlocal gpu, device
+        began = time.time()
         database = os.path.join(tmp, "database.db")
         reader = pycolmap.ImageReaderOptions()
         reader.camera_model = "SIMPLE_PINHOLE"
+        if factor > 0:
+            reader.default_focal_length_factor = factor
         if masks:
             # COLMAP looks for <image name>.png.
             linked = os.path.join(tmp, "masks")
@@ -140,7 +158,7 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
             if os.path.exists(database):
                 os.remove(database)
             watched("features", database, "keypoints", len(names), extract)
-        t_features = time.time() - started
+        t_features = time.time() - began
 
         pairs = orbit_pairs(len(names), window, closed)
         pair_list = os.path.join(tmp, "pairs.txt")
@@ -190,8 +208,30 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
             models = pycolmap.incremental_mapping(database, images, os.path.join(tmp, "sparse"), mapper, next_image_callback=next_image)
         t_mapping = time.time() - t0
         if not models:
+            return None
+        return max(models.values(), key=lambda m: m.num_reg_images()), (t_features, len(pairs), t_matching, t_mapping)
+
+    with tempfile.TemporaryDirectory(prefix="gausify-poses-") as tmp:
+        # A turntable video shot (or generated) from far away has a lens
+        # several times longer than COLMAP assumes to start with, and from
+        # there it can lose its way: three images placed and a focal length
+        # ten times too long (a smooth grey head, 2026-12). So when fewer than
+        # half of the images are placed, it is run again from a long lens.
+        tries = [focal_factor] if focal_factor > 0 else [0.0, LONG_LENS]
+        best, placed = None, -1
+        for i, factor in enumerate(tries):
+            folder = os.path.join(tmp, str(i))
+            os.makedirs(folder)
+            got = attempt(folder, factor)
+            count = got[0].num_reg_images() if got else 0
+            if count > placed:
+                best, placed = got, count
+            if count >= 0.5 * len(names) or i + 1 == len(tries):
+                break
+            say(t="log", line=f"poses: {count} of {len(names)} images placed from an ordinary lens; again from a long one (focal length {tries[i + 1]:g} × the picture's longer side)")
+        if best is None:
             raise SystemExit("COLMAP found no pair of images to start from: too little overlap or texture between neighbouring frames")
-        model = max(models.values(), key=lambda m: m.num_reg_images())
+        model, (t_features, n_pairs, t_matching, t_mapping) = best
         out = os.path.join(dataset, "sparse", "0")
         shutil.rmtree(os.path.join(dataset, "sparse"), ignore_errors=True)
         os.makedirs(out)
@@ -200,7 +240,7 @@ def run(dataset, masks=None, window=8, closed=True, max_side=1600, max_features=
             if extra not in ("cameras.bin", "images.bin", "points3D.bin"):
                 os.remove(os.path.join(out, extra))  # rigs and frames: COLMAP 4's own, nobody here reads them
         camera = next(iter(model.cameras.values()))
-        say(t="log", line=f"poses: features {t_features:.0f} s, {len(pairs)} pairs matched in {t_matching:.0f} s, mapping {t_mapping:.0f} s")
+        say(t="log", line=f"poses: features {t_features:.0f} s, {n_pairs} pairs matched in {t_matching:.0f} s, mapping {t_mapping:.0f} s")
         say(
             t="result",
             registered=model.num_reg_images(),
@@ -239,6 +279,7 @@ if __name__ == "__main__":
             mapper_kind=value("--mapper", "incremental"),
             gpu_ba="--gpu-ba" in argv,
             mapper_opts=[argv[i + 1] for i, a in enumerate(argv) if a == "--mapper-opt"],
+            focal_factor=value("--focal-factor", 0.0),
         )
     else:
         raise SystemExit(__doc__)
