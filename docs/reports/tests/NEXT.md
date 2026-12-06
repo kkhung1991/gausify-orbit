@@ -44,9 +44,10 @@ Things decided to come back to, so they are not forgotten. Newest first.
   *Detailed* (calm 1): the pressed-flat splat's depth has none. Fur as
   strands and the thinnest frills would have to come from somewhere else:
   a splat trained flat from the start (2D Gaussians), or the frames'
-  outlines themselves. Also not done: *Detailed* on the other four
-  subjects, the app's 50,000 triangles against the tests' 200,000, and a
-  photo texture on the host's mesh (it has colours per vertex only).
+  outlines themselves. Also not done: a photo texture on the host's mesh
+  (it has colours per vertex only), and whether the host's mesh should
+  ask for 200,000 triangles where the browser's asks for 50,000 (test 43:
+  the same shape, facets from close).
 - **SHARP for the view it was made for.** In the app's own viewer, a
   second layer that fades out beyond 10° to 15° from its frame (a
   standard splat file cannot do that). Small gain, one view.
@@ -75,6 +76,12 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · Detailed as the host mesh's default (test 43, the user's
+  choice after test 42): on the other four subjects calm 1 for 2 costs
+  half a degree of roughness and brings back the blue character's face,
+  braid and clothes, the fish's straps, cup and scales, the brown dragon's
+  eye and brow; outlines as full as before. `host/mesh.py` takes calm 1
+  when it pressed the splat flat, 2 when it meshes the splat as it is.
 - 2026-12-06 · Finer fur and frills in the mesh (test 42, the user's
   choice): eight settings on the grey dragon. Less calming shows more
   (calm 1: crisper frills, neck ribs, the eye; 6.5° for 5.6°); a finer

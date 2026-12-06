@@ -297,7 +297,12 @@ eye), *Smooth* (2: 5.6°; the default when the splat is meshed as it is,
 whose blobs want more) and *As the splat* (0: 8.2°, faceted). A finer grid (480 cells), a finer Poisson
 (depth 10), a rim of one pixel and twice the triangles add nothing that
 can be seen to Detailed, and bring a ripple or two back: the splat's depth
-holds no finer shape than that; fur as strands is not in it. What a
+holds no finer shape than that; fur as strands is not in it. On the other four subjects (test 43)
+*Detailed* costs half a degree of roughness (4.4° to 5.6° → 4.9° to 5.9°)
+and brings back a face, a braid, straps and scales, with the outline as
+full as before; so it is the default. The app asks for 50,000 triangles
+unless told otherwise, the tests for 200,000: the same shape and outline
+at 50,000, with the facets showing from close. What a
 splat shows is a surface of blobs, bumpy at the blobs' size from every
 camera alike, so averaging the cameras does not take the bumps out; calming
 the grid does. On the grey dragon head, before those two (test 36; roughness is the mean

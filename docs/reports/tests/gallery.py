@@ -41,7 +41,7 @@ IN_A_FOLDER = [
     ("mesh", "mesh.ply", "The mesh of the trained splat (`host/mesh.py`).", False),
 ]
 # The groups of MODELS.md without SHARP in them.
-PLAIN = {"A", "D", "M", "O", "P", "Q", "S", "T"}
+PLAIN = {"A", "D", "M", "O", "P", "Q", "S", "T", "U"}
 
 
 def cells(line):

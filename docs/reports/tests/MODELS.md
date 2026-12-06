@@ -296,3 +296,18 @@ The grey dragon's pressed-flat splat (Q1) meshed eight ways, in
 | T3 | `run27-grey/mesh42/calm-0.ply` (and `.obj`) | 5 MB | As the splat (calm 0): 8.2°, faceted. |
 | T4 | `run27-grey/mesh42/rim-1-calm-1.ply`, `cells-480-calm-1.ply`, `cells-480-calm-1-poisson-10.ply`, `all-four.ply` | 5 MB each | A rim of one pixel (6.9°), a grid of 480 cells (7.0°), with Poisson's depth 10 (7.4°), all of them (8.4°): no finer to look at than T2. |
 | T5 | `run27-grey/mesh42/all-four-400k-triangles.ply` (and `.obj`) | 11 MB | All of them with 400,000 triangles: 6.4°, the same shape. |
+
+## U · Smooth and Detailed on the other subjects (test 43)
+
+Each subject's pressed-flat splat (S5) meshed with calm 2 (`smooth`), calm 1
+(`detailed`, the default now) and calm 1 at the app's 50,000 triangles, in
+each run's `mesh43/`. Roughness, and how much of the splat's outline the
+mesh fills.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| U1 | `run30-fish/mesh43/detailed.ply` (and `.obj`) | 5 MB | The fish character, Detailed: 5.5°, 0.982. `smooth.ply`: 5.1°, 0.980. |
+| U2 | `run29-blue/mesh43/detailed.ply` (and `.obj`) | 5 MB | The blue character, Detailed: 5.6°, 0.985. `smooth.ply`: 4.8°, 0.984. |
+| U3 | `run31-green/mesh43/detailed.ply` (and `.obj`) | 5 MB | The green creature, Detailed: 5.9°, 0.949. `smooth.ply`: 5.6°, 0.950. |
+| U4 | `run28-brown/mesh43/detailed.ply` (and `.obj`) | 5 MB | The brown dragon, Detailed: 4.9°, 0.979. `smooth.ply`: 4.4°, 0.977. |
+| U5 | `run30-fish/mesh43/detailed-50k-triangles.ply`, `run29-blue/mesh43/detailed-50k-triangles.ply`, `run31-green/mesh43/detailed-50k-triangles.ply`, `run28-brown/mesh43/detailed-50k-triangles.ply` | 1 MB each | Detailed at 50,000 triangles: the same shape and outline, facets from close. |
