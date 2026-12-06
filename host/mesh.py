@@ -226,7 +226,7 @@ def view_points(splat, views, rasterize, stride=4, soft=2.0, progress=None):
     return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
 
 
-def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None, shown=True, slices=128, calm=2.0, rim=None, carve=0.015):
+def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None, shown=True, slices=128, calm=2.0, rim=None, carve=0.15):
     """Points on the one surface all the views agree on, with normals and
     colours (numpy [N, 3] each).
 
@@ -256,7 +256,12 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
     or two. `rim`: how many pixels in
     from a view's outline its depth starts to count (default: a 400th of
     the picture's longer side, 2 at least). `carve`: the share of the
-    cameras that must see a cell against the backdrop to carve it away.
+    cameras that must see a cell against the backdrop to carve it away
+    (1: none is). Free space is seen so by most cameras; a cell of the
+    subject by the few whose outline is off, and the frames of a generated
+    video do not agree to the pixel: with three cameras of 220 enough, a
+    band went from one side of every view and the masks' edges were etched
+    into the surface as ripples (test 38).
     """
     import torch
 
@@ -607,6 +612,7 @@ def main(argv=None):
     parser.add_argument("--out", default=None, help="where mesh.ply and mesh.obj go (default: <data>/mesh)")
     parser.add_argument("--triangles", type=int, default=200_000)
     parser.add_argument("--calm", type=float, default=2.0, help="how far, in cells of the grid (320 along the subject), the surface is calmed: 0 keeps the splat's bumps, 3 loses the thinnest parts")
+    parser.add_argument("--carve", type=float, default=0.15, help="the share of the cameras that must see a place against the backdrop for it to be cut away (with masks): lower is tighter and loses what the frames disagree on, 1 cuts nothing")
     parser.add_argument("--method", choices=["fused", "points"], default="fused", help="fused: the views reconciled in a grid; points: the first version, every view's points as they are")
     parser.add_argument("--flatten", type=int, default=3000, help="steps of a fine-tune of the splat before it is meshed, its Gaussians pressed flat along the surface (needs the project's frames in <data>/images; without them, or with 0, the splat is meshed as it is)")
     args = parser.parse_args(argv)
@@ -632,7 +638,7 @@ def main(argv=None):
             step[0] = i
             tg.say(t="progress", phase="depth", i=i, n=n)
 
-    mesh, points, frames = surface(splat, project_views(args.data, device), rasterization, triangles=max(1000, args.triangles), progress=progress, method=args.method, **({"calm": max(0.0, args.calm)} if args.method == "fused" else {}))
+    mesh, points, frames = surface(splat, project_views(args.data, device), rasterization, triangles=max(1000, args.triangles), progress=progress, method=args.method, **({"calm": max(0.0, args.calm), "carve": min(1.0, max(0.0, args.carve))} if args.method == "fused" else {}))
     tg.say(t="progress", phase="writing", i=1, n=1)
     os.makedirs(out, exist_ok=True)
     write_mesh_ply(os.path.join(out, "mesh.ply"), mesh)

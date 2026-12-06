@@ -39,13 +39,14 @@ Things decided to come back to, so they are not forgotten. Newest first.
   blocks, and sharpening raises those too. To do when there is a filmed
   orbit: off against Normal, and a look at flat areas. Until then the
   *Filmed video* preset has the sharpening off and no rating.
-- **The mesh's thin parts and its lumps.** Test 36: the new mesh misses
-  12% of the splat's outline (fur tips, the ends of frills) and keeps lumps
-  the size of a tuft of fur. To try: a finer grid where the subject is thin,
-  the outline's own pixels counting for the carving but not for the depth,
-  and a splat fine-tuned for flat Gaussians first (as the browser's mesh
-  export does). And a smoothness control in the app's mesh export (the
-  host takes `calm` already).
+- **The mesh's fine parts.** Test 38 took the lumps and the trimmed side
+  out of the host's mesh; what is left: fine fur and thin frills come out
+  as simple shapes (a grid of 320 cells, calmed by 2); one ear of the grey
+  dragon, which the video draws differently from different sides, is fat
+  on one side; only that subject was meshed, the others are to check. And a
+  smoothness control in the app's mesh export (the host takes `calm` and
+  `carve` already), and whether the pressed-flat splat is worth offering
+  as a splat export for relighting or collisions.
 - **SHARP for the view it was made for.** In the app's own viewer, a
   second layer that fades out beyond 10° to 15° from its frame (a
   standard splat file cannot do that). Small gain, one view.
@@ -74,6 +75,19 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · The mesh's lumps and its trimmed side (test 38, the user's
+  choice). Two causes, two cures, both in `host/mesh.py`. The lumps were
+  the splat's own blobs: a fine-tune of 3,000 steps presses the Gaussians
+  flat and turns them to the surface before the depth is rendered
+  (`--flatten`; the frames go up to the host for it). The missing band
+  along one side of every view, and ripples on the surface, were the
+  carving: three cameras of 220 seeing backdrop were enough to cut a place
+  away, and a generated video's frames do not agree to the pixel; now 15%
+  of the cameras (`--carve 0.15`). Roughness 9.2° to 5.6°, the splat's
+  outline covered 0.874 to 0.958, 2% more of the mesh outside it; the
+  host's job takes 2 minutes for 21 seconds. Not the cause, though tried:
+  the grid, the rim, Poisson's depth, the depth planes, and the cameras
+  the trainer did not refine (my guess, built and taken back).
 - 2026-12-06 · Quality presets with ratings, the default for generated
   turnaround videos (test 39, the user's request): six presets, each with
   what it is best for, a quality out of 5, the minutes of training and

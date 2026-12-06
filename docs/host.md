@@ -216,19 +216,19 @@ makes a plainer mesh on the host's GPU instead:
 
 | | In the browser | On the host (`host/mesh.py`) |
 |---|---|---|
-| Splat | fine-tuned 4,000 steps with flatness and normal losses | as trained |
+| Splat | fine-tuned 4,000 steps with flatness and normal losses | fine-tuned 3,000 steps the same way (gsplat: `--flatten 100 --normal-weight 0.05`), when the project's frames are on the host; as trained otherwise |
 | Depth | Brush, a quarter of the photo size | gsplat, the photos' size up to 1,600 px: the depth of what each view shows (not the mean of its blend), inside each frame's mask |
-| Surface | TSDF fusion, marching cubes, hole filling | the views fused in a grid of 320 cells (a truncated signed distance, carved by the outlines), calmed, then screened Poisson reconstruction (Open3D), which closes what no frame saw into one solid |
+| Surface | TSDF fusion, marching cubes, hole filling | the views fused in a grid of 320 cells (a truncated signed distance; what 15% of the cameras see against the backdrop is cut away), calmed, then screened Poisson reconstruction (Open3D), which closes what no frame saw into one solid |
 | After | simplification, smoothing, UV atlas | largest piece, Taubin smoothing, simplification |
 | Colour | the photos baked into a texture, or per vertex | the splat's own colour, per vertex |
-| Time | 10–20 minutes | 21 seconds on an L40S: 220 frames, 306,000 Gaussians, 200,000 triangles |
+| Time | 10–20 minutes | 2 minutes on an L40S, most of it the fine-tune (18 seconds without it): 220 frames, 250,000 Gaussians, 200,000 triangles |
 
-The page uploads the trained splat, the cameras and the masks (what the
-host already has from the training stays), the host writes `mesh/mesh.ply`
+The page uploads the trained splat, the cameras, the masks and the frames
+(what the host already has from the training stays), the host writes `mesh/mesh.ply`
 and `mesh/mesh.obj` in the project's files, and the page turns the `.ply`
 into the same `.glb` its own export writes: upright, centred, on the floor.
-It is rougher than the browser's where the splat is fuzzy (fur, glass), and
-has no texture: use it for a quick shape, a collision or print proxy, or as
+It is plainer than the browser's (fine fur and thin frills come out as
+simple shapes) and has no texture: use it for a quick shape, a collision or print proxy, or as
 the surface other steps work on ([SHARP on the trained
 splat](#sharp-on-the-trained-splat)).
 
@@ -238,14 +238,47 @@ and Ubuntu also `sudo apt install libegl1 libgl1 libgomp1 libusb-1.0-0`), and
 missing. By itself:
 
 ```bash
-# <project files>: sparse/0, splat.ply, optionally masks/ and cameras_refined.json
-host/.venv/bin/python host/mesh.py <project files> --triangles 200000 --calm 2
+# <project files>: sparse/0, splat.ply, optionally images/, masks/ and cameras_refined.json
+host/.venv/bin/python host/mesh.py <project files> --triangles 200000 --calm 2 --carve 0.15 --flatten 3000
 ```
 
-`--calm` is how far the surface is smoothed, in cells of the grid. What a
+Two things make the surface, and both came out of test 38 (grey dragon
+head, 220 frames; roughness is the mean angle between neighbouring
+triangles, covered is how much of the splat's outline the mesh fills from
+24 cameras, inside how much of the mesh's outline lies in the splat's):
+
+| | Roughness | Covered | Inside |
+|---|---|---|---|
+| The splat as trained, 3 cameras enough to cut (before) | 9.2° | 0.874 | 0.992 |
+| The splat as trained, nothing cut | 8.6° | 0.930 | 0.972 |
+| Pressed flat, 3 cameras enough to cut | 6.9° | 0.898 | 0.987 |
+| Pressed flat, `--carve 0.05` (11 cameras) | 6.3° | 0.924 | 0.979 |
+| **Pressed flat, `--carve 0.15` (33 cameras; the default)** | **5.6°** | **0.958** | 0.967 |
+| Pressed flat, nothing cut (`--carve 1`) | 5.3° | 0.955 | 0.967 |
+
+- **`--flatten`**: steps of a fine-tune that presses each Gaussian flat
+  along the surface and turns it to face the way the depth says, before
+  the depth is rendered (the trainer's `--flatten` and `--normal-weight`,
+  no new Gaussians). A splat trained for its pictures is a cloud of blobs,
+  and its depth is cobbled at the blobs' size; pressed flat, an eye or a
+  snout reads as a shape. It costs the pictures little (the dragon: 24.95
+  to 24.57 dB on held-out frames) and that splat is thrown away after the
+  mesh: the export's splat is the trained one. It needs the frames in
+  `images/` and a GPU; `--flatten 0` skips it.
+- **`--carve`**: with masks, a place that this share of the cameras see
+  against the backdrop is cut away, whatever the depths say (it takes off
+  floaters and fat edges). It was three cameras of 220, and the frames of
+  a generated video do not agree with one another to the pixel: a band
+  went missing along one side of every view (12% of the outline, frills
+  and ear tips with it), and the edges of the masks were etched into the
+  surface as ripples. At 15% the frills are back and the ripples gone, for
+  2% more of the mesh outside the splat's outline, most of it at one ear
+  that the video itself draws differently from different sides.
+
+`--calm` is how far the surface is then smoothed, in cells of the grid. What a
 splat shows is a surface of blobs, bumpy at the blobs' size from every
 camera alike, so averaging the cameras does not take the bumps out; calming
-the grid does. On the grey dragon head (test 36; roughness is the mean
+the grid does. On the grey dragon head, before those two (test 36; roughness is the mean
 angle between neighbouring triangles, the outline is the share of pixels
 on which the mesh and the splat agree from 24 cameras, the last column how
 far the mesh lies behind what the splat shows, in thousandths of the
@@ -261,7 +294,8 @@ subject's size):
 Only the cells within four of the surface are calmed, among themselves:
 blurred with the free space beyond, which has nothing to match it inside,
 the surface moved in by two cells (6 thousandths at `--calm 3`) and thin
-parts went. Fur stays lumpy at any setting: the splat is.
+parts went. On the splat as trained, fur stays lumpy at any setting: the
+splat is. That is what `--flatten` is for.
 
 ### Detail from SHARP on the host
 

@@ -234,3 +234,23 @@ character's AI turnaround is O6, its training without sharpening O5.
 | P5 | `run29-blue/sharpen-100.ply` | 53 MB | The blue character, AI turnaround (15,000 steps): 27.46 dB, 0.946, 4.7 min. |
 | P6 | `run29-blue/quick.ply` | 34 MB | The blue character, Quick look: 26.25 dB, 0.959, 0.9 min. |
 | P7 | `run29-blue/fast.ply` | 55 MB | The blue character, Fast: 27.36 dB, 0.894, 2.1 min. |
+
+## Q · Splats pressed flat, and the meshes made from them (test 38)
+
+The grey dragon's trained splat after 3,000 more steps with its Gaussians
+pressed flat along the surface, and meshes of it. The flat splats are for
+making a mesh, not for looking at: a little farther from the video than the
+trained one (24.95 dB, fine contrast 0.767). Roughness is the mean angle
+between neighbouring triangles; covered is how much of the splat's outline
+the mesh fills.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| Q1 | `run27-grey/flat-normals.ply` | 38 MB | Pressed flat and turned to the surface (`--flatten 100 --normal-weight 0.05`): 24.57 dB, 0.774. What the host's mesh job now makes first, and throws away. |
+| Q2 | `run27-grey/flat.ply` | 44 MB | Pressed flat only (`--flatten 100`): 25.11 dB, 0.791. Its mesh is hardly smoother than the trained splat's (9.0°). |
+| Q3 | `run27-grey/flat-normals-moving.ply` | 37 MB | As Q1 with the Gaussians' places moving at the training's full rate (`--lr-mean 1.6e-4`): 24.19 dB, 0.759. Its mesh is no better than Q1's. |
+| Q4 | `run27-grey/mesh38c/flat-with-normals-carve-0.15.ply` (and `.obj`) | 5 MB | **The mesh as the host makes it now**: Q1, a place cut away when 15% of the cameras see backdrop there. Roughness 5.6°, covered 0.958. |
+| Q5 | `run27-grey/mesh38c/trained-splat.ply` (and `.obj`) | 5 MB | The mesh as it was (N2 again): 9.2°, covered 0.874. |
+| Q6 | `run27-grey/mesh38c/flat-with-normals.ply`, `flat-with-normals-carve-0.05.ply`, `flat-with-normals-carve-0.4.ply`, `flat-with-normals-carving-off.ply`, `trained-splat-carving-off.ply` | 5 MB each | The carving by 3 cameras (6.9°, 0.898), by 11 (6.3°, 0.924), by 88 (5.3°, 0.956), off (5.3°, 0.955), and off on the trained splat (8.6°, 0.930). |
+| Q7 | `run27-grey/mesh38c/host/mesh.ply` (and `.obj`) | 5 MB | The host's own mesh job end to end, pressing flat first, in 120 seconds; made while the carving was still by 3 cameras. |
+| Q8 | `run27-grey/mesh38/`, `run27-grey/mesh38b/` | 5 MB each | What did not matter: a grid of 480 cells, a rim of 1 pixel, Poisson's depth 10, 256 depth planes, the mean depth, calm 3, 40 rounds of smoothing, and only the refined cameras. |
