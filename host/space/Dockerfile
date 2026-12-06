@@ -33,8 +33,9 @@ FROM pytorch/pytorch:2.5.1-cuda12.4-cudnn9-devel
 COPY --from=web /usr/local/bin/node /usr/local/bin/node
 ENV TORCH_EXTENSIONS_DIR=/opt/torch_extensions \
     PIP_NO_CACHE_DIR=1 PIP_ROOT_USER_ACTION=ignore
-# The X11 libraries are pycolmap's; EGL, OpenGL and OpenMP are Open3D's.
-RUN apt-get update && apt-get install -y --no-install-recommends git libsm6 libice6 libx11-6 libxext6 libegl1 libgl1 libgomp1 && rm -rf /var/lib/apt/lists/*
+# The X11 libraries are pycolmap's; EGL, OpenGL, OpenMP and libusb are
+# Open3D's (0.20 doesn't import without libusb: no mesh, and no SHARP).
+RUN apt-get update && apt-get install -y --no-install-recommends git libsm6 libice6 libx11-6 libxext6 libegl1 libgl1 libgomp1 libusb-1.0-0 && rm -rf /var/lib/apt/lists/*
 # onnxruntime and pycolmap: the cutout and the poses on the host, built for
 # CUDA 12 as this image's PyTorch (onnxruntime-gpu 1.27 and later are built
 # for CUDA 13). Open3D: a mesh of the trained splat on the host. Naming torch

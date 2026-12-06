@@ -205,6 +205,8 @@ export class TrainHostClient {
       } catch {
         /* not JSON: another server */
       }
+      // A whole web page is not the host's answer: something in front of it (a private Space's sign-in, a proxy).
+      if (/^\s*<(!doctype|html)/i.test(detail)) detail = `HTTP ${res.status}, and the answer is a web page, not the host's own. Reload the page; a private Hugging Face Space has to be opened from huggingface.co, which signs you in`;
       throw new TrainHostError("http", detail || `HTTP ${res.status}`);
     }
     return res;

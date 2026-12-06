@@ -233,7 +233,7 @@ the surface other steps work on ([SHARP on the trained
 splat](#sharp-on-the-trained-splat)).
 
 It needs Open3D next to gsplat (`pnpm host:setup` installs it; on Debian
-and Ubuntu also `sudo apt install libegl1 libgl1 libgomp1`), and
+and Ubuntu also `sudo apt install libegl1 libgl1 libgomp1 libusb-1.0-0`), and
 `node host/server.mjs --check` prints `✓ mesh on the host…` or what is
 missing. By itself:
 
@@ -792,6 +792,13 @@ the commit).
 - The server runs with `--behind-proxy`: no token, because Hugging Face
   decides who reaches a private Space. Don't make such a Space public: anyone
   could then train on your GPU.
+- A private Space signs the page in when it is opened from huggingface.co
+  (`?__sign=…` in the address, answered with a cookie), so the app's
+  service worker lets that request through to the network instead of
+  opening the page from its offline cache. A browser that still holds the
+  service worker of a build from before that fix shows *The host refused
+  the request* with Hugging Face's 404 page: remove the site's stored data
+  for the Space's `….hf.space` address once, and open the Space again.
 
 ## What has been run, and what hasn't
 

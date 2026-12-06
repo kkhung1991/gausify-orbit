@@ -137,7 +137,7 @@ export async function createHost(o = {}) {
         : { ok: false, detail: missingLibrary(pose.out) ? `pycolmap is installed but ${missingLibrary(pose.out)} is missing: sudo apt install libsm6 libice6 libx11-6 libxext6` : `${opts.python} can't import pycolmap: run "pnpm host:setup"` },
       alpha: alpha.ok ? { ok: true, detail: "cutout training images are built here from frames and masks" } : { ok: false, detail: `${opts.python} can't import numpy and pillow` },
       mesh: !mesh.ok
-        ? { ok: false, detail: missingLibrary(mesh.out) ? `Open3D is installed but ${missingLibrary(mesh.out)} is missing: sudo apt install libegl1 libgl1 libgomp1` : `${opts.python} can't import open3d, torch and gsplat: run "pnpm host:setup"` }
+        ? { ok: false, detail: missingLibrary(mesh.out) ? `Open3D is installed but ${missingLibrary(mesh.out)} is missing: sudo apt install libegl1 libgl1 libgomp1 libusb-1.0-0` : `${opts.python} can't import open3d, torch and gsplat: run "pnpm host:setup"` }
         : said(mesh)[2] === "1"
           ? { ok: true, detail: `a mesh from the trained splat, with gsplat and Open3D ${said(mesh)[1]}, on the GPU` }
           : { ok: false, detail: "Open3D and gsplat are installed but torch sees no CUDA device" },

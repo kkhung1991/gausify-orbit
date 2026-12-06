@@ -114,6 +114,7 @@ fi
 if has g++; then :; else miss "g++ (compiles gsplat's CUDA code)"; apt_missing+=(build-essential); gsplat_ready=0; fi
 if ldconfig -p 2>/dev/null | grep -q 'libSM\.so\.6'; then :; else note "X11 client libraries missing: only COLMAP needs them (the camera poses on the host)"; apt_missing+=(libsm6 libice6 libx11-6 libxext6); fi
 if ldconfig -p 2>/dev/null | grep -q 'libEGL\.so\.1'; then :; else note "EGL, OpenGL and OpenMP libraries missing: only Open3D needs them (a mesh on the host)"; apt_missing+=(libegl1 libgl1 libgomp1); fi
+if ldconfig -p 2>/dev/null | grep -q 'libusb-1\.0\.so\.0'; then :; else note "libusb missing: only Open3D needs it (a mesh on the host)"; apt_missing+=(libusb-1.0-0); fi
 if [ -x host/.venv/bin/python ]; then ok "host/.venv exists"; else note "host/.venv not created yet"; fi
 
 section "SHARP (optional, research use only)"
@@ -266,7 +267,7 @@ if [ $want_gsplat = 1 ]; then
       if [ -n "$torch_ver" ] && $py -m pip install -q open3d "torch==$torch_ver" >/dev/null 2>&1; then
         if why=$($py -c 'import open3d' 2>&1); then ok "Open3D (a mesh on the host)"; else
           note "Open3D doesn't import ($(echo "$why" | grep -m1 -o '[^ ]*\.so[^:]*: cannot open[^,]*' || echo "$why" | tail -n1)); the mesh stays in the browser"
-          note "it needs: sudo apt install libegl1 libgl1 libgomp1"
+          note "it needs: sudo apt install libegl1 libgl1 libgomp1 libusb-1.0-0"
         fi
       else
         note "Open3D didn't install; the mesh export stays in the browser"

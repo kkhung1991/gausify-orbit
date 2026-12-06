@@ -102,6 +102,22 @@ self.addEventListener("fetch", (event) => {
 
   // Navigations (including with a ?query, like ?dataset=…) open the app from the cache.
   if (request.mode === "navigate" && url.href.startsWith(self.registration.scope)) {
+    // ... but for a private Hugging Face Space, which is opened with a
+    // sign-in in the address (?__sign=…): the answer to that request is what
+    // lets the page reach its own host at all (a cookie). Opened from the
+    // cache, the page comes up and every request to /api is refused with
+    // Hugging Face's 404 page once the cookie of an earlier visit has run
+    // out, and sw.js itself can't be fetched to put that right. So there the
+    // network goes first, and the cache is for when it doesn't answer.
+    if (url.searchParams.has("__sign") || url.hostname.endsWith(".hf.space")) {
+      event.respondWith(
+        fetch(request)
+          .then((res) => (res.ok ? res : fromCache(INDEX, request)))
+          .catch(() => fromCache(INDEX, request))
+          .then(unredirect),
+      );
+      return;
+    }
     event.respondWith(fromCache(INDEX, request).then(unredirect));
     return;
   }

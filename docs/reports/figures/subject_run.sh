@@ -13,7 +13,7 @@
 # the same subject. VARIANTS: those fusions, "name=settings|name=settings"
 # (the default: shine, shine-even, shell-one-frame). SHEETS: a folder name
 # for the sheets other than "sheets". Wants git, ffmpeg and the libraries
-# Open3D loads (libegl1 libgl1 libgomp1 libsm6 libice6 libx11-6 libxext6), a
+# Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
 # CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
 : "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
 mkdir -p /work /out/$RUN; (while sleep 30; do cp /work/run.log /out/$RUN.log 2>/dev/null; done) &
