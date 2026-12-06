@@ -1,7 +1,8 @@
 # Gausify Orbit with its training host, as a Hugging Face Space (docs/host.md).
 # The Space serves the app and trains with gsplat on the Space's GPU; frames,
 # cutout and poses run in the visitor's browser, or the last two on the
-# Space's GPU as well ("Cutout and poses on the host").
+# Space's GPU as well ("Cutout and poses on the host"). With WITH_SHARP=1 the
+# image also holds Apple's SHARP (research use only) for "Detail from SHARP".
 #
 # Put this file and README.md at the root of a Docker Space. It builds from
 # the public repository, so the Space's own repository holds nothing else.
@@ -38,7 +39,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git libsm6 libi
 # CUDA 12 as this image's PyTorch (onnxruntime-gpu 1.27 and later are built
 # for CUDA 13). Open3D: a mesh of the trained splat on the host. Naming torch
 # keeps pip from replacing it.
-RUN pip install gsplat pillow numpy ninja "onnxruntime-gpu[cuda,cudnn]<1.27" pycolmap-cuda12 open3d "torch==2.5.1"
+RUN pip install gsplat pillow numpy ninja "onnxruntime-gpu[cuda,cudnn]<1.27" pycolmap-cuda12 open3d uv "torch==2.5.1"
 # Nothing is compiled for CUDA here: Hugging Face's build machines run out of
 # memory doing it (exit code 137). start.sh does it when the Space starts on
 # a GPU, into this directory.
@@ -48,9 +49,22 @@ COPY --from=web /src/host ./host
 COPY --from=web /src/dist-web ./dist-web
 COPY --from=web /src/package.json ./package.json
 # Spaces run as user 1000.
-RUN (useradd -m -u 1000 user || true) && mkdir -p /tmp/gausify-host && chown -R 1000 /app /tmp/gausify-host
+RUN (useradd -m -u 1000 user || true) && mkdir -p /tmp/gausify-host /opt/sharp-cache && chown -R 1000 /app /tmp/gausify-host /opt/sharp-cache
 USER 1000
 ENV HOME=/tmp
+# Apple's SHARP, for "Detail from SHARP" (docs/host.md): only with
+# WITH_SHARP=1, because its model may be used for research only and it adds
+# several GB: its own Python 3.13 and PyTorch in host/.sharp, and the model.
+# Set up as the Space's user, into places that user can read. setup.sh's own
+# verdict counts the missing GPU of the build machine, so the last line is
+# what decides: SHARP imports, or the build fails.
+ARG WITH_SHARP=0
+ENV TORCH_HOME=/opt/sharp-cache/torch UV_PYTHON_INSTALL_DIR=/opt/sharp-cache/python
+RUN if [ "$WITH_SHARP" = 1 ]; then \
+      UV_CACHE_DIR=/tmp/uv-cache bash host/setup.sh --sharp; \
+      rm -rf /tmp/uv-cache; \
+      host/.sharp/venv/bin/python -c 'import sharp, torch; print("SHARP with torch", torch.__version__)'; \
+    fi
 EXPOSE 7860
 # --behind-proxy: who reaches a private Space is Hugging Face's decision.
 CMD ["sh", "host/space/start.sh"]

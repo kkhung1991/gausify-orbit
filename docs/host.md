@@ -760,6 +760,10 @@ the commit).
   `[warm-up]` lines); the page is up meanwhile, and a job started early
   waits for the compile. They are not compiled into the image because
   Hugging Face's build machines run out of memory doing it.
+- **Detail from SHARP** needs SHARP in the image, and it is left out unless
+  the Dockerfile's `WITH_SHARP` is set to 1: its model may be used for
+  research only, and it adds several GB (its own Python and PyTorch, and the
+  model) and some minutes to the build.
 - The server runs with `--behind-proxy`: no token, because Hugging Face
   decides who reaches a private Space. Don't make such a Space public: anyone
   could then train on your GPU.
