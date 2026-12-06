@@ -143,6 +143,23 @@ hundred Gaussians: kept for the record.
 | K3 | `run29-blue/shine-winner.ply` | 48 MB | Blue character, eight frames with shine, then keep the winner: 569 of 56,525 stay. |
 | K4 | `run29-blue/one-frame-winner.ply` | 48 MB | Blue character, one frame, then keep the winner: 879 of 203,958 stay. |
 
+## L · SHARP as a start, trained on the video (test 34)
+
+In the grey dragon's folder of the same bucket. Each is a splat trained 4,000
+more steps on the video (`host/train_gsplat.py --start`). All look like the
+trained splat again: SHARP's detail does not survive the training. Kept for
+the record; L1 and L7 have no SHARP in them.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| L1 | `run27-grey/trained-longer.ply` | 56 MB | The control: the trained splat alone, 4,000 more steps (24.78 dB, fine contrast 0.78). |
+| L2 | `run27-grey/shell-one-frame-trained-on.ply` | 61 MB | One SHARP frame laid on, then trained: 24.63 dB, 0.77 (laid on: 21.52 dB, 0.86). |
+| L3 | `run27-grey/shine-trained-on.ply` | 58 MB | Eight SHARP frames laid on, then trained: 24.65 dB, 0.77 (laid on: 22.14 dB, 0.80). |
+| L4 | `run27-grey/shine-trained-on-fast.ply` | 57 MB | As L3 with the positions at the full rate: 24.68 dB, 0.77. |
+| L5 | `run27-grey/shell-one-frame-plain.ply` | 61 MB | As L2 in the gentle training (no noise, no relocation, no regularisers): 24.41 dB, 0.78. |
+| L6 | `run27-grey/shine-plain.ply` | 56 MB | As L3 in the gentle training: 24.54 dB, 0.78. |
+| L7 | `run27-grey/trained-longer-plain.ply` | 44 MB | The control in the gentle training: 24.90 dB, 0.78. |
+
 `run21/` (the cross-fade and the full middle) and `run23/` (the second tone
 match, four widths) hold the cures that did not work; `run23/pred/` has
 SHARP's own splats of the eight frames. `run24/`'s fused files are broken (a

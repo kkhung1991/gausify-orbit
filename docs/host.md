@@ -394,6 +394,20 @@ step, like the app's Brush. What it does for the result:
   cameras as given (`held-out views with their cameras as given`).
   `--eval-fit` does the same without refining the training cameras, to tell
   how much of a low score is the held-out cameras' own error.
+- **Fine contrast beside PSNR and SSIM.** Every score also has `fine`: the
+  render's mean step between neighbouring pixels on the held-out views, the
+  frame's own taken as 1. Under 1 is softer than the video; over 1 is more
+  fine contrast than the video has, which can only be noise. PSNR rewards a
+  soft picture in the right place; this says how soft.
+- **Going on from a splat file** (`--start <splat.ply>`, research: test 34).
+  The file is a 3DGS `.ply` in the dataset's frame, such as a trained splat
+  or one with SHARP laid on. All of its colours train from the first step,
+  the positions at a tenth of the usual rate (`--lr-mean` to change it), the
+  budget is at least the file's count, and there is a score before the
+  first step. `--strategy default --growth-stop-iter 1` with it is a
+  training that moves and thins nothing by itself. What it showed: a start
+  with SHARP's Gaussians trains back to the trained splat alone, its extra
+  detail gone within 500 steps.
 - **Cutouts tie opacity to the matte**: besides training over a background
   colour drawn every step, the rendered opacity is pulled towards the mask
   (`--alpha-weight 0.1`).

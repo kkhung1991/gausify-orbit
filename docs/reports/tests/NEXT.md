@@ -24,12 +24,16 @@ Things decided to come back to, so they are not forgotten. Newest first.
   from that far off. A layer from one photo is right for that view only,
   and a splat file shows every Gaussian to every view: more frames or
   better blending cannot cure it.
-- **SHARP as a start, the video as the judge.** The video has the detail
-  the trained splat lacks (it reaches 63 to 73% of the frames' fine
-  contrast). To try: lay SHARP's Gaussians on the trained splat as now,
-  then train the fused splat on the video's frames for a few thousand
-  steps, so that what the other frames contradict is pulled into place or
-  fades. Needs `host/train_gsplat.py` to start from a splat file.
+- **The trained splat's own ceiling.** Test 34: trained on the video, a
+  splat that starts with SHARP's Gaussians ends where the trained splat
+  alone ends, and 4,000 more steps do not raise the trained splat either:
+  it holds at about three quarters of the frames' fine contrast (0.77 to
+  0.78 on held-out frames). What sets that ceiling is the next thing to
+  find, because raising it shows from every angle: the cameras (held-out
+  frames score 21.1 dB as posed, 24.9 fitted), the number of Gaussians,
+  the size the frames are trained at, or the video itself (generated
+  frames that do not agree with one another). One run on the grey dragon
+  with one of them changed at a time, the fine contrast beside the PSNR.
 - **SHARP for the view it was made for.** In the app's own viewer, a
   second layer that fades out beyond 10° to 15° from its frame (a
   standard splat file cannot do that). Small gain, one view.
@@ -58,6 +62,12 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · SHARP as a start, the video as the judge (test 34, the
+  user's choice after test 33): negative. Training on the video mends
+  what SHARP broke away from its frame and keeps none of its detail, even
+  from its own frame and in a training that moves nothing by itself. The
+  trainer goes on from a splat file (`--start`) and scores fine contrast.
+  SHARP stays a layer for the view it was made for (the app's Front).
 - 2026-12-06 · the error and the fine contrast by angle from SHARP's
   frame (test 33, grey dragon): one frame holds for about 10°; eight
   frames are off from every angle.

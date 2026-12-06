@@ -1,5 +1,5 @@
 {
- "made": "2026-12-06 02:46 UTC",
+ "made": "2026-12-06 03:44 UTC",
  "bucket": "hf://buckets/kkshi91/gausify-orbit-runs/",
  "research": "Everything with SHARP in it is for research use only: the licence of SHARP's model allows nothing else.",
  "groups": [
@@ -2791,6 +2791,45 @@
      "note": "Three fusions of the grey dragon, each with two charts and a table: the error against the video's frame and the fine contrast, for the trained splat alone and the fused splat, by how far the camera is turned from SHARP's nearest frame. One frame: fine from its own angle, 5 to 7 times off beyond 20°. Eight frames: 3 to 4 times off everywhere.",
      "width": 2360,
      "height": 3316
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 34,
+   "when": "2026-12-06 03:40",
+   "title": "SHARP as a start, the video as the judge",
+   "commit": "08f45a2",
+   "cost": "about $1.25 (two jobs, 19 and about 22 minutes; the second because of a fault of mine in the first, see the notes)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "negative, and it closes the question for a splat file. Trained on the video, a splat that starts with SHARP's Gaussians ends where the trained splat alone ends (a little below, 0.1 to 0.5 dB): the 3 dB SHARP costs away from its frame are repaired within 1,000 steps, and SHARP's extra fine contrast goes in the first 500, even from SHARP's own frame (0.84 back to 0.64, the trained splat's 0.63) and even in a training that moves nothing by itself",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run34-grey.log, run34b-grey.log (the numbers); run27-grey/trained-longer.ply, shine-trained-on.ply, shell-one-frame-trained-on.ply, shine-trained-on-fast.ply, shine-plain.ply, shell-one-frame-plain.ply, trained-longer-plain.ply (MODELS.md, L); run27-grey/sheets34b-00001/",
+   "tested": "The way test 33 left open: lay SHARP's Gaussians on the trained splat as now, then let the video decide, by training the fused splat on the video's frames. New for it: `host/train_gsplat.py --start <splat.ply>` goes on from a splat file (all of its colours from the first step, positions at a tenth of the usual rate, a score before the first step), and every score now has the **fine contrast** of test 33 beside PSNR and SSIM (the render's mean step between neighbouring pixels, the frame's own taken as 1). On the grey dragon head, its trained splat (306,130 Gaussians, 15,000 steps) and SHARP's splats reused. Three starts: the trained splat alone (the control: what 4,000 more steps do without SHARP), eight frames laid on (`gradient` with shine, 425,143 Gaussians), one frame laid on (`shell`, 454,961). Each trained 4,000 steps on the video's 206 frames at the cameras' fitted places, scored on 14 frames kept out. Three trainings: the usual (MCMC: noise on the positions, relocation, opacity and scale kept low), the same with positions at the full rate, and a gentle one with nothing that moves or thins a Gaussian by itself (`--strategy default --growth-stop-iter 1`). Then the measuring of test 33 again (`--measure 72 --also`): every splat drawn from 72 of the video's frames and compared where SHARP's layer shows, by angle from SHARP's nearest frame.",
+   "settings": "`V=2yd1dnp F=00001 RUN=run27-grey LOG=run34b-grey REUSE=1 SHEETS=sheets34b REFINE=4000 REFINE_KEEP=1 REFINE_MORE='shine-trained-on-fast=shine=--lr-mean 1.6e-4|shine-plain=shine=--strategy default --growth-stop-iter 1 --export-every 500|shell-one-frame-plain=shell-one-frame=--strategy default --growth-stop-iter 1 --export-every 500|trained-longer-plain=train/splat_15000=--strategy default --growth-stop-iter 1 --export-every 500' VARIANTS='shine=--preset gradient --frames 8|shell-one-frame=--preset shell --frames 1' bash docs/reports/figures/subject_run.sh`. The training itself: `--start <fused.ply> --steps 4000 --sh-degree 2 --max-resolution 1920 --ssim-weight 0.2 --strategy mcmc --masked --eval-fit --eval-split-every 16`. The chart: `node docs/reports/figures/start_chart_test34.mjs out.png`.",
+   "result": "**The start.** Before any training, on the 14 held-out frames: the trained splat 24.95 dB with 0.77 of the frames' fine contrast; eight frames laid on 22.14 dB with 0.80; one frame laid on 21.52 dB with 0.86. More fine contrast, 3 dB less likeness: test 33 again, from other cameras. **The usual training.** After 1,000 steps: 24.59, 24.09 and 24.02 dB, fine contrast 0.78, 0.77, 0.77. After 4,000: 24.78, 24.65 and 24.63 dB, fine contrast 0.78, 0.77, 0.77 (SSIM 0.93 for all). The starts with SHARP climb back to the control and stop a little under it; their extra fine contrast is gone at the first reading. Positions at the full rate: slower back (22.89 dB at 1,000 steps) and the same end (24.68 dB, 0.77). **The gentle training**, in case the noise and the relocation of MCMC were what wiped the detail: 24.90 dB (control), 24.54 (eight frames) and 24.41 (one frame), fine contrast 0.78 for all; and at its first reading, 500 steps, the starts with SHARP are at 0.77 already. So it is the video's frames that take the detail away, not the training's housekeeping. **From SHARP's own frame**, the one place where one frame's layer was right in test 33 (2 cameras, where the layer shows): trained splat 0.63 of the frame's fine contrast at an error of 0.0123; one frame laid on 0.84 at 0.0135; then trained 0.64 at 0.0110; the gentle training 0.66 at 0.0111; trained longer without SHARP 0.65 at 0.0109. Over 40° round: the fused splat's 0.1064 comes down to 0.0146 (the trained 0.0143, trained longer 0.0140). Eight frames, from a frame's own angle: 0.96 at 0.0446 laid on; 0.76 at 0.0129 trained; trained longer 0.75 at 0.0128. Training mends everything SHARP broke and keeps nothing SHARP brought. **In the pictures:** laid on, the iris has SHARP's finer rays and the lid a ragged edge; after training both are gone and the eye is the trained splat's. From 20° and 40° round the trained-on splats are clean, as the trained splat is. **What it means.** 4,000 more steps do not raise the trained splat's fine contrast either (0.77 to 0.78): about three quarters of the frames' fine contrast is what these 206 frames and these cameras support in one splat. A likely reason, not measured here: the frames do not agree with one another at that scale (a generated video, and cameras that still need fitting: the held-out frames score 21.1 dB at the cameras as posed, 24.9 fitted), so detail that is right for one frame is wrong for its neighbours and averages out. SHARP's detail is one photo's; nothing ties it to the next frame. **So, for a splat file:** SHARP stays what test 33 found, a layer for views within about 10° of its frame (the app's Front), and no start for a better splat all round. What could raise the detail all round is the training's own ceiling: steadier cameras, a real video, more frames. **What it does not say.** One subject, one length of training (4,000 steps), 14 held-out frames whose scores wobble by 0.2 dB from reading to reading (the differences at the end are of that size). Each training 68 to 134 s. **A fault of mine on the way:** the first job's measuring step failed (a new setting of `fuse` had the name of an existing local, commit ef57748, mended in 08f45a2), so its fusions and trainings were good and its by-angle numbers missing; the second job, about $0.65, was for those and for the gentle training.",
+   "id": "T34",
+   "folder": "T34_2026-12-06_0340_sharp-as-a-start-the-video-as-the-judge",
+   "pictures": [
+    {
+     "file": "T34-1_the-eye.jpg",
+     "name": "the eye",
+     "note": "From SHARP's own frame, seven columns: the video's frame, SHARP alone, the trained splat, one SHARP frame laid on, that trained 4,000 steps, that trained the gentle way, and the trained splat trained longer without SHARP. Above, the eye at twice the size; below, the whole close-up. Laid on, the iris is finer and the lid ragged; trained, it is the trained splat's eye again.",
+     "width": 2560,
+     "height": 853
+    },
+    {
+     "file": "T34-2_the-numbers.jpg",
+     "name": "the numbers",
+     "note": "Likeness (PSNR) and fine contrast on 14 held-out frames over 4,000 steps, for the three starts, in the usual and the gentle training, each with its table; and bars from SHARP's own frame, where its layer shows: fine contrast and error for the trained splat, one frame laid on, the two trained-on splats, and trained longer.",
+     "width": 2360,
+     "height": 3006
+    },
+    {
+     "file": "T34-3_turned.jpg",
+     "name": "turned",
+     "note": "Each splat from 40° and 20° to the left, the frame's own angle, 20° and 40° to the right. Rows: SHARP alone, the trained splat, eight frames laid on, that trained on, at the full rate, the gentle way, one frame laid on, that trained on, the gentle way, trained longer, and which frame gave which part. The laid-on rows have SHARP's ragged patches; every trained row is clean.",
+     "width": 2560,
+     "height": 7052
     }
    ],
    "models": []
