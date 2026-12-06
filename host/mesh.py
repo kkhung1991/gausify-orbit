@@ -215,7 +215,7 @@ def view_points(splat, views, rasterize, stride=4, soft=2.0, progress=None):
     return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
 
 
-def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None, shown=True, slices=128):
+def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None, shown=True, slices=128, calm=0.0, rim=None, carve=0.015):
     """Points on the one surface all the views agree on, with normals and
     colours (numpy [N, 3] each).
 
@@ -234,7 +234,14 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
     `cells`: the grid's cells along the subject's longest side. `band`: how
     far from a view's surface, in cells, its depth still counts. `shown`:
     each view's depth is that of what it shows (shown_depth, on `slices`
-    planes) and not the blend's mean (depth_map).
+    planes) and not the blend's mean (depth_map). `calm`: the grid's
+    distances are blurred by this many cells before the surface is read off
+    them. What a splat shows is a surface of blobs, cobbled at the blobs'
+    size from every view alike, which no averaging over views takes out;
+    this does, with anything else that small. `rim`: how many pixels in
+    from a view's outline its depth starts to count (default: a 400th of
+    the picture's longer side, 2 at least). `carve`: the share of the
+    cameras that must see a cell against the backdrop to carve it away.
     """
     import torch
 
@@ -287,9 +294,9 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
             # Depth counts away from the outline, where it is a blend with
             # nothing; the backdrop counts a little way off the subject, so
             # that a mask a pixel too tight carves nothing.
-            rim = max(2, round(max(width, height) / 400))
-            inner = -torch.nn.functional.max_pool2d(-solid.float()[None, None], 2 * rim + 1, stride=1, padding=rim)[0, 0] > 0.5
-            off = torch.nn.functional.max_pool2d(solid.float()[None, None], 2 * rim + 1, stride=1, padding=rim)[0, 0] < 0.5
+            edge = int(rim) if rim is not None else max(2, round(max(width, height) / 400))
+            inner = -torch.nn.functional.max_pool2d(-solid.float()[None, None], 2 * edge + 1, stride=1, padding=edge)[0, 0] > 0.5
+            off = torch.nn.functional.max_pool2d(solid.float()[None, None], 2 * edge + 1, stride=1, padding=edge)[0, 0] < 0.5
             counts = torch.where(inner & (facing > 0.3), facing, torch.zeros_like(facing))
             for x0 in range(0, dims[0], slab):
                 x1 = min(dims[0], x0 + slab)
@@ -317,10 +324,29 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
         known = weight >= max(1.0, 0.01 * n)
         field = torch.where(known, distance / weight.clamp_min(1e-6), torch.zeros_like(distance))
         if any(mask is not None for *_, mask in views):
-            carved = backdrop >= max(2, round(0.015 * n))
+            carved = backdrop >= max(2, round(carve * n))
             field = torch.where(carved, torch.ones_like(field), field)
             known = known | carved
         field, known = field.reshape(dims), known.reshape(dims)
+        if calm > 0:
+            # Over the known cells only: what no camera saw says nothing.
+            taps = torch.arange(-int(3 * calm) - 1, int(3 * calm) + 2, device=device, dtype=torch.float32)
+            kernel = torch.exp(-(taps**2) / (2 * calm**2))
+            kernel = kernel / kernel.sum()
+
+            def blurred(volume):
+                volume = volume[None, None]
+                for axis in range(3):
+                    shape = [1, 1, 1, 1, 1]
+                    shape[2 + axis] = len(taps)
+                    padding = [0, 0, 0]
+                    padding[axis] = len(taps) // 2
+                    volume = torch.nn.functional.conv3d(volume, kernel.reshape(shape), padding=padding)
+                return volume[0, 0]
+
+            share = blurred(known.float())
+            field = torch.where(known, blurred(field * known) / share.clamp_min(1e-6), field)
+            del share
         colour = (colour / colour_weight.clamp_min(1e-6)[:, None]).reshape(*dims, 3)
         coloured = (colour_weight > 0).reshape(dims)
         # The slope of the field, from the cells that are known: it points
@@ -362,7 +388,7 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
     return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
 
 
-def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=200_000, progress=None, method="fused", cells=320, smooth=10, shown=True):
+def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=200_000, progress=None, method="fused", cells=320, smooth=10, shown=True, **fusing):
     """An Open3D mesh of what a splat shows.
 
     `views`: an iterable of (world→camera 4×4, K 3×3, width, height, mask)
@@ -372,14 +398,15 @@ def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=
     first version, every view's points as they are (view_points), which
     host/sharp_fuse.py's presets were tuned on. `smooth`: rounds of
     smoothing that does not shrink. `shown` (fused only): the depth of what
-    each view shows, not the mean of its blend. Returns (mesh, points used,
-    views used).
+    each view shows, not the mean of its blend; `fusing`: more of
+    fused_points' settings (calm, rim, carve, band). Returns (mesh, points
+    used, views used).
     """
     import open3d as o3d
 
     views = list(views)
     if method == "fused":
-        points, normals, colours = fused_points(splat, views, rasterize, cells=cells, soft=1.0 if soft is None else soft, progress=progress, shown=bool(shown))
+        points, normals, colours = fused_points(splat, views, rasterize, cells=cells, soft=1.0 if soft is None else soft, progress=progress, shown=bool(shown), **fusing)
         depth = depth or (9 if cells >= 256 else 8 if cells >= 128 else 6)
     else:
         points, normals, colours = view_points(splat, views, rasterize, stride=stride, soft=2.0 if soft is None else soft, progress=progress)
