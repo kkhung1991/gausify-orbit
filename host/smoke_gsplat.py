@@ -183,6 +183,14 @@ def main():
     data = sparse_copy(sys.argv[1], scratch.name)
     model = os.path.join(data, "sparse", "0")
 
+    print("sharpened frames")
+    frame = torch.from_numpy(tg.load_dataset(data, 64, False)[0]["image"])
+    sharp = tg.sharpened(frame, 100)
+    check(tg.fine_steps(sharp.float()) > 1.2 * tg.fine_steps(frame.float()) and abs(float(sharp.float().mean() - frame.float().mean())) < 1.0, "a frame sharpened by 100% has more fine contrast and the same brightness")
+    cut = torch.zeros(40, 40, 4, dtype=torch.uint8)
+    cut[10:30, 10:30] = torch.tensor([180, 120, 60, 255], dtype=torch.uint8)
+    check(bool((tg.sharpened(cut, 150) == cut).all()), "a flat cutout stays as it is: no rim at the edge of its matte")
+
     print("scene normalization")
     views = tg.load_dataset(data, 64, masked)
     originals = [(v["w2c"].copy(), v["K"]) for v in views]

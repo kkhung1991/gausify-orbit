@@ -112,6 +112,8 @@ export function gsplatArgs(script, dataset, outDir, o, masked, strategy = "mcmc"
   args.push("--strategy", strategy === "classic" ? "default" : "mcmc");
   if (refineCameras === true) args.push("--pose-opt");
   if (masked) args.push("--masked");
+  // The training frames sharpened first, in percent (host/train_gsplat.py --sharpen).
+  if (num(o.sharpen, 0) > 0) args.push("--sharpen", String(Math.min(300, Math.round(num(o.sharpen, 0)))));
   return args;
 }
 

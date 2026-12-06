@@ -462,6 +462,36 @@ def fine_steps(image):
     return float((grey[:, 1:] - grey[:, :-1]).abs().sum() + (grey[1:] - grey[:-1]).abs().sum())
 
 
+def sharpened(image, percent, sigma=1.0):
+    """A uint8 view image [H, W, 3 or 4] with an unsharp mask on its colour:
+    each pixel moved away from the blur of its neighbourhood (a Gaussian of
+    `sigma` pixels) by `percent` hundredths of their difference. In a cutout
+    the blur is of the subject's pixels only, by their alpha, so the edge of
+    the matte gets no rim; the alpha stays as it is."""
+    import torch
+
+    reach = max(1, int(3 * sigma + 0.5))
+    taps = torch.arange(-reach, reach + 1, device=image.device, dtype=torch.float32)
+    kernel = torch.exp(-(taps**2) / (2 * sigma**2))
+    kernel = kernel / kernel.sum()
+
+    def blur(planes):  # [C, H, W]
+        planes = torch.nn.functional.pad(planes[:, None], (reach, reach, reach, reach), mode="replicate")
+        planes = torch.nn.functional.conv2d(planes, kernel.view(1, 1, 1, -1))
+        return torch.nn.functional.conv2d(planes, kernel.view(1, 1, -1, 1))[:, 0]
+
+    colour = image[..., :3].float().permute(2, 0, 1)
+    if image.shape[-1] == 4:
+        alpha = image[..., 3].float()[None] / 255.0
+        soft = blur(colour * alpha) / blur(alpha).clamp_min(1e-4)
+        soft = torch.where(alpha > 0, soft, colour)
+    else:
+        soft = blur(colour)
+    out = image.clone()
+    out[..., :3] = (colour + (percent / 100.0) * (colour - soft)).round().clamp(0, 255).permute(1, 2, 0).to(image.dtype)
+    return out
+
+
 def target_over(image, background):
     """[H,W,3] float target from a uint8 view image; RGBA goes over `background`."""
     pixels = image.float() / 255.0
@@ -761,6 +791,14 @@ def train(args, rasterize=None, device="cuda"):
         v["image"] = torch.from_numpy(v["image"]).to(device)
         v["K"] = torch.from_numpy(v["K"]).to(device)
         v["w2c"] = torch.from_numpy(v["w2c"]).to(device)
+    if args.sharpen > 0:
+        # A splat draws a little softer than the pictures it learned from:
+        # pictures a little sharper than they are lean against that. The
+        # held-out frames stay as they are, so the scores are against the
+        # video itself.
+        for v in train_views:
+            v["image"] = sharpened(v["image"], args.sharpen)
+        say(t="log", line=f"the {len(train_views)} training frames are sharpened by {args.sharpen:g}% (an unsharp mask of one pixel){'; the held-out frames stay as they are' if eval_views else ''}")
 
     cap = max(1000, min(args.max_splats, args.mcmc_cap)) if mcmc else args.max_splats
     # From a splat that is in place already, positions move at a tenth of the
@@ -1120,6 +1158,7 @@ def parse_args(argv=None):
     p.add_argument("--start", default="")
     p.add_argument("--growth-stop-iter", type=int, default=None)
     p.add_argument("--masked", action="store_true")
+    p.add_argument("--sharpen", type=float, default=0.0, help="sharpen the training frames by this many percent (an unsharp mask of one pixel) before training; 0 is off, 100 was tested (test 35)")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--strategy", choices=["mcmc", "default"], default="mcmc")
     # MCMC always fills its budget, so it is capped apart from --max-splats

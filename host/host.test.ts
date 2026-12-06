@@ -121,6 +121,9 @@ test("gsplat gets the options it has, and says which it lacks", () => {
   assert.ok(gsplatArgs("train.py", "/data", "/out", OPTIONS, false, "--oops" as never).join(" ").endsWith("--strategy mcmc"));
   assert.ok(gsplatArgs("train.py", "/data", "/out", OPTIONS, true, "mcmc", true).join(" ").endsWith("--strategy mcmc --pose-opt --masked"));
   assert.ok(!gsplatArgs("train.py", "/data", "/out", OPTIONS, false, "mcmc", "yes" as never).join(" ").includes("--pose-opt"));
+  assert.ok(gsplatArgs("train.py", "/data", "/out", { ...OPTIONS, sharpen: 100 }, true).join(" ").endsWith("--masked --sharpen 100"));
+  assert.ok(!gsplatArgs("train.py", "/data", "/out", { ...OPTIONS, sharpen: 0 }, true).join(" ").includes("--sharpen"));
+  assert.ok(!gsplatArgs("train.py", "/data", "/out", { ...OPTIONS, sharpen: "100" as never }, true).join(" ").includes("--sharpen"));
   assert.deepEqual(gsplatIgnored({ ...OPTIONS, depthDistortionWeight: 10, opacBinaryWeight: 0.01 }), ["Reduce haze (depth distortion)", "opacity (binary) regularization"]);
   assert.deepEqual(gsplatIgnored(OPTIONS), []);
   assert.deepEqual(parseGsplatLine('{"t": "step", "iter": 10, "splats": 5}'), { t: "step", iter: 10, splats: 5 });
