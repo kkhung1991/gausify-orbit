@@ -141,8 +141,8 @@ test("the cutout and the poses become command lines over the project's files", (
   // SHARP's detail: the stage's own choices, then the fusion's settings, each within its range.
   assert.deepEqual(sharpArgs("sharp_fuse.py", "/w/files", {}), ["sharp_fuse.py", "stage", "/w/files", "--frames", "8", "--triangles", "200000"]);
   assert.deepEqual(
-    sharpArgs("sharp_fuse.py", "/w/files", { preset: "claim", frames: 16, frontFrame: "00031", settings: { facing: 0.9, lift: 9, edge: 2.6, claim: false, nonsense: 1, blend: "wide" } }, "/sharp/python").slice(3),
-    ["--frames", "16", "--triangles", "200000", "--front-frame", "00031", "--preset", "claim", "--lift", "0.05", "--edge", "3", "--facing", "0.9", "--no-claim", "--sharp-python", "/sharp/python"],
+    sharpArgs("sharp_fuse.py", "/w/files", { preset: "claim", frames: 16, frontFrame: "00031", settings: { facing: 0.9, lift: 9, edge: 2.6, even: 35.6, claim: false, nonsense: 1, blend: "wide" } }, "/sharp/python").slice(3),
+    ["--frames", "16", "--triangles", "200000", "--front-frame", "00031", "--preset", "claim", "--lift", "0.05", "--edge", "3", "--even", "36", "--facing", "0.9", "--no-claim", "--sharp-python", "/sharp/python"],
   );
   assert.deepEqual(sharpArgs("s", "/w", { preset: "rm -rf", frames: 999, frontFrame: "--out", settings: { claim: true } }).slice(3), ["--frames", "32", "--triangles", "200000", "--claim"]);
   assert.deepEqual(sharpArgs("s", "/w", { preset: "gradient", frames: 8, settings: { shine: false, tone: 0.1 } }).slice(3), ["--frames", "8", "--triangles", "200000", "--preset", "gradient", "--no-shine"]);

@@ -305,6 +305,15 @@ darkens with the viewing angle as the trained splat does. Without it a
 frame's piece on a shiny part is right from its own camera and a dark
 patch from the side.
 
+**Advanced** starts with the set-ups the tests ran as they stand, best
+first by the tests' overall score (out of 5; the trained splat by itself
+scores 4.1): **Front, one frame** (3.6), **All round, tone evened** (3.3:
+eight frames, and SHARP takes the trained splat's tone from 36 cameras
+round the subject, `--even 36`, which took the dark band off glossy parts
+in test 26 and left pale mottling where SHARP thins out), **All round**
+(3.1) and **Front first** (2.9). One press fills in every setting below
+it; **Even the tone, cameras** is among them.
+
 The page uploads the frames, their masks, the cameras and the trained splat
 (what the host has from the cutout, the poses and the training stays), and
 the host (`host/sharp_fuse.py stage`, a job like the others, on one GPU):

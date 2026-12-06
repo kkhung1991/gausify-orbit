@@ -6,7 +6,7 @@ import { Field, NumField, Segmented, Select, Toggle } from "./fields";
 import { SharePanel } from "./SharePanel";
 import { savedShare, shareKey } from "../lib/share";
 import type { BulkExport } from "../lib/batch";
-import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, SHARP_OFF, SHARP_OFF_OVERALL, sharpChanged, sharpRating, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
+import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, SHARP_OFF, SHARP_OFF_OVERALL, SHARP_SETUPS, isSharpSetup, sharpChanged, sharpRating, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
 import { useI18n } from "../i18n";
 
 const STORE_KEY = "splatforge.export.v1";
@@ -268,6 +268,24 @@ export function ExportPanel(p: Props) {
                 <p className="help">{te.sharpLicence}</p>
                 <details className="advanced">
                   <summary>{te.sharpAdvanced}</summary>
+                  <h3>{te.sharpSetups}</h3>
+                  <p className="help">{te.sharpSetupsHint(SHARP_OFF_OVERALL)}</p>
+                  <div className="presets">
+                    {SHARP_SETUPS.map((setup, i) => (
+                      <button
+                        type="button"
+                        key={setup.id}
+                        className={`preset${isSharpSetup(sharp, setup) ? " active" : ""}`}
+                        aria-pressed={isSharpSetup(sharp, setup)}
+                        onClick={() => set({ sharp: { preset: setup.preset, frames: setup.frames, frontFrame: sharp.frontFrame, settings: { ...setup.settings } } })}
+                      >
+                        <span className="preset-label">
+                          {te.sharpSetupNames[setup.id][0]} <span className="preset-rating">{te.sharpSetupScore(setup.overall, i === 0)}</span>
+                        </span>
+                        <span className="preset-hint">{te.sharpSetupNames[setup.id][1]}</span>
+                      </button>
+                    ))}
+                  </div>
                   {SHARP_GROUPS.map((group) => (
                     <div key={group.id}>
                       <h3>{te.sharpGroups[group.id]}</h3>

@@ -155,6 +155,7 @@ const SHARP_SETTINGS = {
   edge: ["--edge", 0, 64, true],
   hidden: ["--hidden", 0, 1],
   spill: ["--spill", 0, 1],
+  even: ["--even", 0, 72, true],
   blend: ["--blend", 0, 1],
   facing: ["--facing", 0, 0.99],
   smooth: ["--smooth", 0.001, 0.5],

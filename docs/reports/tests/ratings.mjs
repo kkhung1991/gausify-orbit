@@ -15,6 +15,7 @@ const rows = [
   { name: "The trained splat by itself (SHARP off): the default", scores: SHARP_OFF, overall: SHARP_OFF_OVERALL, risks: [], tested: true },
   row("Front: one frame, shell", SHARP_CHOICES.front),
   row("All round: eight frames, gradient", SHARP_CHOICES.round),
+  row("All round, tone evened (--even 36)", { ...SHARP_CHOICES.round, settings: { even: 36 } }),
   row("All round, sixteen frames", { ...SHARP_CHOICES.round, frames: 16 }),
   row("Front first: eight frames, in turn", SHARP_CHOICES.frontFirst),
   row("All round, front-facing 0.7", { ...SHARP_CHOICES.round, settings: { facing: 0.7 } }),

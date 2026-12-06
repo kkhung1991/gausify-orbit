@@ -20,6 +20,8 @@ export interface SharpSettings {
   hidden: number;
   /** How near the backdrop's colour a Gaussian must be to go. */
   spill: number;
+  /** Cameras all round from which SHARP takes the trained splat's tone; 0: from its own frame only. */
+  even: number;
   /** Width of the gradient between frames and at SHARP's edge; 0: hard edges. */
   blend: number;
   /** A frame has only what it looks at from the front: the least cosine; 0: no limit. */
@@ -51,7 +53,7 @@ export interface SharpDetail {
 }
 
 /** The script's defaults, before a preset. */
-const BASE: SharpSettings = { lift: 0, sideOn: 0.25, beyond: 0.04, outside: 0.1, edge: 4, hidden: 0.01, spill: 0.1, blend: 0, facing: 0, claim: false, shine: false, smooth: 0.03, layers: 12, reach: 6, front: 0.03 };
+const BASE: SharpSettings = { lift: 0, sideOn: 0.25, beyond: 0.04, outside: 0.1, edge: 4, hidden: 0.01, spill: 0.1, even: 0, blend: 0, facing: 0, claim: false, shine: false, smooth: 0.03, layers: 12, reach: 6, front: 0.03 };
 
 /** Every setting's value under each preset (host/sharp_fuse.py's PRESETS). */
 export const SHARP_PRESETS: Record<SharpPreset, SharpSettings> = {
@@ -74,7 +76,7 @@ export const SHARP_FRAMES = [4, 8, 12, 16];
 /** The advanced settings by what they are about, with the range each takes. */
 export const SHARP_GROUPS: { id: "surface" | "cleanup" | "frames" | "lining"; fields: { key: Exclude<keyof SharpSettings, "claim" | "shine">; min: number; max: number; step: number }[] }[] = [
   { id: "surface", fields: [{ key: "lift", min: 0, max: 0.05, step: 0.001 }, { key: "sideOn", min: 0, max: 0.95, step: 0.05 }, { key: "beyond", min: 0.005, max: 0.5, step: 0.005 }] },
-  { id: "cleanup", fields: [{ key: "outside", min: 0, max: 1, step: 0.05 }, { key: "edge", min: 0, max: 64, step: 1 }, { key: "hidden", min: 0, max: 1, step: 0.005 }, { key: "spill", min: 0, max: 1, step: 0.01 }] },
+  { id: "cleanup", fields: [{ key: "outside", min: 0, max: 1, step: 0.05 }, { key: "edge", min: 0, max: 64, step: 1 }, { key: "hidden", min: 0, max: 1, step: 0.005 }, { key: "spill", min: 0, max: 1, step: 0.01 }, { key: "even", min: 0, max: 72, step: 12 }] },
   { id: "frames", fields: [{ key: "blend", min: 0, max: 1, step: 0.05 }, { key: "facing", min: 0, max: 0.99, step: 0.05 }] },
   { id: "lining", fields: [{ key: "smooth", min: 0.001, max: 0.5, step: 0.005 }, { key: "layers", min: 1, max: 64, step: 1 }, { key: "reach", min: 0, max: 64, step: 1 }, { key: "front", min: 0, max: 1, step: 0.01 }] },
 ];
@@ -105,7 +107,7 @@ export function sharpTag(d: SharpDetail): string {
 
 export const SHARP_CATEGORIES = ["detail", "coverage", "clean", "turned", "tone", "speed"] as const;
 export type SharpCategory = (typeof SHARP_CATEGORIES)[number];
-export type SharpRisk = "oneSide" | "eye" | "belt" | "ragged" | "scraps" | "seams" | "darkBand" | "noShell" | "smears" | "leftovers" | "turns" | "slow" | "subject";
+export type SharpRisk = "oneSide" | "eye" | "belt" | "ragged" | "mottled" | "scraps" | "seams" | "darkBand" | "noShell" | "smears" | "leftovers" | "turns" | "slow" | "subject";
 export interface SharpRating {
   /** 1 (poor) to 5 (as good as it gets here) in each category. */
   scores: Record<SharpCategory, number>;
@@ -167,6 +169,11 @@ export function sharpRating(d: SharpDetail): SharpRating {
       risks.push("seams");
     }
     if (!s.shine) risks.push("darkBand");
+    if (s.even > 0) {
+      // The tone from cameras all round: the band's tone and its edge are gone, with pale mottling where SHARP thins out (test 26, and on five more subjects).
+      scores.tone = 5;
+      risks.push("mottled");
+    }
     if (s.claim) {
       // The front frame's piece is whole; the others fill what is left (tests 16, 17).
       scores.turned -= 1;
@@ -190,7 +197,31 @@ export function sharpRating(d: SharpDetail): SharpRating {
     risks.push("leftovers");
   }
   for (const key of SHARP_CATEGORIES) scores[key] = Math.min(5, Math.max(1, scores[key]));
-  const tested = Object.keys(sharpChanged(d)).length === 0 && (d.preset === "shell" ? d.frames === 1 : d.preset === "gradient" ? d.frames === 8 || d.frames === 16 : d.frames === 8);
+  const changed = sharpChanged(d);
+  const evened = d.preset === "gradient" && d.frames === 8 && Object.keys(changed).length === 1 && changed.even === 36;
+  const tested = evened || (Object.keys(changed).length === 0 && (d.preset === "shell" ? d.frames === 1 : d.preset === "gradient" ? d.frames === 8 || d.frames === 16 : d.frames === 8));
   risks.push("subject");
   return { scores, overall: sharpOverall(scores), risks, tested };
+}
+
+/** Set-ups the tests ran as they stand, for the Advanced section to offer:
+ *  a preset, its frames and the settings changed, best first by the overall
+ *  score. None of them scores as high as the trained splat by itself. */
+export const SHARP_SETUPS = (
+  [
+    { id: "front", preset: "shell", frames: 1, settings: {} },
+    { id: "roundEven", preset: "gradient", frames: 8, settings: { even: 36 } },
+    { id: "round", preset: "gradient", frames: 8, settings: {} },
+    { id: "frontFirst", preset: "claim", frames: 8, settings: {} },
+  ] as const satisfies readonly { id: string; preset: SharpPreset; frames: number; settings: Partial<SharpSettings> }[]
+)
+  .map((setup) => ({ ...setup, overall: sharpRating({ ...setup, frontFrame: 1 }).overall }))
+  .sort((a, b) => b.overall - a.overall);
+export type SharpSetup = (typeof SHARP_SETUPS)[number]["id"];
+
+/** Whether a detail is that set-up: its preset, its frames and nothing else changed. */
+export function isSharpSetup(d: SharpDetail, setup: (typeof SHARP_SETUPS)[number]): boolean {
+  const changed = sharpChanged(d);
+  const theirs: Partial<SharpSettings> = setup.settings;
+  return d.preset === setup.preset && d.frames === setup.frames && Object.keys(changed).length === Object.keys(theirs).length && Object.entries(theirs).every(([k, v]) => changed[k as keyof SharpSettings] === v);
 }
