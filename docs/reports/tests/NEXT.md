@@ -39,6 +39,13 @@ Things decided to come back to, so they are not forgotten. Newest first.
   blocks, and sharpening raises those too. To do when there is a filmed
   orbit: off against Normal, and a look at flat areas. Until then the
   *Filmed video* preset has the sharpening off and no rating.
+- **A calm finish for every training.** Test 47: 3,000 steps on from the
+  trained splat with the classic strategy, nothing growing and none of
+  MCMC's noise or regularisers, raised fine contrast by 0.03 to 0.04 and
+  the held-out PSNR by 0 to 0.34 dB on three subjects, in under a
+  minute. To do: close-ups, to tell detail from grain; which of the three
+  differences does it; then the last steps of every MCMC training run
+  that way, and the presets rated again.
 - **A tidy-up finish in the app.** Tests 45 and 46: after the training
   and the mesh, 3,000 steps with the mesh as a limit from above and below
   take most of the haze off those views. To build: a host job for it, a
@@ -83,6 +90,15 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · The mesh as a limit on five subjects, and a wider margin
+  (test 47, the user's choice). A margin of 3% leaves most of the haze
+  where it was (it lies within 3% of the outline) and costs nothing; 1.5%
+  takes a third to three quarters off and costs 0.3 dB or so against a
+  finish with nothing new in it (the blue character gained). Only the
+  grey dragon has much haze to lose (14% from 60° above; the others 2 to
+  3%). And a find beside it: the finish with nothing new in it raises
+  fine contrast by 0.03 to 0.04 and the PSNR by 0 to 0.34 dB on all
+  three subjects it was run on.
 - 2026-12-06 · From above and below the orbit (tests 45 and 46, the
   user's choice). A measure (`off_orbit.py`: opacity outside the mesh's
   outline from 30°, 45° and 60° up and down) and three finishes of 3,000

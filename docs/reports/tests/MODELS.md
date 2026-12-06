@@ -328,3 +328,8 @@ orbit's height, and the opacity outside the mesh's outline from 60° above.
 | V5 | `run27-grey/hull-finish.ply` | 44 MB | The grey dragon, held to the mesh: 23.07 dB, stray 0.3%. |
 | V6 | `run27-grey/flat-finish.ply` | 42 MB | The grey dragon, pressed flat: stray 9.6%. |
 | V7 | `run27-grey/steps-7000-warp-8.ply` | 51 MB | The grey dragon, 7,000 steps, each frame with a warp of 8×8 points: 23.72 dB, fine contrast 0.828 (without: 24.54 dB, 0.811). No better to look at. |
+| V8 | `run29-blue/plain-finish.ply` | 50 MB | The blue character, 3,000 steps on with nothing new: 27.46 dB (27.44 before), fine contrast 0.984 (0.946). Test 47. |
+| V9 | `run29-blue/limit-finish.ply` | 49 MB | The blue character, the mesh as a limit at 1.5%: 27.72 dB, stray from 60° above 0.9% (1.7%). |
+| V10 | `run28-brown/plain-finish.ply` | 48 MB | The brown dragon (first training, frames not sharpened), nothing new: 29.08 dB (28.74), fine contrast 0.758 (0.726). |
+| V11 | `run31-green/plain-finish.ply` | 38 MB | The green creature (first training), nothing new: 24.07 dB (23.78), fine contrast 0.799 (0.756). |
+| V12 | `run27-grey/limit-03-finish.ply` | 47 MB | The grey dragon, the mesh as a limit at 3%: 24.79 dB (25.09), stray 8.3% (14.1%). |
