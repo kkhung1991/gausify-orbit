@@ -362,7 +362,7 @@ def main():
             hull_runs = [("mcmc", ["--hull", os.path.join(tmp, "ball.ply"), "--hull-views", "4", "--hull-plain", "1"]), ("mcmc", ["--hull", os.path.join(tmp, "ball.ply"), "--hull-views", "4", "--hull-margin", "0.05"])]
         except ImportError:
             print("  (Open3D is not installed: the mesh as a guide is not checked)")
-        runs = hull_runs + [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"]), ("mcmc", ["--erank-reg", "0.1"]), ("mcmc", ["--warp-opt", "4"])]
+        runs = hull_runs + [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"]), ("mcmc", ["--erank-reg", "0.1"]), ("mcmc", ["--warp-opt", "4"]), ("mcmc", ["--finish", "8", "--pose-opt"]), ("default", ["--finish", "8"])]
         for strategy, options in runs:
             print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
             out = os.path.join(tmp, strategy + "".join(o for o in options if os.sep not in o))

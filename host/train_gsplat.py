@@ -11,7 +11,7 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
-      [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit] [--eval-fit-steps 50] [--exposure-opt] [--warp-opt 8] [--warp-reach 8] [--alpha-weight 0.1]
+      [--finish 3000] [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit] [--eval-fit-steps 50] [--exposure-opt] [--warp-opt 8] [--warp-reach 8] [--alpha-weight 0.1]
       [--mcmc-parents error|opacity] [--start <splat.ply>] [--cameras <cameras_refined.json>]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
@@ -938,6 +938,10 @@ def train(args, rasterize=None, device="cuda"):
     np.random.seed(args.seed)
     os.makedirs(args.out, exist_ok=True)
     steps = max(1, args.steps)
+    # The last `finish` of the steps are quiet (--finish): everything that
+    # shapes the training is laid out over the ones before them.
+    finish = max(0, min(args.finish, steps - 1))
+    main = steps - finish
     mcmc = args.strategy == "mcmc"
 
     views = load_dataset(args.data, args.max_resolution, args.masked)
@@ -977,11 +981,11 @@ def train(args, rasterize=None, device="cuda"):
 
     lrs = {"means": lr_mean * scene_scale, "scales": 5e-3, "quats": 1e-3, "opacities": 5e-2, "sh0": 2.5e-3, "shN": 2.5e-3 / 20}
     optimizers = {k: torch.optim.Adam([{"params": params[k], "lr": lr, "name": k}], eps=1e-15) for k, lr in lrs.items()}
-    means_schedule = torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / steps))
+    means_schedule = torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / main))
 
     guided = None
     if mcmc:
-        start, stop, every = mcmc_schedule(steps, args.growth_stop_iter, params["means"].shape[0], cap)
+        start, stop, every = mcmc_schedule(main, args.growth_stop_iter, params["means"].shape[0], cap)
         strategy = MCMCStrategy(cap_max=cap, refine_start_iter=start, refine_stop_iter=stop, refine_every=every, verbose=False)
         strategy.check_sanity(params, optimizers)
         state = strategy.initialize_state()
@@ -991,8 +995,8 @@ def train(args, rasterize=None, device="cuda"):
     else:
         # 3DGS grows for the first half of 30k steps and resets opacity every
         # 3k; shorter runs keep the proportions.
-        stop = args.growth_stop_iter if args.growth_stop_iter is not None else steps // 2
-        stop = max(1, min(stop, steps))
+        stop = args.growth_stop_iter if args.growth_stop_iter is not None else main // 2
+        stop = max(1, min(stop, main))
         strategy = DefaultStrategy(
             verbose=False,
             # AbsGS: split by the sum of absolute pixel gradients, which
@@ -1009,21 +1013,21 @@ def train(args, rasterize=None, device="cuda"):
         state = strategy.initialize_state(scene_scale=scene_scale)
         grow_threshold = strategy.grow_grad2d
     # The colours' directional bands come in one by one, except on a splat that has them.
-    sh_interval = min(1000, max(1, steps // 10)) if not args.start else 0
+    sh_interval = min(1000, max(1, main // 10)) if not args.start else 0
     loss_ssim, ssim_name = make_ssim(device)
     for i, v in enumerate(train_views):
         v["index"] = i
-    apply_pose, apply_exposure, extra_optimizers, extra_schedulers = make_refiners(len(train_views), steps, device, args.pose_opt, args.exposure_opt, args.pose_opt_lr)
+    apply_pose, apply_exposure, extra_optimizers, extra_schedulers = make_refiners(len(train_views), main, device, args.pose_opt, args.exposure_opt, args.pose_opt_lr)
     apply_warp = warp_sizes = None
     if args.warp_opt > 0:
-        apply_warp, warp_optimizer, warp_scheduler, warp_sizes, warp_cost = make_warps(len(train_views), steps, device, args.warp_opt, args.warp_reach)
+        apply_warp, warp_optimizer, warp_scheduler, warp_sizes, warp_cost = make_warps(len(train_views), main, device, args.warp_opt, args.warp_reach)
         extra_optimizers, extra_schedulers = [*extra_optimizers, warp_optimizer], [*extra_schedulers, warp_scheduler]
     hull = hull_views(args.hull, train_views, centre, world_scale, args.hull_views, device) if args.hull else []
     alpha_weight = args.alpha_weight if args.masked else 0.0
     extras = [name for name, on in (
         ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
         (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"each frame may give way by a smooth warp, {args.warp_opt}×{args.warp_opt} points, up to {args.warp_reach:g} px", args.warp_opt > 0), (f"opacity loss {alpha_weight:g}", alpha_weight > 0), (f"needle penalty {args.erank_reg:g}", args.erank_reg > 0),
-        ((f"nothing beyond a mesh's outline (by {args.hull_margin:g} of the width)" if args.hull_margin > 0 else "a mesh's outline and depth") + f" from {len(hull)} places above and below the orbit, weight {args.hull_weight:g}" + (f", plain colours there {args.hull_plain:g}" if args.hull_plain > 0 else ""), bool(hull)), (f"flat Gaussians {args.flatten:g}", args.flatten > 0), (f"normals along the depth's slope {args.normal_weight:g}", args.normal_weight > 0),
+        ((f"nothing beyond a mesh's outline (by {args.hull_margin:g} of the width)" if args.hull_margin > 0 else "a mesh's outline and depth") + f" from {len(hull)} places above and below the orbit, weight {args.hull_weight:g}" + (f", plain colours there {args.hull_plain:g}" if args.hull_plain > 0 else ""), bool(hull)), (f"the last {finish:,} steps quiet", finish > 0), (f"flat Gaussians {args.flatten:g}", args.flatten > 0), (f"normals along the depth's slope {args.normal_weight:g}", args.normal_weight > 0),
     ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
@@ -1309,6 +1313,17 @@ def train(args, rasterize=None, device="cuda"):
         if not order:
             order = list(np.random.permutation(len(train_views)))
         view = train_views[order.pop()]
+        quiet = step > main
+        if quiet and step == main + 1:
+            # The quiet steps: the Gaussians that are there, fitted with
+            # nothing moving them about. No Gaussian is born, moved or
+            # shaken, MCMC's pull towards small and faint ones is off (it is
+            # what lets Gaussians die to be put elsewhere, and it holds the
+            # picture a little soft: test 48), the cameras stay, and the
+            # positions settle from a rate a tenth of the training's first.
+            for group in optimizers["means"].param_groups:
+                group["lr"] = 1.6e-5 * scene_scale
+            means_schedule = torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / finish))
         background = torch.rand(3, device=device) if args.masked else None
         probe = torch.zeros(params["means"].shape[0], GuidedMCMC.CHANNELS, device=device, requires_grad=True) if guided and step < stop else None
         colors, alphas, info = render(view, min(args.sh_degree, (step - 1) // sh_interval) if sh_interval else args.sh_degree, background, training=True, probe=probe)
@@ -1334,13 +1349,15 @@ def train(args, rasterize=None, device="cuda"):
         if probe is not None:
             # Worth zero, and leaves every other gradient as it was.
             loss = loss + (colors[0][..., 3:] * GuidedMCMC.fields((out - gt).detach())).sum()
-        if mcmc:
+        if quiet:
+            pass
+        elif mcmc:
             # What makes MCMC's Gaussians die where they aren't needed, to be
             # moved to where they are.
             loss = loss + args.opacity_reg * torch.sigmoid(params["opacities"]).mean() + args.scale_reg * torch.exp(params["scales"]).mean()
         else:
             strategy.step_pre_backward(params, optimizers, state, step, info)
-        if args.erank_reg > 0 and step > steps // 4:
+        if args.erank_reg > 0 and step > main // 4:
             # Grows without bound as a Gaussian nears a line (rank 1) and is
             # zero from a disc (rank 2) on.
             loss = loss + args.erank_reg * torch.clamp(-torch.log(effective_rank(params["scales"]) - 1 + 1e-5), min=0).mean()
@@ -1355,13 +1372,17 @@ def train(args, rasterize=None, device="cuda"):
         loss.backward()
         if probe is not None:
             guided.accumulate(probe.grad)
-        for opt in [*optimizers.values(), *extra_optimizers]:
+        for opt in [*optimizers.values(), *([] if quiet else extra_optimizers)]:
             opt.step()
             opt.zero_grad(set_to_none=True)
+        for opt in extra_optimizers if quiet else []:
+            opt.zero_grad(set_to_none=True)
         means_schedule.step()
-        for schedule in extra_schedulers:
+        for schedule in [] if quiet else extra_schedulers:
             schedule.step()
-        if guided:
+        if quiet:
+            pass
+        elif guided:
             guided.step(params, optimizers, step, means_schedule.get_last_lr()[0])
         elif mcmc:
             strategy.step_post_backward(params, optimizers, state, step, info, lr=means_schedule.get_last_lr()[0])
@@ -1409,6 +1430,7 @@ def parse_args(argv=None):
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--steps", type=int, default=7000)
+    p.add_argument("--finish", type=int, default=0, help="the last this many of the steps are quiet: no Gaussian born, moved or shaken, none of MCMC's pull towards small and faint ones, the cameras as they are by then (3000 is a start; 0 is off)")
     p.add_argument("--sh-degree", type=int, default=1)
     p.add_argument("--max-splats", type=int, default=2_000_000)
     p.add_argument("--max-resolution", type=int, default=1920)
