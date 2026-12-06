@@ -144,6 +144,7 @@ const api: Api = {
         undefined,
         undefined,
         (await exists(l.images)) ? opfsFolder(await dirAt(l.images), FRAME_FILE) : null,
+        options.meshCalm,
       );
       const { readViews, camerasUp } = await import("../mesh/colmap");
       const { readMeshPly, plyUp } = await import("../mesh/ply");

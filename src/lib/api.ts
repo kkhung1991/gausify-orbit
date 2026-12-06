@@ -361,6 +361,9 @@ export interface ExportOptions {
   /** Mesh: build it on the training host's GPU (host/mesh.py) instead of
    *  this browser: seconds, vertex colours, no fine-tune of the splat. */
   meshOnHost?: boolean;
+  /** Mesh on the host: how far its surface is smoothed (host/mesh.py's
+   *  --calm; the host's own default, 2, without it). */
+  meshCalm?: number;
   /** Splats (sog, ply): detail from Apple's SHARP laid on the trained splat
    *  first, on the training host (host/sharp_fuse.py). Research use only. */
   sharp?: SharpDetail | null;

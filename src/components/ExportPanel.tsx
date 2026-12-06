@@ -164,6 +164,19 @@ export function ExportPanel(p: Props) {
               />
             </Field>
             {remote && <Toggle label={te.meshOnHost} hint={te.meshOnHostHint} checked={opts.meshOnHost === true} onChange={(meshOnHost) => set({ meshOnHost })} />}
+            {meshOnHost && (
+              <Field label={te.meshSurface} hint={te.meshSurfaceHint}>
+                <Select<number>
+                  value={opts.meshCalm ?? 2}
+                  onChange={(meshCalm) => set({ meshCalm })}
+                  options={[
+                    { value: 2, label: te.meshSurfaceSmooth },
+                    { value: 1, label: te.meshSurfaceDetailed },
+                    { value: 0, label: te.meshSurfaceRaw },
+                  ]}
+                />
+              </Field>
+            )}
             {!meshOnHost && (
               <Toggle
                 label={te.meshTexture}
