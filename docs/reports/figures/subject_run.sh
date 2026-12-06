@@ -19,8 +19,9 @@
 # with | between; REFINE_KEEP=1: the ones an earlier run left in /out/$RUN are
 # kept, for measuring them again. TRAININGS: instead of SHARP and the fusions,
 # trainings from the start on other frames or settings (test 35),
-# "name=frames=settings" with | between; frames: as-they-are, lanczos2 or
-# esrgan2 (twice the size: docs/reports/figures/upscale_frames.py); each is
+# "name=frames=settings" with | between; frames: as-they-are, or steps of
+# docs/reports/figures/upscale_frames.py with + between (lanczos2 and esrgan2:
+# twice the size; sharpen; so esrgan2+sharpen, sharpen+esrgan2); each is
 # scored against the video's own frames, and the sheets come at the frames'
 # size and at twice it. TRAIN_STEPS: their length (15000). LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
@@ -86,8 +87,8 @@ if [ -n "${TRAININGS:-}" ]; then
 C=/work/c; STEPS=${TRAIN_STEPS:-15000}; pip install -q spandrel 2>&1 | tail -1
 frames() { kind=$1; [ -d $C/$kind/images ] && return 0; T0=$(date +%s); from=/work/v/images
 if [ $kind != as-they-are ]; then from=/work/up-$kind
-  [ -f /work/RealESRGAN_x2plus.pth ] || [ $kind != esrgan2 ] || curl -sL --retry 3 -o /work/RealESRGAN_x2plus.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth
-  python docs/reports/figures/upscale_frames.py /work/v/images $from --how ${kind%2} --weights /work/RealESRGAN_x2plus.pth 2>&1 | grep -v -i warn | tail -2 || return 1
+  [ -f /work/RealESRGAN_x2plus.pth ] || [ "${kind/esrgan2/}" = "$kind" ] || curl -sL --retry 3 -o /work/RealESRGAN_x2plus.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth
+  python docs/reports/figures/upscale_frames.py /work/v/images $from --how $kind --weights /work/RealESRGAN_x2plus.pth 2>&1 | grep -v -i warn | tail -2 || return 1
   mkdir -p /out/$RUN/frames-$kind; cp $from/$F.png /out/$RUN/frames-$kind/; fi
 python host/cutout.py --alpha $from /work/v/masks $C/$kind/images --rename $P/sparse/0 $C/$kind/sparse/0 | tail -1 | cut -c1-200
 echo "    the frames, $kind: $(( $(date +%s) - T0 )) s"; }
@@ -109,7 +110,7 @@ echo "=== trained"; date -u
 # close-up is then the middle of the picture, twice as near).
 f=$(printf %05d $(( 10#$F % 16 ? 10#$F : 10#$F + 1 ))); S0=/out/$RUN/pred/$f.ply
 [ -f $S0 ] || S0=$(ls /out/$RUN/pred/*.ply | head -1)
-mkdir -p /work/x2; python docs/reports/figures/upscale_frames.py /work/v/images /work/x2 --how lanczos --only $f | tail -1
+mkdir -p /work/x2; python docs/reports/figures/upscale_frames.py /work/v/images /work/x2 --how lanczos2 --only $f | tail -1
 python host/sharp_fuse.py sheet /work/v/images/$f.png $S0 /out/$RUN/${SHEETS:-sheets}-$f "${LABELS[@]}" --data /work/d 2>&1 | grep -v -i 'warn' | tail -2 | cut -c1-300
 python host/sharp_fuse.py sheet /work/x2/$f.png $S0 /out/$RUN/${SHEETS:-sheets}-$f-x2 "${LABELS[@]}" --data /work/d 2>&1 | grep -v -i 'warn' | tail -2 | cut -c1-300
 ls -la /out/$RUN/*.ply /out/$RUN/${SHEETS:-sheets}-* | cut -c1-120
