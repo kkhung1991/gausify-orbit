@@ -1474,6 +1474,7 @@ def stage(argv, rasterize=None, device=None):
     parser.add_argument("--splat", default=None, help="the trained splat (default: <data>/splat.ply)")
     parser.add_argument("--out", default=None, help="where fused.ply goes (default: <data>/sharp)")
     parser.add_argument("--triangles", type=int, default=200_000, help="of the mesh SHARP is wrapped onto")
+    parser.add_argument("--wrap", choices=["points", "fused"], default="points", help="how the mesh SHARP is wrapped onto is made (host/mesh.py): points, the first version, which the presets were tuned on; fused, the views reconciled in a grid first: smoother, and nearer to what the splat shows")
     parser.add_argument("--sharp-python", default=os.path.join(HERE, ".sharp", "venv", "bin", "python"), help="the Python of SHARP's own environment")
     args = parser.parse_args(rest)
     data, out = args.data, args.out or os.path.join(args.data, "sharp")
@@ -1559,6 +1560,8 @@ def stage(argv, rasterize=None, device=None):
     mesh_path = os.path.join(out, "mesh.ply")
     # ... as long as its cameras and the masks it was cut with are the same ones.
     mesh_stamp = stamp(splat, dict(triangles=max(1000, args.triangles), cameras=os.stat(os.path.join(data, "sparse", "0", "images.bin")).st_mtime_ns, masks=max(os.stat(os.path.join(data, "masks", n)).st_mtime_ns for n in os.listdir(os.path.join(data, "masks")))))
+    if args.wrap != "points":
+        mesh_stamp["wrap"] = args.wrap
     if fresh(mesh_path, mesh_stamp):
         note("sharp: the mesh of this trained splat is here from before")
     else:
@@ -1569,12 +1572,12 @@ def stage(argv, rasterize=None, device=None):
                 step[0] = i
                 tg.say(t="progress", phase="mesh", i=i, n=n)
 
-        surface, points, seen = host_mesh.surface(host_mesh.load_splat(splat, device), host_mesh.project_views(data, device), rasterize, triangles=mesh_stamp["triangles"], progress=depth_done, method="points")
+        surface, points, seen = host_mesh.surface(host_mesh.load_splat(splat, device), host_mesh.project_views(data, device), rasterize, triangles=mesh_stamp["triangles"], progress=depth_done, method=args.wrap)
         os.makedirs(out, exist_ok=True)
         host_mesh.write_mesh_ply(mesh_path, surface)
         with open(mesh_path + ".json", "w") as f:
             json.dump(mesh_stamp, f)
-        note(f"sharp: a mesh of {len(surface.triangles):,} triangles from {seen} frames to wrap SHARP onto")
+        note(f"sharp: a mesh of {len(surface.triangles):,} triangles from {seen} frames to wrap SHARP onto{' (the views fused in a grid)' if args.wrap == 'fused' else ''}")
         del surface
         if device == "cuda":
             torch.cuda.empty_cache()
