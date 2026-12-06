@@ -150,6 +150,19 @@ training does on the host. With **Cutout and poses on the host** (under
   and **Fill in missing cameras** have no counterpart in COLMAP and are
   ignored (the log says so). Frames COLMAP can't register are left out, as
   with the app's estimators without filling in.
+- **A long lens gets a second try.** COLMAP starts from an ordinary lens and
+  finds the focal length itself. A turntable filmed or generated from far
+  away has next to no perspective, and there that fails: on a smooth grey
+  dragon head it placed 3 of 220 images, with a focal length ten times too
+  long. When fewer than half of the images are placed, the mapper runs
+  again on the same features and matches with the focal length held at
+  4 × the picture's longer side, and may start again from another pair of
+  images when a model stalls (the start is a matter of luck on such a
+  subject: the same matches gave all the images one time and stalled at
+  three the next). The largest model is kept, and the log says how many
+  times COLMAP started. That placed 220 of 220 (0.999 px, 95 s on an L40S).
+  The focal length is then the held one, not a measured one: 11.5° across
+  there. `--focal-factor F` on the script holds another.
 - The workspace is deleted when the page closes the project's last job or
   the host forgets it (as for an abandoned job); the page then uploads the
   frames again.
