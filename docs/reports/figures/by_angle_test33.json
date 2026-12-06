@@ -1,0 +1,22 @@
+{"title": "How far round does SHARP's detail hold? Grey dragon head, test 33",
+ "subtitle": "Both splats drawn from the video's own cameras and compared with the real frame, only where SHARP's layer shows. Grouped by how far the camera is turned from the nearest frame SHARP was given.",
+ "fusions": [
+  {"name": "One SHARP frame (preset shell)", "note": "SHARP's gain is real at its own angle and gone by 20°: the error climbs to 5 to 7 times the trained splat's, and fine contrast above 1 is speckle, not detail.",
+   "rows": [
+    {"label": "its own angle|(0°)", "frames": 2, "trained": 0.0123, "fused": 0.0136, "fineTrained": 0.63, "fineFused": 0.84},
+    {"label": "under 10°", "frames": 10, "trained": 0.0080, "fused": 0.0179, "fineTrained": 0.62, "fineFused": 0.84},
+    {"label": "10° to 20°", "frames": 7, "trained": 0.0116, "fused": 0.0382, "fineTrained": 0.62, "fineFused": 0.90},
+    {"label": "20° to 40°", "frames": 11, "trained": 0.0120, "fused": 0.0655, "fineTrained": 0.63, "fineFused": 1.05},
+    {"label": "over 40°", "frames": 43, "trained": 0.0143, "fused": 0.1064, "fineTrained": 0.73, "fineFused": 1.21}]},
+  {"name": "Eight SHARP frames all round (preset gradient, shine)", "note": "Already 3 times the trained splat's error from a frame's own angle: every view also shows the pieces of neighbouring frames, each seen 20° or more off its own angle.",
+   "rows": [
+    {"label": "a frame's own|angle (0°)", "frames": 11, "trained": 0.0139, "fused": 0.0446, "fineTrained": 0.73, "fineFused": 0.96},
+    {"label": "under 10°", "frames": 32, "trained": 0.0134, "fused": 0.0494, "fineTrained": 0.72, "fineFused": 0.96},
+    {"label": "10° to 20°", "frames": 30, "trained": 0.0159, "fused": 0.0554, "fineTrained": 0.72, "fineFused": 0.97},
+    {"label": "20° to 40°", "frames": 7, "trained": 0.0146, "fused": 0.0542, "fineTrained": 0.72, "fineFused": 0.96}]},
+  {"name": "Eight frames, looser front-facing rule (0.5)", "note": "Three times the surface under SHARP, the same picture.",
+   "rows": [
+    {"label": "a frame's own|angle (0°)", "frames": 11, "trained": 0.0121, "fused": 0.0440, "fineTrained": 0.70, "fineFused": 0.95},
+    {"label": "under 10°", "frames": 32, "trained": 0.0115, "fused": 0.0459, "fineTrained": 0.69, "fineFused": 0.94},
+    {"label": "10° to 20°", "frames": 30, "trained": 0.0133, "fused": 0.0517, "fineTrained": 0.69, "fineFused": 0.97},
+    {"label": "20° to 40°", "frames": 7, "trained": 0.0122, "fused": 0.0492, "fineTrained": 0.70, "fineFused": 0.95}]}]}

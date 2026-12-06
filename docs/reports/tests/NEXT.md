@@ -17,10 +17,22 @@ Things decided to come back to, so they are not forgotten. Newest first.
   character: by the plain difference to the video's other frames nearly
   none of SHARP wins (the fused splat is 2 to 5 times farther from them
   than the trained one), so the rule hands back the trained splat. It
-  stays a setting, in no preset. Open: the same judged by something
-  nearer the eye than a difference of brightness (the next run prints the
-  error by how far round from SHARP's frame, and fine contrast: commit
-  8713be0, not yet run), or only from views near SHARP's own.
+  stays a setting, in no preset. Test 33 measured why, by angle: one
+  frame's layer is right within about 10° of its frame (84% of the
+  frame's fine contrast for the trained splat's 63%) and 5 to 7 times off
+  beyond 20°; with eight frames every view shows the neighbours' pieces
+  from that far off. A layer from one photo is right for that view only,
+  and a splat file shows every Gaussian to every view: more frames or
+  better blending cannot cure it.
+- **SHARP as a start, the video as the judge.** The video has the detail
+  the trained splat lacks (it reaches 63 to 73% of the frames' fine
+  contrast). To try: lay SHARP's Gaussians on the trained splat as now,
+  then train the fused splat on the video's frames for a few thousand
+  steps, so that what the other frames contradict is pulled into place or
+  fades. Needs `host/train_gsplat.py` to start from a splat file.
+- **SHARP for the view it was made for.** In the app's own viewer, a
+  second layer that fades out beyond 10° to 15° from its frame (a
+  standard splat file cannot do that). Small gain, one view.
   All round stays behind Front and Off in the app's ratings, as it is now.
 - **When SHARP is worth it at all.** One frame helped where the trained
   splat was soft and the subject has fine texture (fur, cloth: 24.5 dB),
@@ -46,6 +58,9 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · the error and the fine contrast by angle from SHARP's
+  frame (test 33, grey dragon): one frame holds for about 10°; eight
+  frames are off from every angle.
 - 2026-12-06 · keep the winner (`--winner`, test 32) on the grey dragon
   and the blue character: negative as a filter, a measured gap of 2 to 5
   times as a result. A gallery of every test's pictures with their notes,
