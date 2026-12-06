@@ -271,7 +271,7 @@ splat by itself stands, and a list of **what can go wrong**. Both follow
 the choice, the frames and every advanced setting (`sharpRating` in
 `src/lib/sharp.ts`): loosen the front-facing rule and coverage goes up and
 clean edges down, turn shine off and the dark band is named. The scores
-are a reading of the tests on two subjects, not a measurement of the video
+are a reading of the tests on five subjects, not a measurement of the video
 at hand, and the panel says when the exact settings were never run. The
 research PDF prints the same table.
 

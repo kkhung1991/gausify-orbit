@@ -124,20 +124,23 @@ export function sharpRating(d: SharpDetail): SharpRating {
   let scores: Record<SharpCategory, number>;
   if (!many) {
     // One frame as a shell: the sharpest from its own camera and no joins
-    // (test 11); pale patches once turned about 40°, and the dragon's eye
-    // tore (test 28). It replaced 13% of the trained splat there.
-    scores = { detail: 5, coverage: 2, clean: 3, turned: 2, tone: 3, speed: 5 };
+    // (test 11). On five subjects: held to 40° round on two (tests 27, 29),
+    // pale patches at 40° on the fox, smears at 20° on knitted cloth (test
+    // 30), and the brown dragon's eye tore (test 28).
+    scores = { detail: 5, coverage: 2, clean: 3, turned: 3, tone: 3, speed: 5 };
     risks.push("oneSide", "eye");
   } else {
     // Front-facing 0.9 leaves SHARP on 16% of the fox's surface with eight
-    // frames and 20% with sixteen, and on 5% of the dragon bust; 0.7 on 34%
-    // and no rule on 58%, with pale patches and flecks (tests 18, 20, 28).
+    // frames and 20% with sixteen, and on 5 to 9% of four other subjects,
+    // in patches with ragged edges that looked worse than the trained splat
+    // alone (tests 27 to 30); 0.7 on 34% of the fox and no rule on 58%, with
+    // pale patches and flecks (tests 18, 20).
     const strict = s.facing >= 0.85;
     const loose = s.facing < 0.6;
     scores = {
-      detail: 4,
+      detail: 3,
       coverage: (strict ? 2 : loose ? 4 : 3) - (d.frames <= 4 ? 1 : 0),
-      clean: strict ? 3 : loose ? 1 : 2,
+      clean: loose ? 1 : 2,
       turned: 4,
       // Shine: the dark band on glossy parts from behind is all but gone (tests 21 to 25).
       tone: s.shine ? 4 : 2,
