@@ -498,8 +498,9 @@ def write_mesh_ply(path, mesh):
 
 
 def project_views(data, device, max_side=1600):
-    """The project's cameras as `surface` takes them: refined ones when
-    training wrote them, each with its mask when the project has masks."""
+    """The project's cameras as `surface` takes them, each with its mask
+    when the project has masks: the refined ones when training wrote them,
+    and then only those."""
     import torch
     from PIL import Image
 
@@ -511,6 +512,12 @@ def project_views(data, device, max_side=1600):
         moved = {os.path.splitext(c["name"])[0]: w2c_of(c["q"], c["t"]) for c in json.load(open(refined))["images"]}
     for name, cam_id, w2c in images:
         stem = os.path.splitext(name)[0]
+        if moved and stem not in moved:
+            # A frame the training held out kept the camera it was posed
+            # with, and the splat stands where the refined ones put it: from
+            # there the splat and the frame's mask do not line up, and a few
+            # such cameras carve a side of the subject away (test 38).
+            continue
         camera = cameras[cam_id]
         mask = None
         path = os.path.join(data, "masks", stem + ".png")

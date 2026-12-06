@@ -96,6 +96,9 @@ for entry in "${TUNES[@]}"; do name=${entry%%=*}; settings=${entry#*=}; T0=$(dat
 echo "--- $name: $N steps on from the trained splat, $settings"
 python host/train_gsplat.py --data /work/c/as-they-are --out /work/tune-$name --start $P/splat.ply --steps $N --sh-degree 2 --max-splats 3000000 --max-resolution 1920 --ssim-weight 0.2 --export-every $N --eval-split-every 16 --strategy default --growth-stop-iter 1 --masked --eval-fit $settings 2>&1 | grep --line-buffered '"eval"\|"done"\|going on from\|left out\|strategy:\|Traceback\|Error' | stdbuf -oL cut -c1-400
 cp /work/tune-$name/splat_$N.ply /out/$RUN/$name.ply && echo "    $name took $(( $(date +%s) - T0 )) s"; done; fi
+# As in a project of the host: host/mesh.py then leaves out the frames the
+# training held out, whose cameras were not refined (MESH_ALL_VIEWS=1: keeps them, as before test 38).
+[ -n "${MESH_ALL_VIEWS:-}" ] || cp $TR/cameras_refined.json $P/
 IFS='|' read -ra LIST <<< "$MESHES"
 python docs/reports/figures/mesh_compare.py $P /out/$RUN/${SHEETS:-meshes} "${LIST[@]}" 2>&1 | grep -v -i 'warn' | cut -c1-600
 ls -la /out/$RUN/${SHEETS:-meshes} | cut -c1-120; echo '=== END'; date -u; return 0
