@@ -727,25 +727,40 @@ def make_warps(n_views, steps, device, cells, reach=8.0):
     the render: resampling softens a little, and a softened render would be
     trained sharper than its frame to make up for it. Starts as "no
     change", acts only in training, and is not exported.
-    Returns (apply_warp(target, index), optimizer, scheduler, sizes); sizes()
-    is the mean and the largest shift learned, in pixels."""
+    What all the frames would give way by together is taken out (each point
+    of the warp, less its mean over the frames): that is no disagreement
+    between them, only the splat somewhere else or another size, and left
+    in, every frame ran to the limit while the splat shrank under its
+    regularisers (test 44: 8.8 of 8 pixels on average, 4 dB lost).
+    Returns (apply_warp(target, index), optimizer, scheduler, sizes, cost);
+    sizes() is the mean and the largest shift learned, in pixels, and
+    cost(index) what that frame's warp adds to the loss: giving way is not
+    free."""
     import torch
 
     fields = torch.nn.Parameter(torch.zeros(n_views, 2, cells, cells, device=device))
+    own = lambda index: fields[index] - fields.mean(dim=0)
 
     def apply_warp(target, index):
-        return warped(target, fields[index], reach)
+        return warped(target, own(index), reach)
+
+    def cost(index):
+        return (torch.tanh(own(index)) ** 2).mean()
 
     def sizes():
         with torch.no_grad():
-            shift = reach * torch.tanh(fields).norm(dim=1)
+            shift = reach * torch.tanh(fields - fields.mean(dim=0, keepdim=True)).norm(dim=1)
             return float(shift.mean()), float(shift.max())
 
-    optimizer = torch.optim.Adam([fields], lr=0.05)
+    # A frame comes round once in as many steps as there are frames, and
+    # Adam then moves its warp by some twenty times the rate (the momentum
+    # of that one step, over a second moment that has all but forgotten the
+    # last): 0.002 is a twentieth of the reach a visit.
+    optimizer = torch.optim.Adam([fields], lr=0.002)
     # Not before the splat has its shape: a warp would fit the blur.
     warm = max(1, min(2000, steps // 5))
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: min(1.0, (step + 1) / warm) * 0.1 ** (step / steps))
-    return apply_warp, optimizer, scheduler, sizes
+    return apply_warp, optimizer, scheduler, sizes, cost
 
 
 def fit_warp(image, target, cells, reach, steps):
@@ -948,7 +963,7 @@ def train(args, rasterize=None, device="cuda"):
     apply_pose, apply_exposure, extra_optimizers, extra_schedulers = make_refiners(len(train_views), steps, device, args.pose_opt, args.exposure_opt, args.pose_opt_lr)
     apply_warp = warp_sizes = None
     if args.warp_opt > 0:
-        apply_warp, warp_optimizer, warp_scheduler, warp_sizes = make_warps(len(train_views), steps, device, args.warp_opt, args.warp_reach)
+        apply_warp, warp_optimizer, warp_scheduler, warp_sizes, warp_cost = make_warps(len(train_views), steps, device, args.warp_opt, args.warp_reach)
         extra_optimizers, extra_schedulers = [*extra_optimizers, warp_optimizer], [*extra_schedulers, warp_scheduler]
     alpha_weight = args.alpha_weight if args.masked else 0.0
     extras = [name for name, on in (
@@ -1225,6 +1240,8 @@ def train(args, rasterize=None, device="cuda"):
             # The colours alone leave the subject's opacity loose where the
             # random background happens to match: tie it to the matte.
             loss = loss + alpha_weight * torch.abs(alphas[0, ..., 0] - matte).mean()
+        if apply_warp and args.warp_reg > 0:
+            loss = loss + args.warp_reg * warp_cost(view["index"])
         if probe is not None:
             # Worth zero, and leaves every other gradient as it was.
             loss = loss + (colors[0][..., 3:] * GuidedMCMC.fields((out - gt).detach())).sum()
@@ -1352,6 +1369,7 @@ def parse_args(argv=None):
     p.add_argument("--exposure-opt", action="store_true")
     p.add_argument("--warp-opt", type=int, default=0, help="each training frame may give way by a small smooth warp, learned with the splat: this many control points a side (8 is a start; 0 is off). For videos whose frames do not agree to the pixel (generated ones)")
     p.add_argument("--warp-reach", type=float, default=8.0, help="with --warp-opt: the most a frame may give way, in pixels")
+    p.add_argument("--warp-reg", type=float, default=0.003, help="with --warp-opt: what giving way costs (times the mean square of the shift over the reach)")
     p.add_argument("--eval-fit-warp", type=int, default=0, help="also score each held-out frame after a fitted warp of this many control points a side (psnr_warped), without --warp-opt; with it, its own number is used")
     # Cutouts: weight of |rendered opacity − matte| (0 = off).
     p.add_argument("--alpha-weight", type=float, default=0.1)

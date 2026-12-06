@@ -316,11 +316,14 @@ def main():
         ramp = torch.arange(48.0)[None, :, None].expand(36, 48, 1) / 47
         moved = tg.warped(ramp, shift, 3.0)
         check(abs(float((moved - ramp)[:, 8:40].mean()) * 47 - 3.0) < 0.05, "a warp of three pixels moves the frame three pixels")
-        apply_warp, warp_optimizer, _, sizes = tg.make_warps(len(views), 100, "cpu", 4)
+        apply_warp, warp_optimizer, _, sizes, cost = tg.make_warps(len(views), 100, "cpu", 4)
         check(float((apply_warp(frame, 1) - frame).detach().abs().max()) < 1e-5 and sizes() == (0.0, 0.0), "every frame starts unwarped")
         (apply_warp(ramp, 1) * ramp).sum().backward()
         fields = warp_optimizer.param_groups[0]["params"][0]
-        check(float(fields.grad[1].abs().sum()) > 0 and float(fields.grad[0].abs().sum()) == 0, "the loss reaches that frame's warp, and no other's")
+        check(float(fields.grad[1].abs().sum()) > 0 and float(fields.grad[0].abs().sum()) < 0.5 * float(fields.grad[1].abs().sum()), "the loss reaches that frame's warp, and the others' only by what they share")
+        with torch.no_grad():
+            fields += 0.7  # every frame the same way: nothing they disagree on
+        check(float((apply_warp(frame, 1) - frame).detach().abs().max()) < 1e-5 and sizes()[1] < 1e-5 and float(cost(1)) < 1e-9, "what every frame gives way by together is no warp at all")
         blob = torch.exp(-((torch.arange(48.0)[None, :] - 20) ** 2 + (torch.arange(36.0)[:, None] - 16) ** 2) / 30)[..., None].expand(36, 48, 3)
         aside = torch.exp(-((torch.arange(48.0)[None, :] - 22) ** 2 + (torch.arange(36.0)[:, None] - 17) ** 2) / 30)[..., None].expand(36, 48, 3)
         fitted = tg.fit_warp(blob, aside, 4, 8.0, 80)
