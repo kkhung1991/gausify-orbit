@@ -201,3 +201,19 @@ bug, fixed): not to be used.
 
 Every other file of a test stays where the test put it, `run<number>/` in the
 same bucket.
+
+## O · Trained on frames sharpened by 50 to 200% (test 37)
+
+Trainings from scratch as in M, the frames sharpened by the trainer itself
+(`--sharpen`, what the app's **Sharpen the frames** sends). The numbers are
+PSNR and fine contrast against the video's own frames, not sharpened. The
+grey dragon's control is M1.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| O1 | `run27-grey/sharpen-50.ply` | 49 MB | Light, 50%: 25.03 dB, 0.813. |
+| O2 | `run27-grey/sharpen-100.ply` | 50 MB | Normal, 100%: 25.11 dB, 0.841. |
+| O3 | `run27-grey/sharpen-150.ply` | 50 MB | Strong, 150%: 25.02 dB, 0.871; thin streaks from above the orbit. |
+| O4 | `run27-grey/sharpen-200.ply` | 50 MB | 200%, not offered in the app: 24.96 dB, 0.903; more streaks. |
+| O5 | `run30-fish/control.ply` | 55 MB | The fish character, frames as they are: 27.35 dB, 0.780. |
+| O6 | `run30-fish/sharpen-100.ply` | 56 MB | The fish character, Normal, 100%: 27.07 dB, 0.939. |

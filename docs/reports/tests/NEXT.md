@@ -34,11 +34,11 @@ Things decided to come back to, so they are not forgotten. Newest first.
   posed, 24.9 fitted) and the video itself (generated frames that do not
   agree with one another at that scale). One run with the cameras fitted
   harder, and one on a video that is not generated.
-- **Sharpened frames, into the app.** Test 35: frames sharpened before the
-  training (unsharp mask, one pixel, 100%) give 0.83 of the frames' fine
-  contrast for 0.79, at the same likeness and the same cost. One subject,
-  one amount. To do: two more amounts (50%, 150%) and a second subject,
-  watching for halos; then a switch in the training settings.
+- **Sharpened frames on a filmed video.** Tests 35 and 37 were on two
+  generated videos, which are clean. A filmed one has noise and compression
+  blocks, and sharpening raises those too. To do when there is a filmed
+  orbit: off against Normal, and a look at flat areas. Until then the
+  setting stays off by default.
 - **The mesh's thin parts and its lumps.** Test 36: the new mesh misses
   12% of the splat's outline (fur tips, the ends of frills) and keeps lumps
   the size of a tuft of fur. To try: a finer grid where the subject is thin,
@@ -74,6 +74,13 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · Sharpen the frames, in the trainer and the app (test 37,
+  the user's choice): `--sharpen` on the trainer and **Sharpen the frames**
+  under Train on (Off, Light 50%, Normal 100%, Strong 150%; off by
+  default). Fine contrast rises with the strength on the grey dragon (0.79,
+  0.81, 0.84, 0.87, and 0.90 at 200%) and from 0.78 to 0.94 on the fish
+  character at 100%, PSNR within 0.3 dB, the same training time. No halo at
+  the video's angles; thin streaks from above the orbit at 150% and 200%.
 - 2026-12-06 · A smoother mesh that stays tight (test 36, the user's
   asking): the host's mesh is fused in a grid from the depth of what the
   splat shows and calmed within the band of the surface: half the

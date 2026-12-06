@@ -433,6 +433,27 @@ step, like the app's Brush. What it does for the result:
   training that moves and thins nothing by itself. What it showed: a start
   with SHARP's Gaussians trains back to the trained splat alone, its extra
   detail gone within 500 steps.
+- **Sharpen the frames** (under **Train on**: Off, Light, Normal, Strong;
+  off by default; `--sharpen 50`, `100`, `150` on the trainer). The training
+  frames are sharpened in memory before the first step: an unsharp mask of
+  one pixel, by that many percent, a cutout's matte left as it is and its
+  edge given no rim. Held-out frames are not sharpened, so the scores stay
+  against the video itself. It adds no detail the frames do not have; it
+  makes up for some of the softening a splat does, at no cost in time. On
+  two generated videos (test 37; PSNR, fine contrast):
+
+  | Frames sharpened by | Grey dragon head | Fish character |
+  | --- | --- | --- |
+  | off | 25.15 dB, 0.79 | 27.35 dB, 0.78 |
+  | 50% (Light) | 25.03 dB, 0.81 | |
+  | 100% (Normal) | 25.11 dB, 0.84 | 27.07 dB, 0.94 |
+  | 150% (Strong) | 25.02 dB, 0.87 | |
+  | 200% (not offered) | 24.96 dB, 0.90 | |
+
+  At the video's own angles no rim or halo shows at any strength. From 15°
+  above the orbit, where no frame is, thin streaks around the eye and the
+  brow grow with the strength: hardly there at 100%, plain at 150% and 200%.
+  Not tested on a filmed video, whose noise sharpening would raise too.
 - **Sharpened or upscaled frames** (research: test 35).
   `docs/reports/figures/upscale_frames.py <images> <out> --how sharpen`
   writes the frames again, sharpened (an unsharp mask, one pixel, 100%);
@@ -442,7 +463,8 @@ step, like the app's Brush. What it does for the result:
   the frames' fine contrast for 0.79, at the same PSNR against the
   unsharpened frames and in the same time. Frames at twice the size, either
   way, and room for three times the Gaussians gave the same splat as the
-  frames as they are, for five times the training time. Not in the app yet.
+  frames as they are, for five times the training time. Of these only the
+  sharpening went into the trainer and the app (above).
 - **Cutouts tie opacity to the matte**: besides training over a background
   colour drawn every step, the rendered opacity is pulled towards the mask
   (`--alpha-weight 0.1`).
