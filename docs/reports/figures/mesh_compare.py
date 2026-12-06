@@ -15,7 +15,9 @@ the mesh's outline is inside the mask; maskCovered: how much of the mask
 the mesh covers), which no depth of the splat went into; and how far its
 surface is from what the splat shows there (shown_depth; the median, in
 thousandths of the subject's size; outsideSplat: the same with its sign,
-positive when the mesh lies in front of what the splat shows). And `meshes.jpg`:
+positive when the mesh lies in front of what the splat shows; splatOutline,
+insideSplat, splatCovered: the outline again, against what the splat itself
+shows solid there and not the masks). And `meshes.jpg`:
 every mesh lit from the upper left, from four places round the orbit, from
 30° higher, and close.
 """
@@ -90,6 +92,7 @@ def main(argv):
         o3d.io.write_triangle_mesh(os.path.join(out, stem + ".obj"), mesh)
         scene, size, _ = sf.mesh_scene(os.path.join(out, stem + ".ply"))
         agree, apart, inside_mask, covered, off = [], [], [], [], []
+        agree_splat, inside_splat, covered_splat = [], [], []
         for (w2c, K, width, height, mask), (z, solid) in zip(some, own):
             depth, _ = sf.mesh_view(scene, np.asarray(w2c), np.asarray(K), width, height)
             there = depth > 0
@@ -99,10 +102,13 @@ def main(argv):
                 inside_mask.append(float((there & m).sum() / max(1, there.sum())))
                 covered.append(float((there & m).sum() / max(1, m.sum())))
             both = there & solid & (m if mask is not None else True)
+            agree_splat.append(float(both.sum() / max(1, (there | (solid & (m if mask is not None else True))).sum())))
+            inside_splat.append(float(both.sum() / max(1, there.sum())))
+            covered_splat.append(float(both.sum() / max(1, (solid & (m if mask is not None else True)).sum())))
             apart.append(float(np.median(np.abs(depth - z)[both])) / size if both.any() else float("nan"))
             off.append(float(np.median((z - depth)[both])) / size if both.any() else float("nan"))
         open_edges = len(mesh.get_non_manifold_edges(allow_boundary_edges=False))
-        numbers = dict(name=name, settings=settings, seconds=round(seconds, 1), points=points, vertices=len(mesh.vertices), triangles=len(mesh.triangles), openEdges=open_edges, roughness=round(host_mesh.roughness(mesh), 2), outline=round(float(np.mean(agree)), 4) if agree else None, fromSplatDepth=round(1000 * float(np.nanmedian(apart)), 2), outsideSplat=round(1000 * float(np.nanmedian(off)), 2), insideMask=round(float(np.mean(inside_mask)), 4) if inside_mask else None, maskCovered=round(float(np.mean(covered)), 4) if covered else None)
+        numbers = dict(name=name, settings=settings, seconds=round(seconds, 1), points=points, vertices=len(mesh.vertices), triangles=len(mesh.triangles), openEdges=open_edges, roughness=round(host_mesh.roughness(mesh), 2), outline=round(float(np.mean(agree)), 4) if agree else None, fromSplatDepth=round(1000 * float(np.nanmedian(apart)), 2), outsideSplat=round(1000 * float(np.nanmedian(off)), 2), insideMask=round(float(np.mean(inside_mask)), 4) if inside_mask else None, maskCovered=round(float(np.mean(covered)), 4) if covered else None, splatOutline=round(float(np.mean(agree_splat)), 4), insideSplat=round(float(np.mean(inside_splat)), 4), splatCovered=round(float(np.mean(covered_splat)), 4))
         print(json.dumps(numbers), flush=True)
         for column, (w2c, K, label) in enumerate(looks):
             depth, normal = sf.mesh_view(scene, w2c, K, tile, th)
@@ -110,7 +116,7 @@ def main(argv):
             sheet.paste(Image.fromarray(shade).convert("RGB"), (column * tile, row * th))
             if label:
                 draw.text((column * tile + 10, row * th + th - 40), label, fill=(255, 255, 255), font=font)
-        draw.text((10, row * th + 8), f"{name}: roughness {numbers['roughness']}°, outline {numbers['outline']}, {numbers['triangles']:,} triangles, {numbers['seconds']} s", fill=(255, 255, 255), font=font)
+        draw.text((10, row * th + 8), f"{name}: roughness {numbers['roughness']}°, outline {numbers['splatOutline']} of the splat's, off it by {numbers['outsideSplat']:+.1f}‰, {numbers['triangles']:,} triangles, {numbers['seconds']} s", fill=(255, 255, 255), font=font)
     sheet.save(os.path.join(out, "meshes.jpg"), quality=92)
 
 

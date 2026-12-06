@@ -238,7 +238,11 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
     distances are blurred by this many cells before the surface is read off
     them. What a splat shows is a surface of blobs, cobbled at the blobs'
     size from every view alike, which no averaging over views takes out;
-    this does, with anything else that small. `rim`: how many pixels in
+    this does, with anything else that small. Only the cells within the
+    band of the surface are blurred, among themselves: the band is as deep
+    inside as outside, where the free space that goes on outside it, with
+    nothing known to match it inside, would pull the surface in by a cell
+    or two. `rim`: how many pixels in
     from a view's outline its depth starts to count (default: a 400th of
     the picture's longer side, 2 at least). `carve`: the share of the
     cameras that must see a cell against the backdrop to carve it away.
@@ -329,7 +333,9 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
             known = known | carved
         field, known = field.reshape(dims), known.reshape(dims)
         if calm > 0:
-            # Over the known cells only: what no camera saw says nothing.
+            # Over the cells in the band only: what no camera saw says
+            # nothing, and the free space beyond the band has no match inside.
+            near = known & (field < 0.999)
             taps = torch.arange(-int(3 * calm) - 1, int(3 * calm) + 2, device=device, dtype=torch.float32)
             kernel = torch.exp(-(taps**2) / (2 * calm**2))
             kernel = kernel / kernel.sum()
@@ -344,9 +350,9 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
                     volume = torch.nn.functional.conv3d(volume, kernel.reshape(shape), padding=padding)
                 return volume[0, 0]
 
-            share = blurred(known.float())
-            field = torch.where(known, blurred(field * known) / share.clamp_min(1e-6), field)
-            del share
+            share = blurred(near.float())
+            field = torch.where(near, blurred(field * near) / share.clamp_min(1e-6), field)
+            del share, near
         colour = (colour / colour_weight.clamp_min(1e-6)[:, None]).reshape(*dims, 3)
         coloured = (colour_weight > 0).reshape(dims)
         # The slope of the field, from the cells that are known: it points
