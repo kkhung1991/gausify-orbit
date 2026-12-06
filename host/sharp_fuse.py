@@ -791,8 +791,8 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         if mesh:
             import open3d as o3d
 
-            measure = (lambda q: scene.compute_signed_distance(q, nsamples=3)) if closed else scene.compute_distance
-            away = lambda points: torch.from_numpy(measure(o3d.core.Tensor(points.cpu().numpy().astype(np.float32))).numpy()).to(device)
+            distance_to = (lambda q: scene.compute_signed_distance(q, nsamples=3)) if closed else scene.compute_distance
+            away = lambda points: torch.from_numpy(distance_to(o3d.core.Tensor(points.cpu().numpy().astype(np.float32))).numpy()).to(device)
             far_off = lambda points, both_sides: (away(points).abs() if both_sides else away(points)) > beyond * extent if (both_sides or closed) else torch.zeros(len(points), dtype=torch.bool, device=device)
         gone = carve(trained["means"])
         if masks:

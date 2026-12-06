@@ -16,7 +16,8 @@
 # each fusion are trained on for N steps on the video from where they are
 # (host/train_gsplat.py --start), and all of them measured where SHARP shows
 # (--measure, --also); REFINE_MORE: more such trainings, "name=fusion=settings"
-# with | between. LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
+# with | between; REFINE_KEEP=1: the ones an earlier run left in /out/$RUN are
+# kept, for measuring them again. LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
 # CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
 : "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
@@ -96,6 +97,7 @@ R=/work/r; T0=$(date +%s)
 python host/cutout.py --alpha /work/v/images /work/v/masks $R/images --rename $P/sparse/0 $R/sparse/0 | tail -1 | cut -c1-200
 echo "=== cut-out images beside the refined cameras took $(( $(date +%s) - T0 )) s"
 refine() { name=$1; start=$2; shift 2; echo "--- $name: trained on from $(basename $start) for $REFINE steps $*"; T0=$(date +%s)
+[ -n "${REFINE_KEEP:-}" ] && [ -f /out/$RUN/$name.ply ] && { echo "    $name: the one in /out/$RUN (REFINE_KEEP)"; return 0; }
 python host/train_gsplat.py --data $R --out /work/refine-$name --start $start --steps $REFINE --sh-degree 2 --max-splats 3000000 --max-resolution 1920 --ssim-weight 0.2 --export-every $(( REFINE / 4 )) --eval-split-every 16 --strategy mcmc --masked --eval-fit "$@" 2>&1 | grep --line-buffered '"eval"\|"done"\|"dataset"\|going on from\|left out\|strategy:\|Traceback\|Error' | stdbuf -oL cut -c1-400
 [ -f /work/refine-$name/splat_$REFINE.ply ] || { echo "REFINE FAILED: $name"; return 1; }
 cp /work/refine-$name/splat_$REFINE.ply /out/$RUN/$name.ply; rm -rf /work/refine-$name; echo "    $name took $(( $(date +%s) - T0 )) s"; }
