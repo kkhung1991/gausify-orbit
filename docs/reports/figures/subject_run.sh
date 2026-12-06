@@ -24,7 +24,8 @@
 # twice the size; sharpen; so esrgan2+sharpen, sharpen+esrgan2); each is
 # scored against the video's own frames, and the sheets come at the frames'
 # size and at twice it. TRAIN_STEPS: their length (15000); TRAIN_KEEP: a
-# training whose splat is already in the run's folder is not made again. MESHES: instead of
+# training whose splat is already in the run's folder is not made again. SCORE_WARP=8: each is also scored after a
+# fitted warp of the held-out frames, of that many control points a side (psnr_warped; host/train_gsplat.py --warp-opt). MESHES: instead of
 # all that, the mesh of the trained splat made several ways,
 # "name=settings" with | between (docs/reports/figures/mesh_compare.py);
 # MESH_TUNES: fine-tunes of the trained splat to mesh instead of it (see there). MESH_HOST=1: also the mesh as host/mesh.py makes it by itself. LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
@@ -116,7 +117,7 @@ if [ $kind != as-they-are ]; then from=/work/up-$kind
   mkdir -p /out/$RUN/frames-$kind; cp $from/$F.png /out/$RUN/frames-$kind/; fi
 python host/cutout.py --alpha $from /work/v/masks $C/$kind/images --rename $P/sparse/0 $C/$kind/sparse/0 | tail -1 | cut -c1-200
 echo "    the frames, $kind: $(( $(date +%s) - T0 )) s"; }
-score() { python host/train_gsplat.py --data $C/as-they-are --out /work/score --start $2 --steps 1 --strategy default --growth-stop-iter 1 --sh-degree 2 --max-resolution 1920 --eval-split-every 16 --masked --eval-fit 2>&1 | grep '"iter": 0\|Traceback\|Error' | cut -c1-300 | sed "s/^/    $1, against the video's own frames: /"; rm -rf /work/score; }
+score() { python host/train_gsplat.py --data $C/as-they-are --out /work/score --start $2 --steps 1 --strategy default --growth-stop-iter 1 --sh-degree 2 --max-resolution 1920 --eval-split-every 16 --masked --eval-fit ${SCORE_WARP:+--eval-fit-warp $SCORE_WARP} 2>&1 | grep '"iter": 0\|Traceback\|Error' | cut -c1-360 | sed "s/^/    $1, against the video's own frames: /"; rm -rf /work/score; }
 frames as-they-are || return 1
 score trained $TR/splat_15000.ply
 LABELS=("trained from the whole video=$TR")

@@ -11,7 +11,7 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--ssim-weight 0.2] [--export-every 2500] [--eval-split-every 0]
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
-      [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit] [--eval-fit-steps 50] [--exposure-opt] [--alpha-weight 0.1]
+      [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit] [--eval-fit-steps 50] [--exposure-opt] [--warp-opt 8] [--warp-reach 8] [--alpha-weight 0.1]
       [--mcmc-parents error|opacity] [--start <splat.ply>] [--cameras <cameras_refined.json>]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
@@ -702,6 +702,73 @@ def fit_camera(render, w2c, target, steps, device):
     return best
 
 
+def warped(image, field, reach):
+    """`image` [H, W, C] resampled by a small smooth warp: `field` [2, c, c]
+    (x and y, any size) is squashed to within `reach` pixels and stretched
+    over the picture. All zeros: the picture as it is."""
+    import torch
+    import torch.nn.functional as F
+
+    H, W = image.shape[:2]
+    flow = F.interpolate(torch.tanh(field)[None], size=(H, W), mode="bicubic", align_corners=True)[0]
+    ys, xs = torch.linspace(-1, 1, H, device=image.device), torch.linspace(-1, 1, W, device=image.device)
+    grid = torch.stack([xs[None, :] + flow[0] * (2 * reach / max(W - 1, 1)), ys[:, None] + flow[1] * (2 * reach / max(H - 1, 1))], dim=-1)
+    return F.grid_sample(image.permute(2, 0, 1)[None], grid[None], mode="bicubic", padding_mode="border", align_corners=True)[0].permute(1, 2, 0)
+
+
+def make_warps(n_views, steps, device, cells, reach=8.0):
+    """Per training view, a small smooth warp of its frame, learned beside
+    the splat (--warp-opt): the frames of a generated video are not views of
+    one solid object, a detail sits a few pixels elsewhere from one frame to
+    the next, and no camera correction moves an ear by itself. What the
+    frames disagree on, a rigid splat can only blur; with each frame allowed
+    to give way by a few pixels, smoothly (`cells` control points a side, at
+    most `reach` pixels), it need not. The frame is what is resampled, not
+    the render: resampling softens a little, and a softened render would be
+    trained sharper than its frame to make up for it. Starts as "no
+    change", acts only in training, and is not exported.
+    Returns (apply_warp(target, index), optimizer, scheduler, sizes); sizes()
+    is the mean and the largest shift learned, in pixels."""
+    import torch
+
+    fields = torch.nn.Parameter(torch.zeros(n_views, 2, cells, cells, device=device))
+
+    def apply_warp(target, index):
+        return warped(target, fields[index], reach)
+
+    def sizes():
+        with torch.no_grad():
+            shift = reach * torch.tanh(fields).norm(dim=1)
+            return float(shift.mean()), float(shift.max())
+
+    optimizer = torch.optim.Adam([fields], lr=0.05)
+    # Not before the splat has its shape: a warp would fit the blur.
+    warm = max(1, min(2000, steps // 5))
+    scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lambda step: min(1.0, (step + 1) / warm) * 0.1 ** (step / steps))
+    return apply_warp, optimizer, scheduler, sizes
+
+
+def fit_warp(image, target, cells, reach, steps):
+    """`target` [H, W, 3] warped (as `warped` does) to lie on `image` as well
+    as a small smooth warp can: for scoring a held-out frame the way the
+    training frames were fitted. Returns the warped target."""
+    import torch
+
+    field = torch.zeros(2, cells, cells, device=image.device, requires_grad=True)
+    optimizer = torch.optim.Adam([field], lr=0.05)
+    image = image.detach()
+    best, best_loss = target, float(torch.abs(image - target).mean())
+    with torch.enable_grad():
+        for _ in range(steps):
+            moved = warped(target, field, reach)
+            loss = torch.abs(image - moved).mean()
+            if float(loss.detach()) < best_loss:
+                best, best_loss = moved.detach().clamp(0, 1), float(loss.detach())
+            field.grad = torch.autograd.grad(loss, field)[0]
+            optimizer.step()
+    return best
+
+
 def make_refiners(n_views, steps, device, poses, exposure, pose_lr=3e-4):
     """Per training view, what is learned beside the splat to absorb what the
     dataset gets wrong, as gsplat's and Inria's trainers do:
@@ -879,10 +946,14 @@ def train(args, rasterize=None, device="cuda"):
     for i, v in enumerate(train_views):
         v["index"] = i
     apply_pose, apply_exposure, extra_optimizers, extra_schedulers = make_refiners(len(train_views), steps, device, args.pose_opt, args.exposure_opt, args.pose_opt_lr)
+    apply_warp = warp_sizes = None
+    if args.warp_opt > 0:
+        apply_warp, warp_optimizer, warp_scheduler, warp_sizes = make_warps(len(train_views), steps, device, args.warp_opt, args.warp_reach)
+        extra_optimizers, extra_schedulers = [*extra_optimizers, warp_optimizer], [*extra_schedulers, warp_scheduler]
     alpha_weight = args.alpha_weight if args.masked else 0.0
     extras = [name for name, on in (
         ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
-        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0), (f"needle penalty {args.erank_reg:g}", args.erank_reg > 0),
+        (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"each frame may give way by a smooth warp, {args.warp_opt}×{args.warp_opt} points, up to {args.warp_reach:g} px", args.warp_opt > 0), (f"opacity loss {alpha_weight:g}", alpha_weight > 0), (f"needle penalty {args.erank_reg:g}", args.erank_reg > 0),
         (f"flat Gaussians {args.flatten:g}", args.flatten > 0), (f"normals along the depth's slope {args.normal_weight:g}", args.normal_weight > 0),
     ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
@@ -977,7 +1048,8 @@ def train(args, rasterize=None, device="cuda"):
         the splat. `psnr_as_posed` is that score, for comparison."""
         if not eval_views:
             return
-        psnrs, ssims, posed = [], [], []
+        psnrs, ssims, posed, giving = [], [], [], []
+        fit_warps = args.eval_fit_warp or args.warp_opt
         fine_out = fine_frame = 0.0
         pictures, used = {}, []
         black = torch.zeros(3, device=device)
@@ -1011,6 +1083,12 @@ def train(args, rasterize=None, device="cuda"):
                         out = refit
                         eval_fix[i] = fitted @ torch.linalg.inv(w2c)
             psnrs.append(psnr_of(out))
+            if fit_warps:
+                # The same splat against the frame given way by a small
+                # smooth warp, as a training frame may with --warp-opt: what
+                # is left is what the splat lacks, not where the frame put it.
+                gave = fit_warp(out[..., :3].clamp(0, 1), gt, fit_warps, args.warp_reach, args.eval_fit_steps)
+                giving.append(float(-10 * torch.log10(torch.mean((out[..., :3].clamp(0, 1) - gave) ** 2).clamp_min(1e-10))))
             with torch.no_grad():
                 ssims.append(float(ssim(out.clamp(0, 1).permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])))
                 fine_out, fine_frame = fine_out + fine_steps(out.clamp(0, 1)), fine_frame + fine_steps(gt)
@@ -1055,10 +1133,12 @@ def train(args, rasterize=None, device="cuda"):
         # `fine`: the splat's fine contrast over the frames' own. Under 1 it
         # is softer than the video; over 1 it has detail the video hasn't.
         fine = fine_out / max(fine_frame, 1e-9)
-        if fit_eval:
-            say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), fine=fine, psnr_as_posed=mean(posed))
-        else:
-            say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), fine=fine)
+        more = {"psnr_as_posed": mean(posed)} if fit_eval else {}
+        if giving:
+            more["psnr_warped"] = mean(giving)
+        if warp_sizes:
+            more["warp_mean_px"], more["warp_max_px"] = (round(x, 2) for x in warp_sizes())
+        say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), fine=fine, **more)
 
     def off_orbit(used, tilts=(-30, -15, 0, 15, 30), width=640):
         """Views the video doesn't have, as one sheet: the cameras of four
@@ -1132,13 +1212,19 @@ def train(args, rasterize=None, device="cuda"):
         if apply_exposure:
             out = apply_exposure(out, view["index"])
         gt = target_over(view["image"], background)
+        matte = view["image"][..., 3].float() / 255.0 if view["image"].shape[-1] == 4 else None
+        if apply_warp:
+            # The frame and its matte give way together.
+            both = apply_warp(gt if matte is None else torch.cat([gt, matte[..., None]], dim=-1), view["index"])
+            gt = both[..., :3].clamp(0, 1)
+            matte = None if matte is None else both[..., 3].clamp(0, 1)
         loss = torch.abs(out - gt).mean()
         if args.ssim_weight > 0:
             loss = (1 - args.ssim_weight) * loss + args.ssim_weight * (1 - loss_ssim(out.permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None]))
-        if alpha_weight > 0 and view["image"].shape[-1] == 4:
+        if alpha_weight > 0 and matte is not None:
             # The colours alone leave the subject's opacity loose where the
             # random background happens to match: tie it to the matte.
-            loss = loss + alpha_weight * torch.abs(alphas[0, ..., 0] - view["image"][..., 3].float() / 255.0).mean()
+            loss = loss + alpha_weight * torch.abs(alphas[0, ..., 0] - matte).mean()
         if probe is not None:
             # Worth zero, and leaves every other gradient as it was.
             loss = loss + (colors[0][..., 3:] * GuidedMCMC.fields((out - gt).detach())).sum()
@@ -1264,6 +1350,9 @@ def parse_args(argv=None):
     p.add_argument("--eval-fit", action="store_true", help="fit the held-out cameras before scoring even without --pose-opt")
     p.add_argument("--eval-save", default="", help="folder for pictures at every evaluation: each held-out frame beside the splat, and off_orbit.jpg, the splat from above and below the orbit")
     p.add_argument("--exposure-opt", action="store_true")
+    p.add_argument("--warp-opt", type=int, default=0, help="each training frame may give way by a small smooth warp, learned with the splat: this many control points a side (8 is a start; 0 is off). For videos whose frames do not agree to the pixel (generated ones)")
+    p.add_argument("--warp-reach", type=float, default=8.0, help="with --warp-opt: the most a frame may give way, in pixels")
+    p.add_argument("--eval-fit-warp", type=int, default=0, help="also score each held-out frame after a fitted warp of this many control points a side (psnr_warped), without --warp-opt; with it, its own number is used")
     # Cutouts: weight of |rendered opacity − matte| (0 = off).
     p.add_argument("--alpha-weight", type=float, default=0.1)
     # MCMC: where new Gaussians go, by the render error inside their parents'

@@ -308,6 +308,25 @@ def main():
         apply_exposure(image[0], 0).sum().backward()
         check(float(learned[0].grad[0].abs().sum()) > 0 and float(learned[1].grad.abs().sum()) == 0, "the first view's camera is refined like the others; its colours are the anchor and never move")
 
+        print("a small warp of each frame")
+        frame = torch.rand(36, 48, 4)
+        check(float((tg.warped(frame, torch.zeros(2, 4, 4), 8.0) - frame).abs().max()) < 1e-5, "no warp leaves the frame as it is")
+        shift = torch.zeros(2, 4, 4)
+        shift[0] = 9.0  # as far to one side as the reach lets it: 3 pixels
+        ramp = torch.arange(48.0)[None, :, None].expand(36, 48, 1) / 47
+        moved = tg.warped(ramp, shift, 3.0)
+        check(abs(float((moved - ramp)[:, 8:40].mean()) * 47 - 3.0) < 0.05, "a warp of three pixels moves the frame three pixels")
+        apply_warp, warp_optimizer, _, sizes = tg.make_warps(len(views), 100, "cpu", 4)
+        check(float((apply_warp(frame, 1) - frame).detach().abs().max()) < 1e-5 and sizes() == (0.0, 0.0), "every frame starts unwarped")
+        (apply_warp(ramp, 1) * ramp).sum().backward()
+        fields = warp_optimizer.param_groups[0]["params"][0]
+        check(float(fields.grad[1].abs().sum()) > 0 and float(fields.grad[0].abs().sum()) == 0, "the loss reaches that frame's warp, and no other's")
+        blob = torch.exp(-((torch.arange(48.0)[None, :] - 20) ** 2 + (torch.arange(36.0)[:, None] - 16) ** 2) / 30)[..., None].expand(36, 48, 3)
+        aside = torch.exp(-((torch.arange(48.0)[None, :] - 22) ** 2 + (torch.arange(36.0)[:, None] - 17) ** 2) / 30)[..., None].expand(36, 48, 3)
+        fitted = tg.fit_warp(blob, aside, 4, 8.0, 80)
+        gap = lambda a: float(torch.abs(blob - a).mean())
+        check(gap(fitted) < 0.5 * gap(aside), f"a frame two pixels off is fitted most of the way back ({gap(aside):.4f} → {gap(fitted):.4f})")
+
         print("fitting a held-out camera to the splat")
         frozen = {k: v.detach().clone().requires_grad_(True) for k, v in params.items()}
         shot = lambda cam: fake_rasterization(frozen["means"], frozen["quats"], frozen["scales"].exp(), frozen["opacities"].sigmoid(), torch.cat([frozen["sh0"], frozen["shN"]], 1), cam[None], K[None], 48, 36, sh_degree=1)[0][0]
@@ -323,7 +342,7 @@ def main():
         lines = torch.tensor([[0.0, -9.0, -9.0], [0.0, 0.0, -9.0], [0.0, 0.0, 0.0]])
         rank = tg.effective_rank(lines)
         check(abs(float(rank[0]) - 1) < 1e-3 and abs(float(rank[1]) - 2) < 1e-3 and abs(float(rank[2]) - 3) < 1e-3, "effective rank: 1 for a line, 2 for a disc, 3 for a ball")
-        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"]), ("mcmc", ["--erank-reg", "0.1"])]
+        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"]), ("mcmc", ["--erank-reg", "0.1"]), ("mcmc", ["--warp-opt", "4"])]
         for strategy, options in runs:
             print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
             out = os.path.join(tmp, strategy + "".join(options))
