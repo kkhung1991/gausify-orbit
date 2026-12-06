@@ -122,8 +122,9 @@ echo "--- $name: $STEPS steps on the frames $kind $settings"; T0=$(date +%s)
 [ -n "${TRAIN_KEEP:-}" ] && [ -f /out/$RUN/$name.ply ] && { echo "    $name: the one in /out/$RUN (TRAIN_KEEP)"; LABELS+=("${name//-/ }=/out/$RUN/$name.ply"); continue; }
 frames $kind || { echo "the frames $kind failed: $name left out"; continue; }
 python host/train_gsplat.py --data $C/$kind --out /work/t-$name --steps $STEPS --sh-degree 2 --max-splats 3000000 --max-resolution 3840 --ssim-weight 0.2 --export-every $STEPS --eval-split-every 16 --strategy mcmc --masked --eval-fit $settings 2>&1 | grep --line-buffered '"eval"\|"done"\|"dataset"\|strategy\|left out\|Traceback\|Error' | stdbuf -oL cut -c1-400
-[ -f /work/t-$name/splat_$STEPS.ply ] || { echo "TRAINING FAILED: $name"; continue; }
-cp /work/t-$name/splat_$STEPS.ply /out/$RUN/$name.ply; rm -rf /work/t-$name; echo "    $name took $(( $(date +%s) - T0 )) s"
+made=$(ls /work/t-$name/splat_*.ply 2>/dev/null | sort | tail -1)  # the settings may name other --steps
+[ -n "$made" ] || { echo "TRAINING FAILED: $name"; continue; }
+cp $made /out/$RUN/$name.ply; rm -rf /work/t-$name; echo "    $name took $(( $(date +%s) - T0 )) s"
 score $name /out/$RUN/$name.ply; LABELS+=("${name//-/ }=/out/$RUN/$name.ply")
 done
 echo "=== trained"; date -u
