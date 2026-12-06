@@ -51,10 +51,36 @@ export const enUS: Messages = {
   },
 
   presets: {
-    tested: { label: "Tested recipe", hint: "The settings of every test in the research report: 220 frames, 15k steps, SSIM loss" },
-    preview: { label: "Preview", hint: "Quickly checks whether the video reconstructs" },
-    balanced: { label: "Balanced", hint: "A good starting point for most videos" },
-    quality: { label: "Quality", hint: "More frames, 30k steps and SSIM loss; much slower" },
+    turnaround: {
+      label: "AI turnaround",
+      hint: "220 frames, 15k steps, frames sharpened: the recipe every test settled on",
+      best: "Best for: generated turnaround videos of a character. Nearly all of Maximum's quality in half its time",
+    },
+    quick: {
+      label: "Quick look",
+      hint: "5k steps at 1280 px",
+      best: "Best for: checking in a minute that a video reconstructs. About 1 dB less like the video, rougher off the orbit",
+    },
+    fast: {
+      label: "Fast",
+      hint: "7k steps at full size",
+      best: "Best for: trying many videos. Most of the likeness in under two minutes, a little less crisp",
+    },
+    light: {
+      label: "Light",
+      hint: "15k steps, half the Gaussians (200k)",
+      best: "Best for: a headset, a phone or a web page. Half the file, nearly the same likeness, a little less crisp",
+    },
+    max: {
+      label: "Maximum",
+      hint: "30k steps: twice the training of AI turnaround",
+      best: "Best for: a final version. The crispest; the likeness is the same, the wait double",
+    },
+    filmed: {
+      label: "Filmed video",
+      hint: "The sharpest frame of each stretch, no sharpening",
+      best: "Best for: footage from a camera, whose noise sharpening would raise",
+    },
   },
 
   sidebar: {
@@ -110,7 +136,13 @@ export const enUS: Messages = {
     pickVideoFirst: "Choose a video or images first",
     quality: "Quality",
     custom: "custom",
-    presetRating: (score: number) => `Rated ${score.toFixed(1)} of 5 overall in the tests, for the splat it trains by itself: clean from every side, a little soft`,
+    presetDefault: "default",
+    presetQuality: (stars: number) => `★ ${stars.toFixed(1)} quality`,
+    presetMinutes: (minutes: number) => `${minutes < 10 ? minutes.toFixed(1) : Math.round(minutes)} min`,
+    presetValue: (perMinute: number) => `${perMinute.toFixed(1)} ★/min`,
+    presetNotMeasured: "not measured yet",
+    presetRating: (m: { psnr: number; fine: number; minutes: number }, gpu: string) =>
+      `Measured on a generated turnaround video (the fish character, tests 37 and 39): ${m.psnr.toFixed(1)} dB against frames kept out of the training, ${Math.round(100 * m.fine)}% of the frames' fine contrast, ${m.minutes.toFixed(1)} minutes of training on an ${gpu}. Quality: 5 × the fine contrast kept, less a point for every dB behind the best preset. ★/min: that quality for each minute of training`,
     advanced: "Advanced settings",
     frames: "Frames",
     maxSide: "Max side",

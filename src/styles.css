@@ -802,10 +802,30 @@ body.resizing canvas {
   color: var(--muted);
 }
 
+.preset-label .badge {
+  margin-left: 6px;
+  font-weight: 500;
+}
+/* What a preset measured: quality, minutes of training, quality a minute. */
 .preset-rating {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 4px;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--accent);
+}
+.preset-rating > span {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  font-variant-numeric: tabular-nums;
+}
+.preset-rating.unmeasured {
+  font-weight: 400;
+  color: var(--muted);
 }
 
 /* What to expect of a SHARP choice: a score in each category, and what can go wrong. */

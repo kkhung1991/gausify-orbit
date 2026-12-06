@@ -34,11 +34,11 @@ Things decided to come back to, so they are not forgotten. Newest first.
   posed, 24.9 fitted) and the video itself (generated frames that do not
   agree with one another at that scale). One run with the cameras fitted
   harder, and one on a video that is not generated.
-- **Sharpened frames on a filmed video.** Tests 35 and 37 were on two
+- **Sharpened frames on a filmed video.** Tests 35, 37 and 39 were on
   generated videos, which are clean. A filmed one has noise and compression
   blocks, and sharpening raises those too. To do when there is a filmed
   orbit: off against Normal, and a look at flat areas. Until then the
-  setting stays off by default.
+  *Filmed video* preset has the sharpening off and no rating.
 - **The mesh's thin parts and its lumps.** Test 36: the new mesh misses
   12% of the splat's outline (fur tips, the ends of frills) and keeps lumps
   the size of a tuft of fur. To try: a finer grid where the subject is thin,
@@ -74,6 +74,15 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · Quality presets with ratings, the default for generated
+  turnaround videos (test 39, the user's request): six presets, each with
+  what it is best for, a quality out of 5, the minutes of training and
+  quality per minute, all measured on an L40S. *AI turnaround* is the
+  default (15,000 steps, frames sharpened: 4.6 in 4.1 minutes); *Maximum*
+  (30,000 steps) adds 0.08 dB and a little crispness for twice the time;
+  *Quick look* (0.9 min), *Fast* (1.7 min) and *Light* (half the file) are
+  the cheaper ones. A preset now sets the gsplat host's options too
+  (MCMC, refined cameras, sharpening).
 - 2026-12-06 · Sharpen the frames, in the trainer and the app (test 37,
   the user's choice): `--sharpen` on the trainer and **Sharpen the frames**
   under Train on (Off, Light 50%, Normal 100%, Strong 150%; off by

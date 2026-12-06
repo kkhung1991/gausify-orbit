@@ -27,7 +27,7 @@ import { groupSources, VIDEO_EXT } from "./lib/sources";
 import { fmtDuration } from "./lib/format";
 import { revealLabel, stageBlurbs } from "./lib/platform";
 import { ToolsSetup } from "./components/ToolsSetup";
-import { DEFAULT_PRESET, PRESETS, presetById, type PresetId } from "./lib/presets";
+import { DEFAULT_PRESET, LEGACY_PRESETS, PRESETS, matchPreset, presetById, presetHostMatches, type PresetId } from "./lib/presets";
 import { Sidebar } from "./components/Sidebar";
 import { BatchSelector } from "./components/BatchSelector";
 import { Viewer, type ViewerHandle, type ViewState } from "./components/Viewer";
@@ -116,15 +116,15 @@ function withoutLegacy(s: Settings): Settings {
 
 type Tab = "viewer" | "frames" | "log";
 
-function loadStored(): { preset: PresetId | "custom"; settings: Settings } {
+function loadStored(): { preset: PresetId | "custom"; settings: Settings; renamed?: boolean } {
   try {
     const raw = localStorage.getItem(STORE_KEY);
     if (raw) {
       const saved = JSON.parse(raw);
       // A named preset follows its current definition (new tweaks reach users who
       // already picked it); only "custom" keeps the saved values.
-      const p = PRESETS.find((x) => x.id === saved.preset);
-      return p ? { preset: p.id, settings: p.settings } : { ...saved, settings: withoutLegacy(saved.settings) };
+      const p = PRESETS.find((x) => x.id === (LEGACY_PRESETS[saved.preset] ?? saved.preset));
+      return p ? { preset: p.id, settings: p.settings, renamed: saved.preset in LEGACY_PRESETS } : { preset: "custom", settings: withoutLegacy(saved.settings) };
     }
   } catch {
     /* storage unavailable: use the default */
@@ -185,11 +185,6 @@ function readSession(raw: unknown, current: Session): Session | null {
   };
 }
 
-function matchPreset(s: Settings): PresetId | "custom" {
-  const json = JSON.stringify(s);
-  return PRESETS.find((p) => JSON.stringify(p.settings) === json)?.id ?? "custom";
-}
-
 /** Does AI masking have what it needs? SAM 2.1 downloads its models during
  *  masking; RMBG is downloaded beforehand. An attached mask needs no model
  *  (the job says so if none is attached). */
@@ -232,7 +227,13 @@ function AppView() {
   const poseCheckRef = useRef(poseCheck);
   poseCheckRef.current = poseCheck;
   /** Where training runs, likewise apart from the quality settings. */
-  const [trainHost, setTrainHost] = useState<TrainHost>(loadTrainHost);
+  const [trainHost, setTrainHost] = useState<TrainHost>(() => {
+    const host = loadTrainHost();
+    // A preset chosen before presets set the host's options (the sharpening
+    // among them, then off) takes them once, so it stays the preset it was;
+    // a strength chosen by hand stays.
+    return stored.renamed && stored.preset !== "custom" && !host.gsplatSharpen ? { ...host, ...presetById(stored.preset).host } : host;
+  });
   const trainHostRef = useRef(trainHost);
   trainHostRef.current = trainHost;
   const [defaultMasks, setDefaultMasks] = useState<MaskOptions>(loadMasks);
@@ -884,10 +885,13 @@ function AppView() {
         onSavePackage={projectDir && job.frames.length ? savePackage : undefined}
         onOpenPackage={pickPackage}
         packageStatus={pack}
-        preset={preset}
+        preset={preset !== "custom" && trainHost.backend === "gsplat" && !presetHostMatches(presetById(preset), trainHost) ? "custom" : preset}
         onPreset={(id) => {
           setPreset(id);
           setSettings(presetById(id).settings);
+          // A preset is the whole recipe: the gsplat trainer's options too
+          // (they do nothing with another trainer, and stay set for it).
+          setTrainHost((h) => ({ ...h, ...presetById(id).host }));
         }}
         masks={maskOpts}
         onMasks={setMasks}

@@ -217,3 +217,20 @@ grey dragon's control is M1.
 | O4 | `run27-grey/sharpen-200.ply` | 50 MB | 200%, not offered in the app: 24.96 dB, 0.903; more streaks. |
 | O5 | `run30-fish/control.ply` | 55 MB | The fish character, frames as they are: 27.35 dB, 0.780. |
 | O6 | `run30-fish/sharpen-100.ply` | 56 MB | The fish character, Normal, 100%: 27.07 dB, 0.939. |
+
+## P · The presets' trainings (test 39)
+
+Trainings from scratch as in O, the frames sharpened by 100%, each with what
+one of the app's quality presets sets. PSNR and fine contrast against the
+video's own frames, and the minutes of training on an L40S. The fish
+character's AI turnaround is O6, its training without sharpening O5.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| P1 | `run30-fish/quick.ply` | 34 MB | Quick look (5,000 steps at 1280 px, colours of degree 1): 26.02 dB, 0.908, 0.9 min. |
+| P2 | `run30-fish/fast.ply` | 56 MB | Fast (7,000 steps): 26.67 dB, 0.896, 1.7 min. |
+| P3 | `run30-fish/lean.ply` | 29 MB | Light (200,000 Gaussians at most): 26.93 dB, 0.897, 3.0 min. |
+| P4 | `run30-fish/long.ply` | 57 MB | Maximum (30,000 steps): 27.15 dB, 0.967, 8.5 min. |
+| P5 | `run29-blue/sharpen-100.ply` | 53 MB | The blue character, AI turnaround (15,000 steps): 27.46 dB, 0.946, 4.7 min. |
+| P6 | `run29-blue/quick.ply` | 34 MB | The blue character, Quick look: 26.25 dB, 0.959, 0.9 min. |
+| P7 | `run29-blue/fast.ply` | 55 MB | The blue character, Fast: 27.36 dB, 0.894, 2.1 min. |

@@ -169,7 +169,7 @@ other, and that leaves semi-transparent layers around the subject that show up
 from new angles. It costs about 25% more training time.
 
 On a clean synthetic orbit, off is the default for a reason. The test used
-`synth-orbit.py --green` (90 frames at 960×720), chroma masks, the Preview
+`synth-orbit.py --green` (90 frames at 960×720), chroma masks, the former Preview
 preset and native Brush with 2 seeds:
 - The off-surface weight in novel views dropped from 3.79% to 1.55%. That is
   the share of each subject pixel's weight more than 3% of the depth away from
@@ -294,7 +294,8 @@ budgets, rounds, threshold and the alignment options.
 ## Benchmarks
 
 On a synthetic green-screen video (`synth-orbit.py --green`: 120 frames at
-960×720, 24 fps, green spill on the objects), Preview preset (90 frames), in
+960×720, 24 fps, green spill on the objects), the former Preview preset (90
+frames at 1280 pixels, 5,000 steps), in
 headless Chrome on an M4:
 
 | Stage | Time | Result |

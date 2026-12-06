@@ -296,17 +296,49 @@ are a reading of the tests on six subjects, not a measurement of the video
 at hand, and the panel says when the exact settings were never run. The
 research PDF prints the same table.
 
-**The default quality preset is the tests' own**: *Tested recipe* (220
-frames spread evenly, poses with a window of 20, 15,000 steps, spherical
-harmonics of degree 2, up to 3 million Gaussians at 1920 pixels, SSIM loss
-0.2), and on a page that a gsplat host serves the cutout and the poses run
-on the host as well, with MCMC and refined cameras: what every test of
-`docs/reports/tests` trained with. Its star is the **overall** score of the
-splat it trains by itself, 4.1 of 5: fine detail, clean edges and turned
-and tilted views counted twice, tone once (`sharpOverall`). The SHARP panel
-prints the same number for the choice at hand beside it, so a choice that
-scores under the trained splat alone says so. A browser that already chose
-a preset keeps it.
+**The quality presets** are what the tests settled on, each for one kind
+of job, and the card of each says what it is best for and shows three
+numbers: **quality** out of 5, **minutes** of training, and quality per
+minute (★/min), the speed-to-quality ratio. The numbers are measured, not
+estimated (tests 37 and 39, on an L40S, a generated turnaround video of 220
+frames; the cutout and the poses come before the training and take the
+same for every preset). Quality is 5 × the share of the
+frames' fine contrast the splat keeps, less a point for every dB of
+likeness (PSNR on frames kept out of the training) behind the best preset
+(`presetQuality` in `src/lib/presets.ts`).
+
+| Preset | What it sets | Quality | Minutes | ★/min | Best for |
+| --- | --- | --- | --- | --- | --- |
+| **AI turnaround** (default) | 15,000 steps, 1920 px, frames sharpened | 4.6 | 4.1 | 1.1 | generated turnaround videos of a character: nearly all of Maximum's quality in half its time |
+| Quick look | 5,000 steps at 1280 px, colours of degree 1 | 3.4 | 0.9 | 3.8 | checking in a minute that a video reconstructs |
+| Fast | 7,000 steps | 4.0 | 1.7 | 2.4 | trying many videos |
+| Light | 15,000 steps, 200,000 Gaussians at most | 4.3 | 3.0 | 1.4 | a headset, a phone or a web page: half the file (29 MB for 56) |
+| Maximum | 30,000 steps | 4.8 | 8.5 | 0.6 | a final version: the crispest, the likeness the same |
+| Filmed video | the sharpest frame of each stretch, no sharpening | not measured | | | footage from a camera, whose noise sharpening would raise |
+
+What is behind the stars, on the fish character (PSNR, fine contrast):
+Quick look 26.02 dB, 0.91; Fast 26.67 dB, 0.90; Light 26.93 dB, 0.90; AI
+turnaround 27.07 dB, 0.94; Maximum 27.15 dB, 0.97. The blue character, run
+for three of them, agrees: Quick look 26.25 dB, 0.96 in 0.9 minutes; Fast
+27.36 dB, 0.89 in 2.1; AI turnaround 27.46 dB, 0.95 in 4.7. A Quick look's
+fine contrast is partly the grain of a training that has not settled, which
+is why its likeness counts against it. Twice the steps of the default buy
+0.08 dB, less than two trainings differ by, and a little more crispness;
+frames at twice the size and three times the Gaussians bought nothing
+(test 35).
+
+**AI turnaround is the default**: 220 frames spread evenly, poses with a
+window of 20, 15,000 steps, spherical harmonics of degree 2, 1920 pixels,
+SSIM loss 0.2, and on a gsplat host MCMC, refined cameras and the frames
+sharpened by 100% (*Sharpen the frames*: Normal). Choosing a preset sets
+those three host options with it, and changing one of them by hand shows
+the preset as custom. On a page that a gsplat host serves, the cutout and
+the poses run on the host as well. A browser that had chosen a preset of
+an older version keeps it under its new name (Tested recipe → AI
+turnaround, Preview → Quick look, Quality → Maximum) and takes the
+preset's host options once; a sharpening strength chosen by hand stays.
+In the browser, with Brush, the same settings train slower and without
+the sharpening, and the numbers on the cards are not the browser's.
 
 **Frames** is how many frames SHARP runs on (4 to 16; eight and sixteen were
 tested, and sixteen was no better: test 20),
@@ -434,7 +466,8 @@ step, like the app's Brush. What it does for the result:
   with SHARP's Gaussians trains back to the trained splat alone, its extra
   detail gone within 500 steps.
 - **Sharpen the frames** (under **Train on**: Off, Light, Normal, Strong;
-  off by default; `--sharpen 50`, `100`, `150` on the trainer). The training
+  Normal with every preset but *Filmed video*; `--sharpen 50`, `100`, `150`
+  on the trainer, where it is off unless asked for). The training
   frames are sharpened in memory before the first step: an unsharp mask of
   one pixel, by that many percent, a cutout's matte left as it is and its
   edge given no rim. Held-out frames are not sharpened, so the scores stay
@@ -842,7 +875,7 @@ one Chrome per GPU:
 
 ```bash
 WEB_FS_ANY=1 pnpm web:dev &               # the app, with access to local files
-node scripts/host-batch.mjs ~/orbits/*.mp4 --out ~/splats -- --preset balanced --mask sam2
+node scripts/host-batch.mjs ~/orbits/*.mp4 --out ~/splats -- --preset turnaround --mask sam2
 ```
 
 Each video's project (frames, poses, `splat.ply`) lands in

@@ -1,8 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { fileUrl, type ImageSet, type MaskOptions, type MaskSource, type MaskSourceOf, type PoseCheckMode, type PoseEstimator, type Settings, type Stage, type SubjectPrompt, type TrainHost, type VideoInfo } from "../lib/api";
 import { promptInTrim } from "../lib/prompt";
-import { PRESETS, REDUCE_HAZE_WEIGHT, type PresetId } from "../lib/presets";
-import { SHARP_OFF_OVERALL } from "../lib/sharp";
+import { DEFAULT_PRESET, PRESET_MEASURED_ON, PRESETS, REDUCE_HAZE_WEIGHT, presetQuality, presetValue, type PresetId } from "../lib/presets";
 import { Field, NumField, Segmented, Toggle } from "./fields";
 import { TrainHostFields } from "./TrainHostFields";
 import { VideoPlayer } from "./VideoPlayer";
@@ -289,12 +288,20 @@ export function Sidebar(p: Props) {
                 disabled={settingsLocked}
                 onClick={() => p.onPreset(pr.id)}
               >
-                <span className="preset-label">{t.presets[pr.id].label}</span>
+                <span className="preset-label">
+                  {t.presets[pr.id].label}
+                  {pr.id === DEFAULT_PRESET && <span className="badge">{ts.presetDefault}</span>}
+                </span>
                 <span className="preset-hint">{t.presets[pr.id].hint}</span>
-                {pr.id === "tested" && (
-                  <span className="preset-rating" title={ts.presetRating(SHARP_OFF_OVERALL)}>
-                    ★ {SHARP_OFF_OVERALL.toFixed(1)} / 5
+                <span className="preset-hint">{t.presets[pr.id].best}</span>
+                {pr.measured ? (
+                  <span className="preset-rating" title={ts.presetRating(pr.measured, PRESET_MEASURED_ON)}>
+                    <span>{ts.presetQuality(presetQuality(pr.measured))}</span>
+                    <span>{ts.presetMinutes(pr.measured.minutes)}</span>
+                    <span>{ts.presetValue(presetValue(pr.measured))}</span>
                   </span>
+                ) : (
+                  <span className="preset-rating unmeasured">{ts.presetNotMeasured}</span>
                 )}
               </button>
             ))}

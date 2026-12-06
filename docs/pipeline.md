@@ -12,7 +12,7 @@ WebGPU, OPFS, the Brush patches, the SfM) is in [web.md](web.md).
 | Circular matching | Each frame is matched with its neighbours, wrapping around to close the loop, plus long jumps (16/32). Much cheaper than exhaustive matching and needs no vocab tree. |
 | Orbit-aware SfM | Our own incremental SfM knows the frames come in order around a subject: it closes the orbit, merges tracks without conflicts on repetitive textures, and infers poses for frames it can't register. On a synthetic orbit with known poses it was more accurate than COLMAP (0.27% vs 0.73% of the radius). |
 | Brush on WebGPU | GPU training without CUDA. It exports snapshots that the viewer (Spark/three.js) reloads live; the viewer only renders when something changes, so it doesn't compete with training for the GPU. |
-| SSIM loss off in Preview and Balanced | With the pinned Brush it costs about 10% more time per step and adds detail; the Quality preset keeps it. (With Brush 0.3 it tripled the cost of each step, which is why it was left out at first.) |
+| SSIM loss on in every preset | With the pinned Brush it costs about 10% more time per step and adds detail. (With Brush 0.3 it tripled the cost of each step, which is why the faster presets left it out at first.) |
 | Viewer angle lock | The camera orbit is limited to the range of heights the video covered (+20°), where there is data. |
 | PSNR on held-out frames | Measures the video's 3D consistency: below ~25 dB, an AI video is probably not geometrically coherent. |
 

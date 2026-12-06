@@ -57,10 +57,36 @@ export const ptBR = {
   },
 
   presets: {
-    preview: { label: "Prévia", hint: "Confere rápido se o vídeo reconstrói" },
-    tested: { label: "Receita testada", hint: "Os ajustes de todos os testes do relatório: 220 frames, 15k passos, perda SSIM" },
-    balanced: { label: "Equilibrado", hint: "Bom ponto de partida para a maioria dos vídeos" },
-    quality: { label: "Qualidade", hint: "Mais frames, 30k passos e perda SSIM; bem mais lento" },
+    turnaround: {
+      label: "Giro de IA",
+      hint: "220 frames, 15k passos, frames com nitidez: a receita em que todos os testes chegaram",
+      best: "Ideal para: vídeos gerados de um personagem girando. Quase toda a qualidade do Máximo na metade do tempo",
+    },
+    quick: {
+      label: "Olhada rápida",
+      hint: "5k passos a 1280 px",
+      best: "Ideal para: conferir em um minuto que um vídeo reconstrói. Cerca de 1 dB menos parecido com o vídeo, mais grosseiro fora da órbita",
+    },
+    fast: {
+      label: "Rápido",
+      hint: "7k passos em tamanho cheio",
+      best: "Ideal para: testar muitos vídeos. Quase toda a semelhança em menos de dois minutos, um pouco menos nítido",
+    },
+    light: {
+      label: "Leve",
+      hint: "15k passos, metade das gaussianas (200k)",
+      best: "Ideal para: um headset, um celular ou uma página web. Metade do arquivo, quase a mesma semelhança, um pouco menos nítido",
+    },
+    max: {
+      label: "Máximo",
+      hint: "30k passos: o dobro do treino do Giro de IA",
+      best: "Ideal para: uma versão final. O mais nítido; a semelhança é a mesma, a espera o dobro",
+    },
+    filmed: {
+      label: "Vídeo filmado",
+      hint: "O frame mais nítido de cada trecho, sem nitidez extra",
+      best: "Ideal para: gravações de câmera, cujo ruído subiria com a nitidez",
+    },
   },
 
   sidebar: {
@@ -116,7 +142,13 @@ export const ptBR = {
     pickVideoFirst: "Escolha um vídeo ou imagens primeiro",
     quality: "Qualidade",
     custom: "personalizado",
-    presetRating: (score: number) => `Nota ${score.toFixed(1)} de 5 no geral nos testes, para o splat que ele treina sozinho: limpo de todos os lados, um pouco macio`,
+    presetDefault: "padrão",
+    presetQuality: (stars: number) => `★ ${stars.toFixed(1)} qualidade`,
+    presetMinutes: (minutes: number) => `${minutes < 10 ? minutes.toFixed(1) : Math.round(minutes)} min`,
+    presetValue: (perMinute: number) => `${perMinute.toFixed(1)} ★/min`,
+    presetNotMeasured: "ainda não medido",
+    presetRating: (m: { psnr: number; fine: number; minutes: number }, gpu: string) =>
+      `Medido em um vídeo gerado de um personagem girando (o personagem peixe, testes 37 e 39): ${m.psnr.toFixed(1)} dB contra frames deixados fora do treino, ${Math.round(100 * m.fine)}% do contraste fino dos frames, ${m.minutes.toFixed(1)} minutos de treino em uma ${gpu}. Qualidade: 5 × o contraste fino mantido, menos um ponto para cada dB atrás do melhor preset. ★/min: essa qualidade para cada minuto de treino`,
     advanced: "Parâmetros avançados",
     frames: "Frames",
     maxSide: "Lado máx.",

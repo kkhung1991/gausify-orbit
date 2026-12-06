@@ -24,7 +24,7 @@
 // - profile: CPU profile of a few seconds of training (after step 100).
 //            Use `pnpm web:wasm --profiling` to get WASM function names.
 //
-// Settings (starting from the Preview preset): --preset preview|balanced|quality,
+// Settings (starting from the Quick look preset): --preset quick|turnaround|max|filmed,
 // --estimator akaze|colmap (camera estimator), --pose-check off|auto|always (pose
 // check after the poses; default off here), --frames N, --steps N, --max-res N, --flat (flat orbit), --fill (use all
 // frames; with &sfmDrop=0,20,… in the URL, simulates lost cameras),
@@ -50,7 +50,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_CHROMA } from "../../src/lib/api.ts";
-import { presetById, REDUCE_HAZE_WEIGHT } from "../../src/lib/presets.ts";
+import { LEGACY_PRESETS, presetById, REDUCE_HAZE_WEIGHT } from "../../src/lib/presets.ts";
 import { detectGpus, pinEnv } from "../../host/gpus.mjs";
 
 const [mode, url, ...rest] = process.argv.slice(2);
@@ -195,7 +195,9 @@ const fail = (msg) => {
 };
 
 // Settings stored by the UI (origin localStorage), written before opening.
-const settings = structuredClone(presetById(opt("preset", "preview")).settings);
+// The names of the presets before test 39 (preview, tested, quality) still work.
+const presetName = opt("preset", "quick");
+const settings = structuredClone(presetById(LEGACY_PRESETS[presetName] ?? presetName).settings);
 if (opt("frames")) settings.frames.targetFrames = Number(opt("frames"));
 if (opt("steps")) settings.train.totalSteps = Number(opt("steps"));
 if (opt("max-res")) settings.train.maxResolution = Number(opt("max-res"));

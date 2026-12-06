@@ -6,7 +6,7 @@ import { GSPLAT_SHARPEN, GSPLAT_STRATEGIES, TRAIN_BACKENDS, type GsplatStrategy,
 
 const STORE_KEY = "splatforge.trainHost.v1";
 
-export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, gsplatSharpen: 0, hostStages: false };
+export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, gsplatSharpen: 100, hostStages: false };
 
 export function parseTrainHost(raw: unknown): TrainHost {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<TrainHost>;
@@ -17,7 +17,7 @@ export function parseTrainHost(raw: unknown): TrainHost {
     gpu: typeof r.gpu === "number" && Number.isInteger(r.gpu) && r.gpu >= 0 ? r.gpu : "auto",
     gsplatStrategy: GSPLAT_STRATEGIES.includes(r.gsplatStrategy!) ? r.gsplatStrategy! : "mcmc",
     gsplatRefineCameras: r.gsplatRefineCameras !== false,
-    gsplatSharpen: GSPLAT_SHARPEN.includes(r.gsplatSharpen!) ? r.gsplatSharpen! : 0,
+    gsplatSharpen: GSPLAT_SHARPEN.includes(r.gsplatSharpen!) ? r.gsplatSharpen! : DEFAULT_TRAIN_HOST.gsplatSharpen,
     hostStages: r.hostStages === true,
   };
 }
