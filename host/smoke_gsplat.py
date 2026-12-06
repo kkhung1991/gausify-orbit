@@ -366,7 +366,10 @@ def main():
                 for entry in refined:
                     original = next(o for (o, _), v in zip(originals, views) if v["name"] == entry["name"])
                     turned.append(np.degrees(np.arccos(np.clip((np.trace(R_from_q(entry["q"]) @ original[:3, :3].T) - 1) / 2, -1, 1))))
-                check(len(refined) == len(views) - len(views[::6]) and all(abs(np.linalg.norm(e["q"]) - 1) < 1e-6 for e in refined), f"refined cameras written for the {len(refined)} training views")
+                trained_on = [e for e in refined if not e.get("fitted")]
+                check(len(trained_on) == len(views) - len(views[::6]) and all(abs(np.linalg.norm(e["q"]) - 1) < 1e-6 for e in refined), f"refined cameras written for the {len(trained_on)} training views")
+                held_names = {v["name"] for v in views[::6]}
+                check(len(refined) > len(trained_on) and all(e["name"] in held_names for e in refined if e.get("fitted")), f"and the fitted cameras of {len(refined) - len(trained_on)} of the {len(held_names)} held-out views")
                 check(0 < max(turned) < 5, f"each a small step from the dataset's (up to {max(turned):.2f}°)")
             else:
                 check(not os.path.exists(refined_path), "no cameras written when they weren't refined")

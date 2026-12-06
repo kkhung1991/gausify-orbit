@@ -940,6 +940,7 @@ def train(args, rasterize=None, device="cuda"):
             return fit_similarity(refined, [centre_of(v["w2c"]) for v in train_views])
 
     eval_fix = {}  # per held-out view, the correction its last fit found
+    eval_fitted = {}  # and the camera itself, in the frame the splat trains in
     fit_eval = bool(apply_pose) or args.eval_fit
 
     def evaluate(step):
@@ -983,6 +984,7 @@ def train(args, rasterize=None, device="cuda"):
                     if psnr_of(refit) >= posed[-1]:
                         out = refit
                         eval_fix[i] = fitted @ torch.linalg.inv(w2c)
+                        eval_fitted[i] = fitted.detach()
             psnrs.append(psnr_of(out))
             with torch.no_grad():
                 ssims.append(float(ssim(out.clamp(0, 1).permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])))
@@ -1173,9 +1175,15 @@ def train(args, rasterize=None, device="cuda"):
         moved = drift()
         with torch.no_grad():
             cameras = [(v["name"], dataset_pose(apply_pose(v["w2c"], v["index"]).cpu().numpy(), moved, centre, world_scale)) for v in train_views]
+            # The held-out cameras too, as they were fitted to the splat for
+            # the last score ("fitted"): left where they were posed they
+            # are the only ones the splat does not line up with, and a mesh
+            # that carves by every camera's mask loses a side to them.
+            held = [(eval_views[i]["name"], dataset_pose(w2c.cpu().numpy(), moved, centre, world_scale)) for i, w2c in sorted(eval_fitted.items())]
+        entry = lambda name, q, t, **more: {"name": name, "q": [float(x) for x in q], "t": [float(x) for x in t], **more}
         path = os.path.join(args.out, "cameras_refined.json")
         with open(path + ".tmp", "w") as f:
-            json.dump({"images": [{"name": name, "q": [float(x) for x in q], "t": [float(x) for x in t]} for name, (q, t) in cameras]}, f)
+            json.dump({"images": [entry(name, q, t) for name, (q, t) in cameras] + [entry(name, q, t, fitted=True) for name, (q, t) in held]}, f)
         os.replace(path + ".tmp", path)
     total = int(params["means"].shape[0])
     if written < total:
