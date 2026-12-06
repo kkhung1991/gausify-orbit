@@ -4,17 +4,23 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Open
 
-- **The patches of several frames.** On four more subjects (tests 27 to
-  30) eight frames all round were worse than the trained splat alone: SHARP
-  on 5 to 9% of the surface, in patches with ragged edges. The front-facing
-  rule measures from the middle of the subject's box, which leaves each
-  frame a patch at the cameras' height. `--around` measures it round the
-  turntable's axis only, a strip top to bottom for each frame: a setting,
-  in no preset, first run in test 31. If it does not cure the edges: All
-  round stays behind Front and Off in the app's ratings, as it is now.
+- **The patches of several frames.** On five more subjects (tests 27 to
+  31) eight frames all round were worse than the trained splat alone: SHARP
+  on 1 to 9% of the surface, in patches with ragged edges. `--around` (a
+  strip top to bottom for each frame instead of a patch at the cameras'
+  height) was run once, on the green creature (test 31): four times the
+  coverage (3% for 0.8%), and what it added was ragged speckle, because the
+  strips are SHARP's surface seen at a slant. It stays a setting, in no
+  preset. More of SHARP is not the cure; the edges of what there is are the
+  problem. To try next, if at all: SHARP only where it measurably beats the
+  trained splat (compare both against the frame, keep the winner a patch).
+  All round stays behind Front and Off in the app's ratings, as it is now.
 - **When SHARP is worth it at all.** One frame helped where the trained
-  splat was soft (24.5 dB) and not where it was sharp (25.7 dB and up). A
-  rule of thumb, from five subjects: to check with a score.
+  splat was soft and the subject has fine texture (fur, cloth: 24.5 dB),
+  not where it was sharp (25.7 dB and up), and not on a smooth glossy
+  figure although its trained splat was the softest (the green creature,
+  22.9 dB): softness alone does not predict it. From six subjects: to check
+  with a score.
 - **The mottling where SHARP thins out.** `--even` (test 26) sets the
   band's tone right (7% dark to 3% from straight behind) and leaves pale,
   mottled patches and flecks at the upper edge of SHARP's layer, where its
@@ -37,6 +43,8 @@ Things decided to come back to, so they are not forgotten. Newest first.
   recipe*), with an overall score (4.1 of 5 for the trained splat alone;
   the SHARP panel and the PDF print one for each choice), the user's
   request. The private Space builds from it, with SHARP in the image.
+- 2026-12-06 · a sixth subject, the green creature, and the first run of
+  `--around` (test 31): a negative result for the setting.
 - 2026-12-06 · four more subjects through the whole recipe (tests 27 to 30,
   the user's videos): a brown dragon bust, a grey dragon head, a blue
   character, a fish character. The grey dragon's smooth skin needed a second

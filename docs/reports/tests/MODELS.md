@@ -18,7 +18,7 @@ Everything with SHARP in it (B, C, E, F, G, H) is for research use only: SHARP's
 | The same with the back of the helmet evened out | **I1** or **I2** | H1 with `--even 36` (test 26): the dark band on the back is gone in tone, turned and tilted it is the most even; close up, pale mottling where SHARP's layer ends. Try both beside H1. |
 | The same without shine | **G1** | Eight frames, front-facing 0.9 (test 20). As H1, with a darker band on the back of the helmet. |
 | Nothing wrong anywhere | **A1** | The 360° splat alone: softer, and no flaw of the fusion. |
-| A subject other than the fox | **J**: its trained splat, or its `shell-one-frame.ply` | On four more subjects (tests 27 to 30) eight frames all round were worse than the trained splat alone. One frame helped where the trained splat was soft (the grey dragon, the blue character) and not where it was sharp already (the brown dragon, the fish character). |
+| A subject other than the fox | **J**: its trained splat, or its `shell-one-frame.ply` | On five more subjects (tests 27 to 31) eight frames all round were worse than the trained splat alone. One frame helped where the trained splat was soft and the subject has fine texture (the grey dragon, the blue character), and not where it was sharp already (the brown dragon, the fish character) or the subject is smooth (the green creature). |
 
 ## A · The 360° splat alone (no SHARP)
 
@@ -112,7 +112,7 @@ In `run26/` of the same bucket, not copied to `models/`.
 | I5 | `run26/even-36-facing-0.7.ply` | 122 MB | At front-facing 0.7: SHARP on twice the surface, the pale scuffs stay. |
 | I6 | `run26/which-frame.ply` | 34 MB | The SHARP layer of I1 alone, one flat colour a frame. |
 
-## J · Other subjects (tests 27 to 30)
+## J · Other subjects (tests 27 to 31)
 
 One folder a subject in the same bucket, not copied to `models/`. Each holds
 the same files: `train/splat_15000.ply` (the trained splat alone),
@@ -128,6 +128,7 @@ cameras) and `sheets-*/` (the pictures).
 | J2 | `run27-grey/` | Grey dragon head (test 27) | `shell-one-frame.ply` (69 MB): the fur and the eyes are back on the face; the trained splat (47 MB) is soft. |
 | J3 | `run29-blue/` | Blue character, whole figure (test 29) | `shell-one-frame.ply` (71 MB): cloth, skin and face sharper from the front; the trained splat is 48 MB. |
 | J4 | `run30-fish/` | Fish character, whole figure (test 30) | `train/splat_15000.ply` (51 MB): already sharp; one frame smears 20° round. |
+| J5 | `run31-green/` | Green creature, whole figure (test 31) | `train/splat_15000.ply`: the cleanest; a smooth figure gives SHARP little to add. Also here: `shine-around.ply` (40 MB), the first run of `--around`: four times the coverage, as ragged speckle. |
 
 `run21/` (the cross-fade and the full middle) and `run23/` (the second tone
 match, four widths) hold the cures that did not work; `run23/pred/` has

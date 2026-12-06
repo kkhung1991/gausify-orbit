@@ -137,16 +137,16 @@ export function sharpRating(d: SharpDetail): SharpRating {
   let scores: Record<SharpCategory, number>;
   if (!many) {
     // One frame as a shell: the sharpest from its own camera and no joins
-    // (test 11). On five subjects: held to 40° round on two (tests 27, 29),
+    // (test 11). On six subjects: held to 40° round on two (tests 27, 29),
     // pale patches at 40° on the fox, smears at 20° on knitted cloth (test
     // 30), and the brown dragon's eye tore (test 28).
     scores = { detail: 5, coverage: 2, clean: 3, turned: 3, tone: 3, speed: 5 };
     risks.push("oneSide", "eye");
   } else {
     // Front-facing 0.9 leaves SHARP on 16% of the fox's surface with eight
-    // frames and 20% with sixteen, and on 5 to 9% of four other subjects,
+    // frames and 20% with sixteen, and on 1 to 9% of five other subjects,
     // in patches with ragged edges that looked worse than the trained splat
-    // alone (tests 27 to 30); 0.7 on 34% of the fox and no rule on 58%, with
+    // alone (tests 27 to 31); 0.7 on 34% of the fox and no rule on 58%, with
     // pale patches and flecks (tests 18, 20).
     const strict = s.facing >= 0.85;
     const loose = s.facing < 0.6;
