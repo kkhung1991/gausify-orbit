@@ -51,6 +51,7 @@ export const enUS: Messages = {
   },
 
   presets: {
+    tested: { label: "Tested recipe", hint: "The settings of every test in the research report: 220 frames, 15k steps, SSIM loss" },
     preview: { label: "Preview", hint: "Quickly checks whether the video reconstructs" },
     balanced: { label: "Balanced", hint: "A good starting point for most videos" },
     quality: { label: "Quality", hint: "More frames, 30k steps and SSIM loss; much slower" },
@@ -109,6 +110,7 @@ export const enUS: Messages = {
     pickVideoFirst: "Choose a video or images first",
     quality: "Quality",
     custom: "custom",
+    presetRating: (score: number) => `Rated ${score.toFixed(1)} of 5 overall in the tests, for the splat it trains by itself: clean from every side, a little soft`,
     advanced: "Advanced settings",
     frames: "Frames",
     maxSide: "Max side",
@@ -362,6 +364,7 @@ export const enUS: Messages = {
     sharpRatingTested: "these settings were run in the tests",
     sharpRatingWorkedOut: "these exact settings were not run: worked out from the nearest ones",
     sharpRatingOff: "ring: the trained splat by itself",
+    sharpOverall: (score: number, off: number) => `Overall ${score.toFixed(1)} of 5 · the trained splat by itself: ${off.toFixed(1)}`,
     sharpRisks: "What can go wrong",
     sharpCategories: {
       detail: ["Fine detail", "where SHARP lies; 2 is the trained splat's own, 5 is SHARP from its own camera"],

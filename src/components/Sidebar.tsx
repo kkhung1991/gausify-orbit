@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { fileUrl, type ImageSet, type MaskOptions, type MaskSource, type MaskSourceOf, type PoseCheckMode, type PoseEstimator, type Settings, type Stage, type SubjectPrompt, type TrainHost, type VideoInfo } from "../lib/api";
 import { promptInTrim } from "../lib/prompt";
 import { PRESETS, REDUCE_HAZE_WEIGHT, type PresetId } from "../lib/presets";
+import { SHARP_OFF_OVERALL } from "../lib/sharp";
 import { Field, NumField, Segmented, Toggle } from "./fields";
 import { TrainHostFields } from "./TrainHostFields";
 import { VideoPlayer } from "./VideoPlayer";
@@ -290,6 +291,11 @@ export function Sidebar(p: Props) {
               >
                 <span className="preset-label">{t.presets[pr.id].label}</span>
                 <span className="preset-hint">{t.presets[pr.id].hint}</span>
+                {pr.id === "tested" && (
+                  <span className="preset-rating" title={ts.presetRating(SHARP_OFF_OVERALL)}>
+                    ★ {SHARP_OFF_OVERALL.toFixed(1)} / 5
+                  </span>
+                )}
               </button>
             ))}
           </div>

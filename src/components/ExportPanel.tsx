@@ -6,7 +6,7 @@ import { Field, NumField, Segmented, Select, Toggle } from "./fields";
 import { SharePanel } from "./SharePanel";
 import { savedShare, shareKey } from "../lib/share";
 import type { BulkExport } from "../lib/batch";
-import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, SHARP_OFF, sharpChanged, sharpRating, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
+import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, SHARP_OFF, SHARP_OFF_OVERALL, sharpChanged, sharpRating, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
 import { useI18n } from "../i18n";
 
 const STORE_KEY = "splatforge.export.v1";
@@ -238,6 +238,9 @@ export function ExportPanel(p: Props) {
                       <strong>{te.sharpRating}</strong>
                       <span>{rating.tested ? te.sharpRatingTested : te.sharpRatingWorkedOut}</span>
                     </div>
+                    <p className="sharp-overall" data-level={rating.overall >= SHARP_OFF_OVERALL ? "high" : rating.overall >= 3.5 ? "mid" : "low"}>
+                      {te.sharpOverall(rating.overall, SHARP_OFF_OVERALL)}
+                    </p>
                     <dl>
                       {SHARP_CATEGORIES.map((key) => (
                         <div key={key} title={te.sharpCategories[key][1]}>

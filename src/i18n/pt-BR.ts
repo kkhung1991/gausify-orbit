@@ -58,6 +58,7 @@ export const ptBR = {
 
   presets: {
     preview: { label: "Prévia", hint: "Confere rápido se o vídeo reconstrói" },
+    tested: { label: "Receita testada", hint: "Os ajustes de todos os testes do relatório: 220 frames, 15k passos, perda SSIM" },
     balanced: { label: "Equilibrado", hint: "Bom ponto de partida para a maioria dos vídeos" },
     quality: { label: "Qualidade", hint: "Mais frames, 30k passos e perda SSIM; bem mais lento" },
   },
@@ -115,6 +116,7 @@ export const ptBR = {
     pickVideoFirst: "Escolha um vídeo ou imagens primeiro",
     quality: "Qualidade",
     custom: "personalizado",
+    presetRating: (score: number) => `Nota ${score.toFixed(1)} de 5 no geral nos testes, para o splat que ele treina sozinho: limpo de todos os lados, um pouco macio`,
     advanced: "Parâmetros avançados",
     frames: "Frames",
     maxSide: "Lado máx.",
@@ -370,6 +372,7 @@ export const ptBR = {
     sharpRatingTested: "estes ajustes foram executados nos testes",
     sharpRatingWorkedOut: "estes ajustes exatos não foram executados: deduzidos dos mais próximos",
     sharpRatingOff: "anel: o splat treinado sozinho",
+    sharpOverall: (score: number, off: number) => `Geral ${score.toFixed(1)} de 5 · o splat treinado sozinho: ${off.toFixed(1)}`,
     sharpRisks: "O que pode dar errado",
     sharpCategories: {
       detail: ["Detalhe fino", "onde o SHARP está; 2 é o do splat treinado, 5 é o SHARP da própria câmera"],

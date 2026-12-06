@@ -12,7 +12,7 @@ import type { TrainHost, TrainOptions } from "../src/lib/api.ts";
 import { defaultTrainHost, parseRefinedPoses, parseTrainHost, TrainHostClient, TrainHostError, type HostEvent } from "../src/lib/trainhost.ts";
 import type { TrainEvents } from "../web/src/brush.ts";
 import { cutoutRemote, hostStages, meshRemote, posesRemote, sharpRemote } from "../web/src/host/remote-stages.ts";
-import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_OFF, SHARP_PRESETS, sharpChanged, sharpRating, sharpSettings, sharpTag } from "../src/lib/sharp.ts";
+import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_OFF, SHARP_OFF_OVERALL, SHARP_PRESETS, sharpChanged, sharpOverall, sharpRating, sharpSettings, sharpTag } from "../src/lib/sharp.ts";
 import { joined, syncFiles, trainRemote, type DatasetFiles, type HostSession } from "../web/src/host/remote-train.ts";
 import { writeMeshGlb } from "../web/src/mesh/glb.ts";
 import { readMeshPly } from "../web/src/mesh/ply.ts";
@@ -748,6 +748,9 @@ test("the app a host serves starts out training on that host", async () => {
     g.location = { origin };
     try {
       assert.deepEqual(defaultTrainHost(), { backend: "brush", url: origin, token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false });
+      // A gsplat host's page also hands it the cutout and the poses: the recipe of the tests behind the default preset.
+      g.__GAUSIFY_HOST__ = { backend: "gsplat" };
+      assert.deepEqual([defaultTrainHost().backend, defaultTrainHost().hostStages], ["gsplat", true]);
       g.__GAUSIFY_HOST__ = { backend: "quantum" };
       assert.equal(defaultTrainHost().backend, "browser");
     } finally {
@@ -781,9 +784,9 @@ test("a job nobody follows is cancelled", async () => {
 test("SHARP's predicted rating follows the preset, the frames and the advanced settings", () => {
   const rate = (choice: keyof typeof SHARP_CHOICES, more: Partial<Parameters<typeof sharpRating>[0]> = {}) => sharpRating({ ...SHARP_CHOICES[choice], frontFrame: 1, settings: {}, ...more });
   // The three choices as the tests found them.
-  assert.deepEqual(rate("front"), { scores: { detail: 5, coverage: 2, clean: 3, turned: 3, tone: 3, speed: 5 }, risks: ["oneSide", "eye", "subject"], tested: true });
-  assert.deepEqual(rate("round"), { scores: { detail: 3, coverage: 2, clean: 2, turned: 4, tone: 4, speed: 3 }, risks: ["belt", "ragged", "subject"], tested: true });
-  assert.deepEqual(rate("frontFirst"), { scores: { detail: 3, coverage: 2, clean: 2, turned: 3, tone: 4, speed: 3 }, risks: ["belt", "ragged", "turns", "subject"], tested: true });
+  assert.deepEqual(rate("front"), { scores: { detail: 5, coverage: 2, clean: 3, turned: 3, tone: 3, speed: 5 }, overall: 3.6, risks: ["oneSide", "eye", "subject"], tested: true });
+  assert.deepEqual(rate("round"), { scores: { detail: 3, coverage: 2, clean: 2, turned: 4, tone: 4, speed: 3 }, overall: 3.1, risks: ["belt", "ragged", "subject"], tested: true });
+  assert.deepEqual(rate("frontFirst"), { scores: { detail: 3, coverage: 2, clean: 2, turned: 3, tone: 4, speed: 3 }, overall: 2.9, risks: ["belt", "ragged", "turns", "subject"], tested: true });
   // Sixteen frames were run too: slower, and said so.
   assert.deepEqual([rate("round", { frames: 16 }).tested, rate("round", { frames: 16 }).scores.speed, rate("round", { frames: 16 }).risks.includes("slow")], [true, 2, true]);
   assert.equal(rate("round", { frames: 12 }).tested, false);
@@ -798,4 +801,6 @@ test("SHARP's predicted rating follows the preset, the frames and the advanced s
   assert.deepEqual(rate("round", { settings: { facing: 0.9 } }), rate("round"));
   // The trained splat by itself is what every choice is up against.
   assert.deepEqual(Object.keys(SHARP_OFF), [...SHARP_CATEGORIES]);
+  // One number a choice: the trained splat by itself is what the default preset makes, and the bar.
+  assert.deepEqual([SHARP_OFF_OVERALL, sharpOverall({ detail: 5, coverage: 1, clean: 5, turned: 5, tone: 5, speed: 1 })], [4.1, 5]);
 });

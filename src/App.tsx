@@ -27,7 +27,7 @@ import { groupSources, VIDEO_EXT } from "./lib/sources";
 import { fmtDuration } from "./lib/format";
 import { revealLabel, stageBlurbs } from "./lib/platform";
 import { ToolsSetup } from "./components/ToolsSetup";
-import { PRESETS, presetById, type PresetId } from "./lib/presets";
+import { DEFAULT_PRESET, PRESETS, presetById, type PresetId } from "./lib/presets";
 import { Sidebar } from "./components/Sidebar";
 import { BatchSelector } from "./components/BatchSelector";
 import { Viewer, type ViewerHandle, type ViewState } from "./components/Viewer";
@@ -129,7 +129,7 @@ function loadStored(): { preset: PresetId | "custom"; settings: Settings } {
   } catch {
     /* storage unavailable: use the default */
   }
-  return { preset: "balanced", settings: presetById("balanced").settings };
+  return { preset: DEFAULT_PRESET, settings: presetById(DEFAULT_PRESET).settings };
 }
 
 /** UI settings stored in the project package (.gorbit). */

@@ -802,6 +802,12 @@ body.resizing canvas {
   color: var(--muted);
 }
 
+.preset-rating {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
 /* What to expect of a SHARP choice: a score in each category, and what can go wrong. */
 .sharp-rating {
   margin-top: 10px;
@@ -829,6 +835,19 @@ body.resizing canvas {
 .sharp-rating-head span {
   font-size: 11px;
   color: var(--muted);
+}
+.sharp-overall {
+  margin: 6px 0 0;
+  font-weight: 600;
+}
+.sharp-overall[data-level="high"] {
+  color: var(--good);
+}
+.sharp-overall[data-level="mid"] {
+  color: var(--warn);
+}
+.sharp-overall[data-level="low"] {
+  color: var(--bad);
 }
 .sharp-rating dl {
   margin: 8px 0 0;

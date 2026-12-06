@@ -275,6 +275,18 @@ are a reading of the tests on five subjects, not a measurement of the video
 at hand, and the panel says when the exact settings were never run. The
 research PDF prints the same table.
 
+**The default quality preset is the tests' own**: *Tested recipe* (220
+frames spread evenly, poses with a window of 20, 15,000 steps, spherical
+harmonics of degree 2, up to 3 million Gaussians at 1920 pixels, SSIM loss
+0.2), and on a page that a gsplat host serves the cutout and the poses run
+on the host as well, with MCMC and refined cameras: what every test of
+`docs/reports/tests` trained with. Its star is the **overall** score of the
+splat it trains by itself, 4.1 of 5: fine detail, clean edges and turned
+and tilted views counted twice, tone once (`sharpOverall`). The SHARP panel
+prints the same number for the choice at hand beside it, so a choice that
+scores under the trained splat alone says so. A browser that already chose
+a preset keeps it.
+
 **Frames** is how many frames SHARP runs on (4 to 16; eight and sixteen were
 tested, and sixteen was no better: test 20),
 **Front frame** the number of the frame that shows the subject's front,

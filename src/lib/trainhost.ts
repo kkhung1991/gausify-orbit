@@ -28,7 +28,10 @@ export function defaultTrainHost(): TrainHost {
   const served = (globalThis as { __GAUSIFY_HOST__?: { backend?: unknown } }).__GAUSIFY_HOST__;
   const origin = (globalThis as { location?: { origin?: string } }).location?.origin;
   if (!served || !origin || !TRAIN_BACKENDS.includes(served.backend as TrainHost["backend"])) return DEFAULT_TRAIN_HOST;
-  return { ...DEFAULT_TRAIN_HOST, backend: served.backend as TrainHost["backend"], url: origin };
+  // On a gsplat host's own page the cutout and the poses run there too, as in
+  // the tests the default preset comes from (src/lib/presets.ts); the app
+  // falls back to the browser for a stage the host says it cannot run.
+  return { ...DEFAULT_TRAIN_HOST, backend: served.backend as TrainHost["backend"], url: origin, hostStages: served.backend === "gsplat" };
 }
 
 export function loadTrainHost(): TrainHost {

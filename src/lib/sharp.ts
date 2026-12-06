@@ -109,6 +109,8 @@ export type SharpRisk = "oneSide" | "eye" | "belt" | "ragged" | "scraps" | "seam
 export interface SharpRating {
   /** 1 (poor) to 5 (as good as it gets here) in each category. */
   scores: Record<SharpCategory, number>;
+  /** `sharpOverall` of the scores. */
+  overall: number;
   risks: SharpRisk[];
   /** These very settings were run in a test; otherwise the scores are worked out from the nearest ones. */
   tested: boolean;
@@ -116,6 +118,17 @@ export interface SharpRating {
 
 /** The trained splat by itself on the same scale: what a choice is up against. Coverage 0: no SHARP anywhere. */
 export const SHARP_OFF: Record<SharpCategory, number> = { detail: 2, coverage: 0, clean: 5, turned: 5, tone: 5, speed: 5 };
+
+/** One number for a row of scores, 1 to 5 with a decimal: what the result
+ *  looks like (fine detail, clean edges, turned and tilted views twice each,
+ *  tone once). Coverage and speed describe the choice, not the picture, and
+ *  stay out. */
+export function sharpOverall(scores: Record<SharpCategory, number>): number {
+  return Math.round(((2 * scores.detail + 2 * scores.clean + 2 * scores.turned + scores.tone) / 7) * 10) / 10;
+}
+
+/** The trained splat by itself: what the default preset makes with SHARP off. */
+export const SHARP_OFF_OVERALL = sharpOverall(SHARP_OFF);
 
 export function sharpRating(d: SharpDetail): SharpRating {
   const s = sharpSettings(d);
@@ -179,5 +192,5 @@ export function sharpRating(d: SharpDetail): SharpRating {
   for (const key of SHARP_CATEGORIES) scores[key] = Math.min(5, Math.max(1, scores[key]));
   const tested = Object.keys(sharpChanged(d)).length === 0 && (d.preset === "shell" ? d.frames === 1 : d.preset === "gradient" ? d.frames === 8 || d.frames === 16 : d.frames === 8);
   risks.push("subject");
-  return { scores, risks, tested };
+  return { scores, overall: sharpOverall(scores), risks, tested };
 }
