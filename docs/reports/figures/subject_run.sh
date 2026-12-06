@@ -28,7 +28,7 @@
 # fitted warp of the held-out frames, of that many control points a side (psnr_warped; host/train_gsplat.py --warp-opt). MESHES: instead of
 # all that, the mesh of the trained splat made several ways,
 # "name=settings" with | between (docs/reports/figures/mesh_compare.py);
-# MESH_TUNES: fine-tunes of the trained splat to mesh instead of it (see there). MESH_HOST=1: also the mesh as host/mesh.py makes it by itself. LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
+# MESH_TUNES: fine-tunes of the trained splat to mesh instead of it (see there; MESH_TUNE_START: of another splat). OFF_ORBIT, OFF_ORBIT_MESH: splats from above and below the orbit, held against a mesh (off_orbit.py). MESH_HOST=1: also the mesh as host/mesh.py makes it by itself. LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
 # CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
 : "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
@@ -39,8 +39,8 @@ set -o pipefail
 echo "job ${HF_JOB_ID:-unknown} on ${HF_JOB_FLAVOR:-?}: video $V, front frame $F"; date -u
 cd "$(dirname "$0")/../../.." || return 1; git log --oneline -3
 pip install -q uv 2>&1 | tail -1
-[ -n "${TRAININGS:-}${MESHES:-}" ] && echo "no SHARP in this run" > /work/setup-sharp.log
-[ -z "${TRAININGS:-}${MESHES:-}" ] && ( bash host/setup.sh --sharp > /work/setup-sharp.log 2>&1; echo "setup --sharp ended with $? at $(date -u)" >> /work/setup-sharp.log ) &
+[ -n "${TRAININGS:-}${MESHES:-}${OFF_ORBIT:-}" ] && echo "no SHARP in this run" > /work/setup-sharp.log
+[ -z "${TRAININGS:-}${MESHES:-}${OFF_ORBIT:-}" ] && ( bash host/setup.sh --sharp > /work/setup-sharp.log 2>&1; echo "setup --sharp ended with $? at $(date -u)" >> /work/setup-sharp.log ) &
 SHARP_SETUP=$!
 pip install -q gsplat pillow numpy 'onnxruntime-gpu[cuda,cudnn]<1.27' pycolmap-cuda12 'torch==2.5.1' open3d 2>&1 | grep -v WARNING | tail -2
 pip install -q --no-build-isolation 'git+https://github.com/rahul-goel/fused-ssim' 2>&1 | tail -1
@@ -85,7 +85,7 @@ TR=/work/o
 P=/work/proj; mkdir -p $P/sparse /work/d/sparse; cp -r /work/v/images $P/images; cp -r /work/v/masks $P/masks
 python docs/reports/figures/refined_model.py /work/v/sparse/0 $TR/cameras_refined.json $P/sparse/0 || return 1
 cp $TR/splat_15000.ply $P/splat.ply; cp -r /work/v/sparse/0 /work/d/sparse/0
-if [ -n "${MESHES:-}" ]; then
+if [ -n "${MESHES:-}${OFF_ORBIT:-}" ]; then
 # The mesh of the trained splat, made several ways (mesh_compare.py), and nothing else.
 if [ -n "${MESH_TUNES:-}" ]; then
 # Fine-tunes of the trained splat for the mesh first, "name=settings" with |
@@ -95,10 +95,15 @@ python host/cutout.py --alpha /work/v/images /work/v/masks /work/c/as-they-are/i
 IFS='|' read -ra TUNES <<< "$MESH_TUNES"
 for entry in "${TUNES[@]}"; do name=${entry%%=*}; settings=${entry#*=}; T0=$(date +%s); N=${MESH_TUNE_STEPS:-3000}
 echo "--- $name: $N steps on from the trained splat, $settings"
-python host/train_gsplat.py --data /work/c/as-they-are --out /work/tune-$name --start $P/splat.ply --steps $N --sh-degree 2 --max-splats 3000000 --max-resolution 1920 --ssim-weight 0.2 --export-every $N --eval-split-every 16 --strategy default --growth-stop-iter 1 --masked --eval-fit $settings 2>&1 | grep --line-buffered '"eval"\|"done"\|going on from\|left out\|strategy:\|Traceback\|Error' | stdbuf -oL cut -c1-400
+python host/train_gsplat.py --data /work/c/as-they-are --out /work/tune-$name --start ${MESH_TUNE_START:-$P/splat.ply} --steps $N --sh-degree 2 --max-splats 3000000 --max-resolution 1920 --ssim-weight 0.2 --export-every $N --eval-split-every 16 --strategy default --growth-stop-iter 1 --masked --eval-fit $settings 2>&1 | grep --line-buffered '"eval"\|"done"\|going on from\|left out\|strategy:\|Traceback\|Error' | stdbuf -oL cut -c1-400
 cp /work/tune-$name/splat_$N.ply /out/$RUN/$name.ply && echo "    $name took $(( $(date +%s) - T0 )) s"; done; fi
-IFS='|' read -ra LIST <<< "$MESHES"
-python docs/reports/figures/mesh_compare.py $P /out/$RUN/${SHEETS:-meshes} "${LIST[@]}" 2>&1 | grep -v -i 'warn' | cut -c1-600
+if [ -n "${MESHES:-}" ]; then IFS='|' read -ra LIST <<< "$MESHES"
+python docs/reports/figures/mesh_compare.py $P /out/$RUN/${SHEETS:-meshes} "${LIST[@]}" 2>&1 | grep -v -i 'warn' | cut -c1-600; fi
+if [ -n "${OFF_ORBIT:-}" ]; then
+# Splats from above and below the orbit, held against a mesh (off_orbit.py):
+# OFF_ORBIT "name=splat.ply" with | between, OFF_ORBIT_MESH the mesh.
+IFS='|' read -ra LIST <<< "$OFF_ORBIT"
+python docs/reports/figures/off_orbit.py $P /out/$RUN/${SHEETS:-meshes} "$OFF_ORBIT_MESH" "${LIST[@]}" 2>&1 | grep -v -i 'warn' | cut -c1-700; fi
 if [ -n "${MESH_HOST:-}" ]; then
 # And the mesh as the host's own job makes it (host/mesh.py with the project's
 # frames there: the splat pressed flat first), timed.
