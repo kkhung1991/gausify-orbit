@@ -4,6 +4,17 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Open
 
+- **The patches of several frames.** On four more subjects (tests 27 to
+  30) eight frames all round were worse than the trained splat alone: SHARP
+  on 5 to 9% of the surface, in patches with ragged edges. The front-facing
+  rule measures from the middle of the subject's box, which leaves each
+  frame a patch at the cameras' height. `--around` measures it round the
+  turntable's axis only, a strip top to bottom for each frame: a setting,
+  in no preset, first run in test 31. If it does not cure the edges: All
+  round stays behind Front and Off in the app's ratings, as it is now.
+- **When SHARP is worth it at all.** One frame helped where the trained
+  splat was soft (24.5 dB) and not where it was sharp (25.7 dB and up). A
+  rule of thumb, from five subjects: to check with a score.
 - **The mottling where SHARP thins out.** `--even` (test 26) sets the
   band's tone right (7% dark to 3% from straight behind) and leaves pale,
   mottled patches and flecks at the upper edge of SHARP's layer, where its
@@ -17,10 +28,20 @@ Things decided to come back to, so they are not forgotten. Newest first.
 - **One frame an eye.** The far eye breaks where two frames share it (the
   iris sits under a clear dome). Give each eye to the one frame that looks at
   it straightest. Not started.
-- **A second subject**, a video that is not generated, with scores beside the
-  pictures. Not started.
+- **A video that is not generated**, with scores beside the pictures. Not
+  started.
 
 ## Done
+
+- 2026-12-06 · the tests' recipe as the app's default preset (*Tested
+  recipe*), with an overall score (4.1 of 5 for the trained splat alone;
+  the SHARP panel and the PDF print one for each choice), the user's
+  request. The private Space builds from it, with SHARP in the image.
+- 2026-12-06 · four more subjects through the whole recipe (tests 27 to 30,
+  the user's videos): a brown dragon bust, a grey dragon head, a blue
+  character, a fish character. The grey dragon's smooth skin needed a second
+  try in the host's pose step (a long lens held, COLMAP free to start
+  again). The app's ratings follow what they showed.
 
 - 2026-12-05 · what was left of the dark band (test 26, the user's choice
   after test 25): `--even 36`, the fused splat's tone matched to the
