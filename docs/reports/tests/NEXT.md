@@ -39,14 +39,14 @@ Things decided to come back to, so they are not forgotten. Newest first.
   blocks, and sharpening raises those too. To do when there is a filmed
   orbit: off against Normal, and a look at flat areas. Until then the
   *Filmed video* preset has the sharpening off and no rating.
-- **The mesh's fine parts.** Test 38 took the lumps and the trimmed side
-  out of the host's mesh; what is left: fine fur and thin frills come out
-  as simple shapes (a grid of 320 cells, calmed by 2); one ear of the grey
-  dragon, which the video draws differently from different sides, is fat
-  on one side; only that subject was meshed, the others are to check. And a
-  smoothness control in the app's mesh export (the host takes `calm` and
-  `carve` already), and whether the pressed-flat splat is worth offering
-  as a splat export for relighting or collisions.
+- **The mesh's fine parts.** Tests 41 and 42: the new mesh holds on all
+  five subjects, and no setting of the mesh brings finer shape than
+  *Detailed* (calm 1): the pressed-flat splat's depth has none. Fur as
+  strands and the thinnest frills would have to come from somewhere else:
+  a splat trained flat from the start (2D Gaussians), or the frames'
+  outlines themselves. Also not done: *Detailed* on the other four
+  subjects, the app's 50,000 triangles against the tests' 200,000, and a
+  photo texture on the host's mesh (it has colours per vertex only).
 - **SHARP for the view it was made for.** In the app's own viewer, a
   second layer that fades out beyond 10° to 15° from its frame (a
   standard splat file cannot do that). Small gain, one view.
@@ -75,6 +75,17 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · Finer fur and frills in the mesh (test 42, the user's
+  choice): eight settings on the grey dragon. Less calming shows more
+  (calm 1: crisper frills, neck ribs, the eye; 6.5° for 5.6°); a finer
+  grid, a finer Poisson, a rim of one pixel and 400,000 triangles add
+  nothing to that. The Export panel has **Surface** for the host's mesh:
+  Smooth (the default), Detailed, As the splat.
+- 2026-12-06 · The new mesh on the other four subjects (test 41, the
+  user's choice): smoother and fuller on each (roughness 8.3° to 10.6°
+  before, 4.4° to 5.7° now; covered 0.95 to 0.98). The green creature's
+  mesh was a lump of its middle before (covered 0.36): the old carving
+  had cut it apart.
 - 2026-12-06 · SHARP wrapped on the new mesh (test 40, the user's
   question): no better. One frame: 0.0128 off the video for 0.0136 at its
   own frame, fine contrast 0.80 for 0.84, and farther off beyond 40°

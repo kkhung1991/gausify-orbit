@@ -269,3 +269,30 @@ frames.
 | R2 | `run27-grey/shell-on-new-mesh.ply` | 71 MB | The same on the new mesh: 0.0128, 0.80. Alike to look at. |
 | R3 | `run27-grey/shine-on-first-mesh.ply` | 65 MB | Eight frames with shine on the first mesh: 0.0446, 0.96 (N6 again). |
 | R4 | `run27-grey/shine-on-new-mesh.ply` | 68 MB | The same on the new mesh: 0.0464, 0.92. No better. |
+
+## S · The new mesh on the other subjects (test 41)
+
+Each subject's trained splat pressed flat (`flat-normals.ply`, as Q1), and
+its mesh as the host made it before test 38 and as it makes it now.
+Roughness, and how much of the splat's outline the mesh fills.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| S1 | `run30-fish/mesh41/now.ply` (and `.obj`) | 5 MB | The fish character: 5.1°, 0.980. `before.ply`: 9.2°, 0.927. |
+| S2 | `run29-blue/mesh41/now.ply` (and `.obj`) | 5 MB | The blue character: 4.8°, 0.984. `before.ply`: 9.1°, 0.932. |
+| S3 | `run31-green/mesh41/now.ply` (and `.obj`) | 5 MB | The green creature: 5.7°, 0.951. `before.ply`: 10.6°, 0.356, a lump of its middle. |
+| S4 | `run28-brown/mesh41/now.ply` (and `.obj`) | 5 MB | The brown dragon: 4.4°, 0.977. `before.ply`: 8.3°, 0.956. |
+| S5 | `run30-fish/flat-normals.ply`, `run29-blue/flat-normals.ply`, `run31-green/flat-normals.ply`, `run28-brown/flat-normals.ply` | 34 to 45 MB | The splats pressed flat, for the meshes only. |
+
+## T · Finer settings of the mesh (test 42)
+
+The grey dragon's pressed-flat splat (Q1) meshed eight ways, in
+`run27-grey/mesh42/`.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| T1 | `run27-grey/mesh42/now.ply` (and `.obj`) | 5 MB | Smooth, the default (calm 2): 5.6°. |
+| T2 | `run27-grey/mesh42/calm-1.ply` (and `.obj`) | 5 MB | Detailed (calm 1): 6.5°, crisper frills, neck ribs and eye. |
+| T3 | `run27-grey/mesh42/calm-0.ply` (and `.obj`) | 5 MB | As the splat (calm 0): 8.2°, faceted. |
+| T4 | `run27-grey/mesh42/rim-1-calm-1.ply`, `cells-480-calm-1.ply`, `cells-480-calm-1-poisson-10.ply`, `all-four.ply` | 5 MB each | A rim of one pixel (6.9°), a grid of 480 cells (7.0°), with Poisson's depth 10 (7.4°), all of them (8.4°): no finer to look at than T2. |
+| T5 | `run27-grey/mesh42/all-four-400k-triangles.ply` (and `.obj`) | 11 MB | All of them with 400,000 triangles: 6.4°, the same shape. |

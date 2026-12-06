@@ -1,5 +1,5 @@
 {
- "made": "2026-12-06 10:06 UTC",
+ "made": "2026-12-06 10:28 UTC",
  "bucket": "hf://buckets/kkshi91/gausify-orbit-runs/",
  "research": "Everything with SHARP in it is for research use only: the licence of SHARP's model allows nothing else.",
  "groups": [
@@ -139,6 +139,22 @@
    "note": "The grey dragon again: SHARP on the trained splat, wrapped onto the first mesh (what the presets use) or onto the new one (the splat pressed flat, carved by 15% of the cameras; Q4's kind). SHARP: research use only. Error against the video and fine contrast where SHARP shows, at SHARP's own frames.",
    "tests": [
     40
+   ]
+  },
+  {
+   "id": "S",
+   "title": "The new mesh on the other subjects (test 41)",
+   "note": "Each subject's trained splat pressed flat (`flat-normals.ply`, as Q1), and its mesh as the host made it before test 38 and as it makes it now. Roughness, and how much of the splat's outline the mesh fills.",
+   "tests": [
+    41
+   ]
+  },
+  {
+   "id": "T",
+   "title": "Finer settings of the mesh (test 42)",
+   "note": "The grey dragon's pressed-flat splat (Q1) meshed eight ways, in `run27-grey/mesh42/`.",
+   "tests": [
+    42
    ]
   }
  ],
@@ -1792,6 +1808,156 @@
    "kind": "splat",
    "format": "ply",
    "name": "shine-on-new-mesh.ply"
+  },
+  {
+   "id": "S1",
+   "group": "S",
+   "path": "run30-fish/mesh41/now.ply` (and `.obj`)",
+   "subject": "Fish character",
+   "size": "5 MB",
+   "note": "The fish character: 5.1°, 0.980. `before.ply`: 9.2°, 0.927.",
+   "tests": [
+    41
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "obj`)",
+   "name": "now.ply` (and `.obj`)"
+  },
+  {
+   "id": "S2",
+   "group": "S",
+   "path": "run29-blue/mesh41/now.ply` (and `.obj`)",
+   "subject": "Blue character",
+   "size": "5 MB",
+   "note": "The blue character: 4.8°, 0.984. `before.ply`: 9.1°, 0.932.",
+   "tests": [
+    41
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "obj`)",
+   "name": "now.ply` (and `.obj`)"
+  },
+  {
+   "id": "S3",
+   "group": "S",
+   "path": "run31-green/mesh41/now.ply` (and `.obj`)",
+   "subject": "Green creature",
+   "size": "5 MB",
+   "note": "The green creature: 5.7°, 0.951. `before.ply`: 10.6°, 0.356, a lump of its middle.",
+   "tests": [
+    41
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "obj`)",
+   "name": "now.ply` (and `.obj`)"
+  },
+  {
+   "id": "S4",
+   "group": "S",
+   "path": "run28-brown/mesh41/now.ply` (and `.obj`)",
+   "subject": "Brown dragon bust",
+   "size": "5 MB",
+   "note": "The brown dragon: 4.4°, 0.977. `before.ply`: 8.3°, 0.956.",
+   "tests": [
+    41
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "obj`)",
+   "name": "now.ply` (and `.obj`)"
+  },
+  {
+   "id": "S5",
+   "group": "S",
+   "path": "run30-fish/flat-normals.ply`, `run29-blue/flat-normals.ply`, `run31-green/flat-normals.ply`, `run28-brown/flat-normals.ply",
+   "subject": "Fish character",
+   "size": "34 to 45 MB",
+   "note": "The splats pressed flat, for the meshes only.",
+   "tests": [
+    41
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "flat-normals.ply"
+  },
+  {
+   "id": "T1",
+   "group": "T",
+   "path": "run27-grey/mesh42/now.ply` (and `.obj`)",
+   "subject": "Grey dragon head",
+   "size": "5 MB",
+   "note": "Smooth, the default (calm 2): 5.6°.",
+   "tests": [
+    42
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "obj`)",
+   "name": "now.ply` (and `.obj`)"
+  },
+  {
+   "id": "T2",
+   "group": "T",
+   "path": "run27-grey/mesh42/calm-1.ply` (and `.obj`)",
+   "subject": "Grey dragon head",
+   "size": "5 MB",
+   "note": "Detailed (calm 1): 6.5°, crisper frills, neck ribs and eye.",
+   "tests": [
+    42
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "obj`)",
+   "name": "calm-1.ply` (and `.obj`)"
+  },
+  {
+   "id": "T3",
+   "group": "T",
+   "path": "run27-grey/mesh42/calm-0.ply` (and `.obj`)",
+   "subject": "Grey dragon head",
+   "size": "5 MB",
+   "note": "As the splat (calm 0): 8.2°, faceted.",
+   "tests": [
+    42
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "obj`)",
+   "name": "calm-0.ply` (and `.obj`)"
+  },
+  {
+   "id": "T4",
+   "group": "T",
+   "path": "run27-grey/mesh42/rim-1-calm-1.ply`, `cells-480-calm-1.ply`, `cells-480-calm-1-poisson-10.ply`, `all-four.ply",
+   "subject": "Grey dragon head",
+   "size": "5 MB each",
+   "note": "A rim of one pixel (6.9°), a grid of 480 cells (7.0°), with Poisson's depth 10 (7.4°), all of them (8.4°): no finer to look at than T2.",
+   "tests": [
+    42
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "rim-1-calm-1.ply`, `cells-480-calm-1.ply`, `cells-480-calm-1-poisson-10.ply`, `all-four.ply"
+  },
+  {
+   "id": "T5",
+   "group": "T",
+   "path": "run27-grey/mesh42/all-four-400k-triangles.ply` (and `.obj`)",
+   "subject": "Grey dragon head",
+   "size": "11 MB",
+   "note": "All of them with 400,000 triangles: 6.4°, the same shape.",
+   "tests": [
+    42
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "obj`)",
+   "name": "all-four-400k-triangles.ply` (and `.obj`)"
   }
  ],
  "picks": [
@@ -4051,6 +4217,96 @@
     "R2",
     "R3",
     "R4"
+   ]
+  },
+  {
+   "number": 41,
+   "when": "2026-12-06 10:24",
+   "title": "The new mesh on the other four subjects",
+   "commit": "bc6a6e0",
+   "cost": "about $0.96 (two jobs of 16 minutes, two subjects each; said beforehand: about $0.66 for the two)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better, on every subject. The host's mesh as it is since test 38 (the splat pressed flat first, a place cut away when 15% of the cameras see backdrop there) is about half as rough as the one before on the fish character, the blue character, the green creature and the brown dragon, and fills 95 to 98% of the splat's outline. The green creature's mesh was broken before: a lump of its middle",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run41-fish.log, run41-blue.log, run41-green.log, run41-brown.log (the numbers); run30-fish/mesh41/, run29-blue/mesh41/, run31-green/mesh41/, run28-brown/mesh41/ (before and now, .ply and .obj, and the sheets); each run's flat-normals.ply (MODELS.md, S)",
+   "tested": "Test 38 changed the host's mesh on one subject, the grey dragon head. The user chose to check it on the others. For each of the four (their trained splats of tests 28 to 31): the mesh as it was (the trained splat, carved by 3 cameras) and as it is now (3,000 steps pressing the splat flat with normals, then carved by 15% of the cameras), scored the same way as in test 38: roughness (the mean angle between neighbouring triangles), how much of the trained splat's outline the mesh fills from 24 cameras (covered), and how much of the mesh's outline lies inside the splat's (inside).",
+   "settings": "For each subject: `V=… F=… RUN=… REUSE=1 LOG=run41-… SHEETS=mesh41 MESH_TUNES='flat-normals=--flatten 100 --normal-weight 0.05' MESHES='before=calm:2,carve:0.015|now=calm:2,splat:/out/<run>/flat-normals.ply' bash docs/reports/figures/subject_run.sh` (fish: 289x7b2, 00055, run30-fish; blue: 281do1p, 00027, run29-blue; green: 22nbml8, 00049, run31-green; brown: 2j7gd7h, 00051, run28-brown).",
+   "result": "**The numbers** (roughness; covered; inside; before, then now). Fish character: 9.2° → 5.1°; 0.927 → 0.980; 0.990 → 0.968. Blue character: 9.1° → 4.8°; 0.932 → 0.984; 0.987 → 0.968. Green creature: 10.6° → 5.7°; 0.356 → 0.951; 0.903 → 0.925. Brown dragon: 8.3° → 4.4°; 0.956 → 0.977; 0.978 → 0.962. (Grey dragon, test 38: 9.2° → 5.6°; 0.874 → 0.958; 0.992 → 0.967.) Pieces the surface came in before the largest was kept: fish 27 → 1, blue 13 → 1, green 15 → 6, brown 4 → 3. **The green creature** was the worst case of the old carving: its body is long and thin, three cameras' backdrop were enough to cut it through in several places, and the mesh, being the largest piece, was a lump of its middle (41% of the surface's points dropped). Now it is the whole creature: head, ears, legs, tail. **In the pictures** the new meshes read as the characters: the fish's snout, cup and tail fin; the blue character's arms, horns and tail; the brown dragon's eye, nostril and spines. They are smooth: faces are plain (the blue character's braid and face are simple shapes), cloth folds are gone, and thin fins are sheets with ragged edges. **The price** is the same as on the grey dragon: 2 to 3% more of the mesh outside the splat's outline, and the surface 4 to 7 thousandths of the subject's size in front of what the splat shows. **Pressing flat** cost the pictures 0 to 0.5 dB on held-out frames (fish 27.01 → 26.81, blue 27.72 → 27.75, green 23.80 → 23.57, brown 28.74 → 28.24); that splat is only for the mesh. **What it does not say.** No mesh is compared with a true shape, only with what the splat shows; the old default on these subjects was never looked at before, so the green creature's broken mesh was in the Space's build from test 36 until today.",
+   "id": "T41",
+   "folder": "T41_2026-12-06_1024_the-new-mesh-on-the-other-four-subjects",
+   "pictures": [
+    {
+     "file": "T41-1_fish-character.jpg",
+     "name": "fish character",
+     "note": "The mesh before (top) and now (bottom), from four places round, from 30° higher, and close.",
+     "width": 2560,
+     "height": 909
+    },
+    {
+     "file": "T41-2_blue-character.jpg",
+     "name": "blue character",
+     "note": "The same for the blue character.",
+     "width": 2560,
+     "height": 1327
+    },
+    {
+     "file": "T41-3_green-creature.jpg",
+     "name": "green creature",
+     "note": "The same for the green creature: before, a lump of its middle; now, the whole creature.",
+     "width": 2560,
+     "height": 640
+    },
+    {
+     "file": "T41-4_brown-dragon.jpg",
+     "name": "brown dragon",
+     "note": "The same for the brown dragon.",
+     "width": 2560,
+     "height": 1115
+    }
+   ],
+   "models": [
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5"
+   ]
+  },
+  {
+   "number": 42,
+   "when": "2026-12-06 10:22",
+   "title": "Finer fur and frills in the mesh: eight settings, and a Surface choice in the app",
+   "commit": "bc6a6e0",
+   "cost": "about $0.40 (one job of 13 minutes; said beforehand: about $0.33)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "a little better, by one setting. Less calming (1 for 2) shows crisper frill edges, the neck's ribs and more of the eye, for a little more roughness (6.5° for 5.6°); it is in the app as Surface → Detailed. A finer grid, a finer Poisson, a rim of one pixel and twice the triangles add nothing to it. Fur as strands is not in the splat's depth, so no setting of the mesh brings it",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run42-grey.log (the numbers); run27-grey/mesh42/ (eight meshes, .ply and .obj, and the sheets; MODELS.md, T)",
+   "tested": "The user chose to try for finer fur and frills in the mesh. After test 38 the grey dragon's mesh has its frills as leaf shapes and its fur as a smooth surface. Four things in the mesh could be holding finer shape back, and each was loosened, alone and together, on the pressed-flat splat with the new carving: the calming of the grid (2 → 1 → 0), the rim (how many pixels in from a view's outline its depth starts to count: 4 → 1), the grid (320 → 480 cells along the subject), Poisson's depth (9 → 10), and the triangles (200,000 → 400,000).",
+   "settings": "`V=2yd1dnp F=00001 RUN=run27-grey LOG=run42-grey REUSE=1 SHEETS=mesh42 MESHES='now=calm:2,splat:…/flat-normals.ply|calm 1=calm:1,…|calm 0=calm:0,…|rim 1 calm 1=calm:1,rim:1,…|cells 480 calm 1=calm:1,cells:480,…|cells 480 calm 1 poisson 10=calm:1,cells:480,depth:10,…|all four=calm:1,cells:480,depth:10,rim:1,…|all four 400k triangles=…,triangles:400000,…' bash docs/reports/figures/subject_run.sh`. In the app: Export → Mesh (GLB) → Build on the training host → Surface (`meshCalm`; the host's `--calm`).",
+   "result": "**The numbers** (roughness; covered; inside; seconds). Now, calm 2: 5.6°; 0.958; 0.967; 19 s. Calm 1: 6.5°; 0.961; 0.969; 18 s. Calm 0: 8.2°; 0.963; 0.970; 19 s. Rim 1, calm 1: 6.9°; 0.959; 0.977; 18 s. 480 cells, calm 1: 7.0°; 0.958; 0.968; 23 s. With Poisson's depth 10: 7.4°; 0.958; 0.968; 51 s. All four: 8.4°; 0.957; 0.975; 52 s. All four with 400,000 triangles: 6.4°; 0.957; 0.975; 49 s. The outline does not tell them apart (0.957 to 0.963): the thin parts that can be had are in already since test 38. **In the pictures** calm 1 shows more than calm 2: the frills' edges and the feather-like ridges on them, the ribs of the neck, the eye's lid and pupil; the forehead stays smooth. Calm 0 shows a little more again and is faceted. The finer grid, the finer Poisson and the rim look like calm 1, with a rough patch back on the forehead; 400,000 triangles are the same shape, drawn finer. **Why nothing finer comes.** The mesh is made from the depth of what the pressed-flat splat shows, and that depth has the frills as sheets and the fur as a surface: the strands are colour on it, not shape. A finer grid holds what is there more exactly and there is nothing more there. **In the app.** The host's mesh export has a **Surface** choice: Smooth (calm 2, the default as before), Detailed (calm 1), As the splat (calm 0). **What it does not say.** One subject; Detailed was not run on the other four; the app's export asks for 50,000 triangles by default, the tests for 200,000, and that difference was not looked at.",
+   "id": "T42",
+   "folder": "T42_2026-12-06_1022_finer-fur-and-frills-in-the-mesh-eight-settings-and-a-surface-choice-in-the-app",
+   "pictures": [
+    {
+     "file": "T42-1_side-by-side.jpg",
+     "name": "side by side",
+     "note": "Five of the eight from two sides and close: now (calm 2), calm 1, calm 0, the finer grid, and everything finer with 400,000 triangles.",
+     "width": 2560,
+     "height": 2006
+    },
+    {
+     "file": "T42-2_all-eight.jpg",
+     "name": "all eight",
+     "note": "All eight meshes from four places round, from 30° higher, and close, with their numbers.",
+     "width": 2560,
+     "height": 4291
+    }
+   ],
+   "models": [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5"
    ]
   }
  ]

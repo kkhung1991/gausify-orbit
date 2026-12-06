@@ -275,7 +275,28 @@ triangles, covered is how much of the splat's outline the mesh fills from
   2% more of the mesh outside the splat's outline, most of it at one ear
   that the video itself draws differently from different sides.
 
-`--calm` is how far the surface is then smoothed, in cells of the grid. What a
+The same pair of changes on the other four subjects (test 41; before, then
+now):
+
+| | Roughness | Covered | Inside |
+|---|---|---|---|
+| Grey dragon | 9.2° → 5.6° | 0.874 → 0.958 | 0.992 → 0.967 |
+| Brown dragon | 8.3° → 4.4° | 0.956 → 0.977 | 0.978 → 0.962 |
+| Blue character | 9.1° → 4.8° | 0.932 → 0.984 | 0.987 → 0.968 |
+| Fish character | 9.2° → 5.1° | 0.927 → 0.980 | 0.990 → 0.968 |
+| Green creature | 10.6° → 5.7° | 0.356 → 0.951 | 0.903 → 0.925 |
+
+The green creature's mesh was a lump of its middle before: the carving by
+three cameras had cut it into pieces, and the largest piece is the mesh.
+
+`--calm` is how far the surface is then smoothed, in cells of the grid.
+With the splat pressed flat less of it is needed, and the Export panel has
+it as **Surface** (test 42, the grey dragon): *Smooth* (2, the default:
+5.6°), *Detailed* (1: 6.5°, crisper frill edges, neck ribs and eye) and *As
+the splat* (0: 8.2°, faceted). A finer grid (480 cells), a finer Poisson
+(depth 10), a rim of one pixel and twice the triangles add nothing that
+can be seen to Detailed, and bring a ripple or two back: the splat's depth
+holds no finer shape than that; fur as strands is not in it. What a
 splat shows is a surface of blobs, bumpy at the blobs' size from every
 camera alike, so averaging the cameras does not take the bumps out; calming
 the grid does. On the grey dragon head, before those two (test 36; roughness is the mean
