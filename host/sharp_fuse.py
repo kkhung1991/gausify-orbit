@@ -396,6 +396,75 @@ def even_out(fused, count, trained, views, between, K, width, height, rasterize,
     return colors[first:], dict(before=before, after=after, before_between=before_between, after_between=after_between, seen=int((seen_from > 0).sum()), harmonics=k)
 
 
+def judge(fused, count, trained, views, K, width, height, rasterize, sigma, eyes=None, normals=None, apart=5.0, regions=None):
+    """Which is nearer to the video where SHARP shows, the fused splat or
+    the trained one alone: for each of the last `count` Gaussians of
+    `fused` (SHARP's) a score from -1 (the trained splat alone) to 1 (the
+    fused one), from how many cameras it was judged, what was measured, and
+    where (for a second call, with `regions`, that only measures another
+    fused splat in the same places).
+
+    `views`: (world to camera, load) of frames of the video; load() gives
+    the frame's picture ([H, W, 3], sRGB) and where the subject is in it,
+    a little inside its outline ([H, W], bool). From each camera both
+    splats are rendered and held against the frame; the two errors,
+    summed over `sigma` pixels where SHARP shows, go to SHARP's Gaussians
+    seen there. A Gaussian's own frame cannot judge it (SHARP made it
+    from that picture: it is right there by construction), nor a camera
+    within `apart` degrees of it (`eyes`: each Gaussian's own camera;
+    `normals`: the surface it lies on, which a judging camera must see
+    from the front)."""
+    import torch
+
+    device = fused["means"].device
+    first = len(fused["means"]) - count
+    means = fused["means"][first:]
+    theirs = torch.zeros(len(fused["means"]), 1, device=device)
+    theirs[first:] = 1
+    taps = torch.arange(-int(3 * sigma), int(3 * sigma) + 1, device=device, dtype=torch.float32)
+    kernel = torch.exp(-(taps**2) / (2 * sigma**2))
+    kernel = kernel / kernel.sum()
+    blur = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
+    f, cx, cy = float(K[0, 0]), float(K[0, 2]), float(K[1, 2])
+    gain, total, seen = (torch.zeros(count, device=device) for _ in range(3))
+    off_trained = off_fused = pixels = 0.0
+    kept = []
+    for i, (w2c, load) in enumerate(views):
+        picture, subject = load()
+        err_trained = (shoot(trained, w2c, K, width, height, rasterize) - picture).abs().mean(-1)
+        err_fused = (shoot(fused, w2c, K, width, height, rasterize) - picture).abs().mean(-1)
+        if regions is not None:
+            there = regions[i].to(device).float()
+        else:
+            depth, alpha, share = depth_map(fused, w2c, K, width, height, rasterize, extra=theirs)
+            _, alpha_trained = depth_map(trained, w2c, K, width, height, rasterize)
+            there = (subject & (alpha_trained > 0.9) & (alpha > 0.9) & (share[..., 0] * alpha > 0.2)).float()
+            kept.append((there > 0).cpu())
+        off_trained += float((err_trained * there).sum())
+        off_fused += float((err_fused * there).sum())
+        pixels += float(there.sum())
+        if regions is not None or float(there.sum()) == 0:
+            continue
+        better, both = blur((err_trained - err_fused) * there), blur((err_trained + err_fused) * there)
+        R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
+        cam = means @ R.T + t
+        z = cam[:, 2]
+        u = torch.round(cam[:, 0] / z.clamp_min(1e-9) * f + cx - 0.5).long()
+        v = torch.round(cam[:, 1] / z.clamp_min(1e-9) * f + cy - 0.5).long()
+        inside = (z > 0) & (u >= 0) & (u < width) & (v >= 0) & (v < height)
+        u, v = u.clamp(0, width - 1), v.clamp(0, height - 1)
+        to_eye = torch.nn.functional.normalize(-(R.T @ t) - means, dim=-1)
+        cos = (normals * to_eye).sum(-1)
+        own = (torch.nn.functional.normalize(eyes - means, dim=-1) * to_eye).sum(-1) >= math.cos(math.radians(apart))
+        visible = inside & (there[v, u] > 0) & ((depth[v, u] / z.clamp_min(1e-9) - 1).abs() < 0.02) & (cos > 0.2) & ~own
+        weight = cos.clamp_min(0) * visible
+        gain += weight * better[v, u]
+        total += weight * both[v, u]
+        seen += visible.float()
+    measured = dict(trained=off_trained / max(pixels, 1.0), fused=off_fused / max(pixels, 1.0), pixels=int(pixels))
+    return gain / total.clamp_min(1e-6), seen, measured, kept
+
+
 def write_ply(path, names, rows):
     header = "ply\nformat binary_little_endian 1.0\n" + f"element vertex {len(rows)}\n" + "".join(f"property float {n}\n" for n in names) + "end_header\n"
     with open(path, "wb") as f:
@@ -544,6 +613,10 @@ SETTINGS = {
         ("--shine", "shine", bool, "SHARP's Gaussians change with the view as the trained splat does there: they take its spherical harmonics. A frame's colours are right from its own camera only, and leather, brighter from the side, showed a third darker from 45° round (tests 24, 25). In the presets with several frames."),
         ("--even", "even", int, "SHARP's Gaussians take the trained splat's tone from this many of the video's cameras round the subject, not from their own frame's alone: what the fused splat shows too dark or too bright in the large from each of them goes into their colours and into how these change with the view. 0: not at all."),
         ("--even-width", "even_width", float, "Over what share of the picture's width that is measured; what is finer stays SHARP's own. 0.01."),
+        ("--winner", "winner", int, "SHARP stays only where it wins: the fused splat and the trained one alone are both held against this many of the video's own frames round the subject (never a Gaussian's own frame, nor one within 5° of it), and SHARP's Gaussians go where the trained splat alone is nearer to the video; the trained splat's that made way for them come back. 0: not at all. Needs the frames (--images). In no preset yet."),
+        ("--winner-margin", "winner_margin", float, "By how much SHARP must win, from -1 to 1: the share of the two errors' sum by which the trained splat's is the larger. 0: at a tie half of SHARP stays; whole from 0.05 on, none under -0.05."),
+        ("--winner-width", "winner_width", float, "Over what share of the picture's width the two errors are compared. 0.01."),
+        ("--images", "images", str, "The folder of the video's frames, which --winner judges by."),
         ("--tone", "tone", float, "What is kept takes the trained splat's tone again, over this share of the picture's width. 0: not at all. Tested 0.1 to 0.004: nothing to see, what is kept was within 2% already (test 23)."),
     ],
     "Several frames: which frame gives which part": [
@@ -642,7 +715,7 @@ def frames_round(cameras, count, front=None):
     return [stems[i] for i in taken]
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, around=False, tone=0.0, shine=False, even=0, even_width=0.01, more=(), progress=None):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, around=False, tone=0.0, shine=False, even=0, even_width=0.01, winner=0, winner_margin=0.0, winner_width=0.01, images=None, more=(), progress=None):
     import torch
     from PIL import Image
 
@@ -1094,24 +1167,33 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         # share of their opacity that SHARP, all frames together, leaves.
         # Taking them away whole from under a SHARP that is not whole lets
         # the inside of the subject show through (test 20's dark band).
-        replaced = torch.zeros_like(gone)
-        left = torch.ones(len(gone), device=device)
-        for part in parts:
-            covered = cover(part)
-            cam = trained["means"] @ part["R"].T + part["t"]
-            tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
-            nearest = cam[:, 2] - trained["scales"].max(-1).values if lift > 0 else cam[:, 2]
-            under = t_inside & covered[tv, tu] & (nearest <= part["limit"][tv, tu])
-            if soft:
-                strength = torch.zeros(height, width, device=device)
-                strength[part["v"], part["u"]] = part["strength"]
-                strength = torch.nn.functional.max_pool2d(strength[None, None], 5, stride=1, padding=2)[0, 0]
-                left = torch.where(under, torch.minimum(left, 1 - strength[tv, tu]), left)
-            else:
-                replaced |= under
+        def make_way(won=False):
+            """Which of the trained splat's Gaussians go whole, and what
+            share of its opacity each of the others keeps. `won`: after
+            --winner, SHARP's hold counts by what was left of it."""
+            replaced = torch.zeros_like(gone)
+            left = torch.ones(len(gone), device=device)
+            for part in parts:
+                covered = cover(part)
+                cam = trained["means"] @ part["R"].T + part["t"]
+                tu, tv, t_inside = pixels(cam, torch.as_tensor(K, device=device))
+                nearest = cam[:, 2] - trained["scales"].max(-1).values if lift > 0 else cam[:, 2]
+                under = t_inside & covered[tv, tu] & (nearest <= part["limit"][tv, tu])
+                if soft or won:
+                    hold = part["strength"] if soft else torch.ones(len(part["u"]), device=device)
+                    strength = torch.zeros(height, width, device=device)
+                    strength[part["v"], part["u"]] = hold * part["win"] if won else hold
+                    strength = torch.nn.functional.max_pool2d(strength[None, None], 5, stride=1, padding=2)[0, 0]
+                    left = torch.where(under, torch.minimum(left, 1 - strength[tv, tu]), left)
+                else:
+                    replaced |= under
+            if soft or won:
+                replaced = left <= 0.02
+                left = left.clamp_min(0.02)
+            return replaced, left
+
+        replaced, left = make_way()
         if soft:
-            replaced = left <= 0.02
-            left = left.clamp_min(0.02)
             note(f"fuse: under SHARP {int((replaced & ~gone).sum()):,} of the trained splat's Gaussians make way whole, and {int(((left < 0.98) & ~replaced & ~gone).sum()):,} fade by what SHARP covers of them")
         if lift > 0:
             note(f"fuse: SHARP lies {rise:.4f} ({100 * lift:.1f}% of the subject's size) off the surface; the trained splat stays underneath but for the {int((replaced & ~gone).sum()):,} Gaussians that reach through")
@@ -1134,26 +1216,81 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         rows[:, col("rot_0") : col("rot_0") + 4] = quats_of(part["axes"])
         sheets.append(rows)
         note(f"fuse {part['stem']}: {len(rows):,} of SHARP's {part['total']:,} Gaussians are kept")
-    rows = np.concatenate(sheets)
-    os.makedirs(out, exist_ok=True)
-    write_ply(os.path.join(out, "sharp_wrapped.ply"), names, rows)
-    if len(parts) > 1:
-        # Which frame each of them came from, as a splat to look at: one flat colour a frame.
-        hues = np.array([[230, 60, 60], [240, 160, 40], [220, 220, 50], [70, 190, 70], [60, 200, 210], [70, 100, 230], [160, 80, 220], [230, 90, 180]], np.float32) / 255
-        tinted = rows.copy()
-        for name in names:
-            if name.startswith("f_rest_"):
-                tinted[:, col(name)] = 0
-        tinted[:, col("f_dc_0") : col("f_dc_0") + 3] = np.concatenate([np.broadcast_to((hues[k % len(hues)] - 0.5) / C0, (len(sheet), 3)) for k, sheet in enumerate(sheets)])
-        write_ply(os.path.join(out, "sharp_frames.ply"), names, tinted)
-    rest = np.stack([own[n] for n in names], 1)
-    if parts and soft:
-        # A share w of an opacity a is 1 - (1 - a)^w, as for SHARP's own.
-        alpha = 1 / (1 + np.exp(-rest[:, col("opacity")].astype(np.float64)))
-        thinned = np.clip(1 - (1 - alpha) ** left.cpu().numpy().astype(np.float64), 1e-6, 1 - 1e-6)
-        rest[:, col("opacity")] = np.where(left.cpu().numpy() < 0.98, np.log(thinned / (1 - thinned)), rest[:, col("opacity")]).astype(np.float32)
-    rest = rest[~replaced.cpu().numpy()]
-    write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
+    share_of = lambda logit, w: (lambda thinned: np.log(thinned / (1 - thinned)))(np.clip(1 - (1 - 1 / (1 + np.exp(-logit.astype(np.float64)))) ** w, 1e-6, 1 - 1e-6))  # a share w of an opacity a: 1 - (1 - a)^w
+
+    def put(replaced, left, fades):
+        """sharp_wrapped.ply, sharp_frames.ply and fused.ply out of `sheets`: SHARP's rows, and the trained splat's."""
+        rows = np.concatenate(sheets)
+        os.makedirs(out, exist_ok=True)
+        write_ply(os.path.join(out, "sharp_wrapped.ply"), names, rows)
+        if len(parts) > 1:
+            # Which frame each of them came from, as a splat to look at: one flat colour a frame.
+            hues = np.array([[230, 60, 60], [240, 160, 40], [220, 220, 50], [70, 190, 70], [60, 200, 210], [70, 100, 230], [160, 80, 220], [230, 90, 180]], np.float32) / 255
+            tinted = rows.copy()
+            for name in names:
+                if name.startswith("f_rest_"):
+                    tinted[:, col(name)] = 0
+            tinted[:, col("f_dc_0") : col("f_dc_0") + 3] = np.concatenate([np.broadcast_to((hues[k % len(hues)] - 0.5) / C0, (len(one), 3)) for k, one in enumerate(sheets)])
+            write_ply(os.path.join(out, "sharp_frames.ply"), names, tinted)
+        rest = np.stack([own[n] for n in names], 1)
+        if parts and fades:
+            share = left.cpu().numpy().astype(np.float64)
+            rest[:, col("opacity")] = np.where(share < 0.98, share_of(rest[:, col("opacity")], share), rest[:, col("opacity")]).astype(np.float32)
+        rest = rest[~replaced.cpu().numpy()]
+        write_ply(os.path.join(out, "fused.ply"), names, np.concatenate([rest, rows]))
+        return rows, rest
+
+    rows, rest = put(replaced, left, soft)
+    if winner > 0 and len(rows):
+        # SHARP only where it wins: both splats against the video's own frames.
+        pictures = {}
+        for n in sorted(os.listdir(images)) if images and os.path.isdir(images) else []:
+            pictures.setdefault(os.path.splitext(n)[0], os.path.join(images, n))
+        given = {part["stem"] for part in parts}
+        judges = [name for name in sorted(cameras) if name in pictures and name not in given and (not masks or os.path.exists(os.path.join(masks, name + ".png")))]
+        if not judges:
+            note("fuse: --winner has no frame of the video to judge by (--images, with cameras, other than the frames SHARP was given): left out")
+        else:
+            step = max(1.0, len(judges) / winner)
+            judges = [judges[int(i * step)] for i in range(min(winner, len(judges)))]
+
+            def frame_of(name):
+                def load():
+                    picture = torch.from_numpy(np.asarray(Image.open(pictures[name]).convert("RGB").resize((width, height), Image.LANCZOS), np.float32) / 255).to(device)
+                    subject = torch.ones(height, width, dtype=torch.bool, device=device)
+                    if masks:
+                        outline = torch.from_numpy(np.asarray(Image.open(os.path.join(masks, name + ".png")).convert("L").resize((width, height), Image.NEAREST)) > 127).to(device)
+                        subject = -torch.nn.functional.max_pool2d(-outline.float()[None, None], 2 * edge + 1, stride=1, padding=edge)[0, 0] > 0.5
+                    return picture, subject
+
+                return cameras[name], load
+
+            views = [frame_of(name) for name in judges]
+            sigma = max(1.0, winner_width * width)
+            with torch.no_grad():
+                eyes = torch.cat([(-(part["R"].T @ part["t"])).expand(len(part["means"]), 3) for part in parts])
+                lie = torch.cat([part["normals"] for part in parts])
+                score, seen, before, regions = judge(load_splat(os.path.join(out, "fused.ply"), device, linear=False), len(rows), trained, views, K, width, height, rasterize, sigma, eyes, lie)
+                x = ((score - winner_margin) / 0.1 + 0.5).clamp(0, 1)
+                won = torch.where(seen > 0, x * x * (3 - 2 * x), torch.ones_like(x))  # what no camera judged stays
+                start = 0
+                for part in parts:
+                    part["win"] = won[start : start + len(part["means"])]
+                    start += len(part["means"])
+                replaced, left = make_way(True)
+                replaced = replaced | gone
+            shares, start = won.cpu().numpy().astype(np.float64), 0
+            for k in range(len(sheets)):
+                w = shares[start : start + len(sheets[k])]
+                start += len(sheets[k])
+                sheets[k][:, col("opacity")] = share_of(sheets[k][:, col("opacity")], w).astype(np.float32)
+                sheets[k] = sheets[k][w >= 0.02]
+            was = len(rows)
+            rows, rest = put(replaced, left, True)
+            with torch.no_grad():
+                after = judge(load_splat(os.path.join(out, "fused.ply"), device, linear=False), len(rows), trained, views, K, width, height, rasterize, sigma, regions=regions)[2] if len(rows) else before
+            judged = seen > 0
+            note(f"fuse: held against {len(views)} of the video's frames (none of them SHARP's own), over {sigma:.0f} pixels. Where SHARP showed, the trained splat alone was off the frames by {before['trained']:.4f} of full brightness on average and the fused splat by {before['fused']:.4f}; of SHARP's {was:,} Gaussians {int((judged & (won >= 0.98)).sum()):,} win and stay whole, {int((judged & (won >= 0.02) & (won < 0.98)).sum()):,} stay in part, {int((judged & (won < 0.02)).sum()):,} lose and go, and {int((~judged).sum()):,} no camera judged (they stay). After that the fused splat is off by {after['fused']:.4f} in the same places")
     if even > 0 and len(rows):
         # The fused splat as it is, seen from cameras all round, against
         # the trained one: SHARP's Gaussians take what is missing.
@@ -1291,7 +1428,7 @@ def stage(argv, rasterize=None, device=None):
     NOTE[0] = lambda line: tg.say(t="log", line=line)
     preset = argv[argv.index("--preset") + 1] if "--preset" in argv else ("gradient" if args.frames > 1 else "shell")
     options = {**PRESETS[preset][1], **given}
-    for ours in ("mesh", "masks"):
+    for ours in ("mesh", "masks", "images"):
         options.pop(ours, None)
 
     splat = args.splat or os.path.join(data, "splat.ply")
@@ -1393,7 +1530,7 @@ def stage(argv, rasterize=None, device=None):
     # 3. The fusion itself.
     tg.say(t="progress", phase="fuse", i=0, n=len(stems))
     pairs = [(os.path.join(out, "pred", stem + ".ply"), os.path.join(data, "masks", stem + ".png")) for stem in stems]
-    made = fuse(*pairs[0], splat, out, data, masks=os.path.join(data, "masks"), mesh=mesh_path, rasterize=rasterize, device=device, more=pairs[1:], progress=lambda i, n: tg.say(t="progress", phase="fuse", i=i, n=n), **options)
+    made = fuse(*pairs[0], splat, out, data, masks=os.path.join(data, "masks"), images=os.path.join(data, "images"), mesh=mesh_path, rasterize=rasterize, device=device, more=pairs[1:], progress=lambda i, n: tg.say(t="progress", phase="fuse", i=i, n=n), **options)
     tg.say(t="progress", phase="writing", i=1, n=1)
     tg.say(t="result", preset=preset, frames=stems, settings=options, bytes=os.path.getsize(os.path.join(out, "fused.ply")), backend=f"SHARP · gsplat · {device} · host", **made)
 

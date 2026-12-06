@@ -70,7 +70,7 @@ cp $TR/splat_15000.ply $P/splat.ply; cp -r /work/v/sparse/0 /work/d/sparse/0
 wait $SHARP_SETUP
 tail -1 /work/setup-sharp.log; [ -x host/.sharp/venv/bin/python ] || { echo "SHARP SETUP FAILED"; tail -30 /work/setup-sharp.log; return 1; }
 echo "=== set-up done"; date -u
-run() { name=$1; shift; echo "--- $name: $*"; T0=$(date +%s); rm -f $P/sharp/fused.ply; python -u host/sharp_fuse.py stage $P --front-frame $F --sharp-python $PWD/host/.sharp/venv/bin/python "$@" 2>&1 | grep -v '"progress"' | grep -v -i 'warn' | grep 'evened out\|fused.ply\|make way\|result\|rror\|SHARP isn\|mesh of\|triangles carry\|harmonics\|to match the trained\|Traceback\|line ' | cut -c1-900 | tail -40; [ -f $P/sharp/fused.ply ] || { echo "STAGE FAILED: $name"; return 1; }; cp $P/sharp/fused.ply /out/$RUN/$name.ply; echo "    $name took $(( $(date +%s) - T0 )) s"; }
+run() { name=$1; shift; echo "--- $name: $*"; T0=$(date +%s); rm -f $P/sharp/fused.ply; python -u host/sharp_fuse.py stage $P --front-frame $F --sharp-python $PWD/host/.sharp/venv/bin/python "$@" 2>&1 | grep -v '"progress"' | grep -v -i 'warn' | grep 'evened out\|held against\|winner\|fused.ply\|make way\|result\|rror\|SHARP isn\|mesh of\|triangles carry\|harmonics\|to match the trained\|Traceback\|line ' | cut -c1-900 | tail -40; [ -f $P/sharp/fused.ply ] || { echo "STAGE FAILED: $name"; return 1; }; cp $P/sharp/fused.ply /out/$RUN/$name.ply; echo "    $name took $(( $(date +%s) - T0 )) s"; }
 [ -n "$REUSE" ] && [ -d /out/$RUN/pred ] && { mkdir -p $P/sharp/pred; cp /out/$RUN/pred/* $P/sharp/pred/; echo "SHARP's splats: the ones in /out/$RUN/pred"; }
 # VARIANTS: the fusions, "name=settings" with | between; the first one's
 # frames are the ones in which-frame.ply.
