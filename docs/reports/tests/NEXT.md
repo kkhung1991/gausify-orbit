@@ -12,8 +12,15 @@ Things decided to come back to, so they are not forgotten. Newest first.
   coverage (3% for 0.8%), and what it added was ragged speckle, because the
   strips are SHARP's surface seen at a slant. It stays a setting, in no
   preset. More of SHARP is not the cure; the edges of what there is are the
-  problem. To try next, if at all: SHARP only where it measurably beats the
-  trained splat (compare both against the frame, keep the winner a patch).
+  problem. "SHARP only where it measurably beats the trained splat"
+  (`--winner`, test 32) was tried on the grey dragon and the blue
+  character: by the plain difference to the video's other frames nearly
+  none of SHARP wins (the fused splat is 2 to 5 times farther from them
+  than the trained one), so the rule hands back the trained splat. It
+  stays a setting, in no preset. Open: the same judged by something
+  nearer the eye than a difference of brightness (the next run prints the
+  error by how far round from SHARP's frame, and fine contrast: commit
+  8713be0, not yet run), or only from views near SHARP's own.
   All round stays behind Front and Off in the app's ratings, as it is now.
 - **When SHARP is worth it at all.** One frame helped where the trained
   splat was soft and the subject has fine texture (fur, cloth: 24.5 dB),
@@ -39,6 +46,10 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · keep the winner (`--winner`, test 32) on the grey dragon
+  and the blue character: negative as a filter, a measured gap of 2 to 5
+  times as a result. A gallery of every test's pictures with their notes,
+  by model, in the app's host and the private Space (`docs/host.md`).
 - 2026-12-06 · the tests' recipe as the app's default preset (*Tested
   recipe*), with an overall score (4.1 of 5 for the trained splat alone;
   the SHARP panel and the PDF print one for each choice), the user's

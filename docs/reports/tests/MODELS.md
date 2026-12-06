@@ -130,6 +130,19 @@ cameras) and `sheets-*/` (the pictures).
 | J4 | `run30-fish/` | Fish character, whole figure (test 30) | `train/splat_15000.ply` (51 MB): already sharp; one frame smears 20° round. |
 | J5 | `run31-green/` | Green creature, whole figure (test 31) | `train/splat_15000.ply`: the cleanest; a smooth figure gives SHARP little to add. Also here: `shine-around.ply` (40 MB), the first run of `--around`: four times the coverage, as ragged speckle. |
 
+## K · Keep the winner (test 32)
+
+In the two subjects' folders of the same bucket. `--winner 36` takes away
+nearly all of SHARP, so these are the trained splat again, give or take a few
+hundred Gaussians: kept for the record.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| K1 | `run27-grey/shine-winner.ply` | 43 MB | Grey dragon, eight frames with shine, then keep the winner: 358 of SHARP's 146,778 Gaussians stay. |
+| K2 | `run27-grey/one-frame-winner.ply` | 43 MB | Grey dragon, one frame, then keep the winner: 238 of 214,796 stay. |
+| K3 | `run29-blue/shine-winner.ply` | 48 MB | Blue character, eight frames with shine, then keep the winner: 569 of 56,525 stay. |
+| K4 | `run29-blue/one-frame-winner.ply` | 48 MB | Blue character, one frame, then keep the winner: 879 of 203,958 stay. |
+
 `run21/` (the cross-fade and the full middle) and `run23/` (the second tone
 match, four widths) hold the cures that did not work; `run23/pred/` has
 SHARP's own splats of the eight frames. `run24/`'s fused files are broken (a
