@@ -307,12 +307,21 @@ patch from the side.
 
 **Advanced** starts with the set-ups the tests ran as they stand, best
 first by the tests' overall score (out of 5; the trained splat by itself
-scores 4.1): **Front, one frame** (3.6), **All round, tone evened** (3.3:
-eight frames, and SHARP takes the trained splat's tone from 36 cameras
-round the subject, `--even 36`, which took the dark band off glossy parts
-in test 26 and left pale mottling where SHARP thins out), **All round**
-(3.1) and **Front first** (2.9). One press fills in every setting below
-it; **Even the tone, cameras** is among them.
+scores 4.1), each with what the tests saw of it and the numbers of those
+tests. Four show at first: **Front, one frame** (3.6), **All round, tone
+evened** (3.3: eight frames, and SHARP takes the trained splat's tone from
+36 cameras round the subject, `--even 36`, which took the dark band off
+glossy parts in test 26 and left pale mottling where SHARP thins out),
+**All round** (3.1) and **Front first** (2.9). **Show all 14 tested
+set-ups** adds the rest, the ones that lost included, so that what did not
+work is there to try too: the thinner and thicker shell (3.6 both; one of
+three thicknesses, test 9), Front kept further round (3.3), All round with
+wider cover (3.1 at front-facing 0.7, 2.9 at 0.5), sixteen frames (2.9),
+without shine (2.9), Front with no shell (2.7), and the two first
+eight-frame set-ups, without the front-facing rule and with hard pieces
+(2.6). One press fills in every setting below it; **Even the tone,
+cameras** is among them. The list is `SHARP_SETUPS` in `src/lib/sharp.ts`;
+`node docs/reports/tests/ratings.mjs` prints it.
 
 The page uploads the frames, their masks, the cameras and the trained splat
 (what the host has from the cutout, the poses and the training stays), and

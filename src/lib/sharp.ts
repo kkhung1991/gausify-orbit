@@ -97,6 +97,36 @@ export function sharpTag(d: SharpDetail): string {
   return `sharp-${d.preset}-${d.frames}f${Object.keys(sharpChanged(d)).length ? "-custom" : ""}`;
 }
 
+/** Set-ups the tests ran as they stand (docs/reports/tests): a preset, its
+ *  frames, the settings changed, and the tests that ran it. The Advanced
+ *  section offers them with their rating; the research PDF prints the same
+ *  list. */
+const SETUPS = [
+  { id: "front", preset: "shell", frames: 1, settings: {}, tests: "11, 27–31" },
+  { id: "frontThin", preset: "shell", frames: 1, settings: { lift: 0.002 }, tests: "9" },
+  { id: "frontThick", preset: "shell", frames: 1, settings: { lift: 0.01 }, tests: "9, 11" },
+  { id: "roundEven", preset: "gradient", frames: 8, settings: { even: 36 }, tests: "26–31" },
+  { id: "frontSideOn", preset: "shell", frames: 1, settings: { sideOn: 0.25 }, tests: "9" },
+  { id: "round", preset: "gradient", frames: 8, settings: {}, tests: "25, 27–31" },
+  { id: "roundWide", preset: "gradient", frames: 8, settings: { facing: 0.7 }, tests: "25" },
+  { id: "round16", preset: "gradient", frames: 16, settings: {}, tests: "20" },
+  { id: "roundWidest", preset: "gradient", frames: 8, settings: { facing: 0.5 }, tests: "25, 33" },
+  { id: "frontFirst", preset: "claim", frames: 8, settings: {}, tests: "16, 17, 20" },
+  { id: "roundNoShine", preset: "gradient", frames: 8, settings: { shine: false }, tests: "20–24" },
+  { id: "frontNoShell", preset: "shell", frames: 1, settings: { lift: 0 }, tests: "7, 8" },
+  { id: "roundNoRule", preset: "gradient", frames: 8, settings: { facing: 0, shine: false }, tests: "16" },
+  { id: "roundHard", preset: "gradient", frames: 8, settings: { blend: 0, facing: 0, shine: false }, tests: "14, 16" },
+] as const satisfies readonly { id: string; preset: SharpPreset; frames: number; settings: Partial<SharpSettings>; tests: string }[];
+export type SharpSetup = (typeof SETUPS)[number]["id"];
+/** The ones the Advanced section shows before all are asked for: the best of each kind. */
+export const SHARP_SETUPS_FIRST: readonly SharpSetup[] = ["front", "roundEven", "round", "frontFirst"];
+
+/** Whether a detail is that set-up: its preset, its frames and nothing else changed. */
+export function isSharpSetup(d: Pick<SharpDetail, "preset" | "frames" | "settings">, setup: { preset: SharpPreset; frames: number; settings: Partial<SharpSettings> }): boolean {
+  const changed = sharpChanged(d);
+  return d.preset === setup.preset && d.frames === setup.frames && Object.keys(changed).length === Object.keys(setup.settings).length && Object.entries(setup.settings).every(([k, v]) => changed[k as keyof SharpSettings] === v);
+}
+
 // ---- A predicted rating ----------------------------------------------------
 // What the tests (docs/reports/tests) lead one to expect of a choice before
 // it is run: a score from 1 to 5 in each of six categories, and what can go
@@ -179,7 +209,11 @@ export function sharpRating(d: SharpDetail): SharpRating {
       scores.turned -= 1;
       risks.push("turns");
     }
-    if (d.frames >= 12) risks.push("slow");
+    if (d.frames >= 12) {
+      // Sixteen frames took twice the time and were no better: the back the same, the face worse, more frames sharing the eyes (test 20).
+      scores.clean -= 1;
+      risks.push("slow", "eye");
+    }
   }
   if (s.lift <= 0) {
     // SHARP inside the trained splat instead of a shell over it (tests 7 to 9).
@@ -197,31 +231,11 @@ export function sharpRating(d: SharpDetail): SharpRating {
     risks.push("leftovers");
   }
   for (const key of SHARP_CATEGORIES) scores[key] = Math.min(5, Math.max(1, scores[key]));
-  const changed = sharpChanged(d);
-  const evened = d.preset === "gradient" && d.frames === 8 && Object.keys(changed).length === 1 && changed.even === 36;
-  const tested = evened || (Object.keys(changed).length === 0 && (d.preset === "shell" ? d.frames === 1 : d.preset === "gradient" ? d.frames === 8 || d.frames === 16 : d.frames === 8));
+  const tested = SETUPS.some((setup) => isSharpSetup(d, setup));
   risks.push("subject");
   return { scores, overall: sharpOverall(scores), risks, tested };
 }
 
-/** Set-ups the tests ran as they stand, for the Advanced section to offer:
- *  a preset, its frames and the settings changed, best first by the overall
- *  score. None of them scores as high as the trained splat by itself. */
-export const SHARP_SETUPS = (
-  [
-    { id: "front", preset: "shell", frames: 1, settings: {} },
-    { id: "roundEven", preset: "gradient", frames: 8, settings: { even: 36 } },
-    { id: "round", preset: "gradient", frames: 8, settings: {} },
-    { id: "frontFirst", preset: "claim", frames: 8, settings: {} },
-  ] as const satisfies readonly { id: string; preset: SharpPreset; frames: number; settings: Partial<SharpSettings> }[]
-)
-  .map((setup) => ({ ...setup, overall: sharpRating({ ...setup, frontFrame: 1 }).overall }))
-  .sort((a, b) => b.overall - a.overall);
-export type SharpSetup = (typeof SHARP_SETUPS)[number]["id"];
-
-/** Whether a detail is that set-up: its preset, its frames and nothing else changed. */
-export function isSharpSetup(d: SharpDetail, setup: (typeof SHARP_SETUPS)[number]): boolean {
-  const changed = sharpChanged(d);
-  const theirs: Partial<SharpSettings> = setup.settings;
-  return d.preset === setup.preset && d.frames === setup.frames && Object.keys(changed).length === Object.keys(theirs).length && Object.entries(theirs).every(([k, v]) => changed[k as keyof SharpSettings] === v);
-}
+/** The tested set-ups with their overall score, best first. None of them
+ *  scores as high as the trained splat by itself. */
+export const SHARP_SETUPS = SETUPS.map((setup) => ({ ...setup, overall: sharpRating({ ...setup, frontFrame: 1 }).overall })).sort((a, b) => b.overall - a.overall);

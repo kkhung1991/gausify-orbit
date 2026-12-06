@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SHARP_OFF_OVERALL, SHARP_SETUPS, isSharpSetup, sharpChanged, sharpRating, sharpSettings, type SharpDetail } from "./sharp.ts";
+import { SHARP_OFF_OVERALL, SHARP_SETUPS, SHARP_SETUPS_FIRST, isSharpSetup, sharpChanged, sharpRating, sharpSettings, type SharpDetail } from "./sharp.ts";
 
 test("the tested set-ups come best first, each one run as it stands, none above the trained splat alone", () => {
-  assert.deepEqual(SHARP_SETUPS.map((s) => s.id), ["front", "roundEven", "round", "frontFirst"]);
+  assert.equal(SHARP_SETUPS.length, 14);
+  assert.deepEqual(SHARP_SETUPS.slice(0, 4).map((s) => s.id), ["front", "frontThin", "frontThick", "roundEven"]);
+  // What the panel's three choices stand for are among them.
+  for (const id of ["front", "round", "frontFirst"]) assert.ok(SHARP_SETUPS.some((s) => s.id === id));
+  // The few shown first are in the list, the best of all among them.
+  assert.ok(SHARP_SETUPS_FIRST.every((id) => SHARP_SETUPS.some((s) => s.id === id)) && SHARP_SETUPS_FIRST[0] === SHARP_SETUPS[0].id);
   for (const [i, setup] of SHARP_SETUPS.entries()) {
     const detail: SharpDetail = { preset: setup.preset, frames: setup.frames, frontFrame: 1, settings: { ...setup.settings } };
     const rating = sharpRating(detail);
@@ -30,4 +35,6 @@ test("a set-up with a setting changed is no longer that set-up, and evening the 
   assert.equal(rated.scores.tone, 5);
   assert.ok(rated.risks.includes("mottled"));
   assert.equal(sharpRating({ ...round, settings: { even: 24 } }).tested, false);
+  // Sixteen frames: no better and the face worse (test 20).
+  assert.ok(sharpRating({ ...round, frames: 16 }).overall < sharpRating(round).overall);
 });

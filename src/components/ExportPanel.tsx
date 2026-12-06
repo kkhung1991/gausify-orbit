@@ -6,7 +6,7 @@ import { Field, NumField, Segmented, Select, Toggle } from "./fields";
 import { SharePanel } from "./SharePanel";
 import { savedShare, shareKey } from "../lib/share";
 import type { BulkExport } from "../lib/batch";
-import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, SHARP_OFF, SHARP_OFF_OVERALL, SHARP_SETUPS, isSharpSetup, sharpChanged, sharpRating, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
+import { SHARP_CATEGORIES, SHARP_CHOICES, SHARP_FRAMES, SHARP_GROUPS, SHARP_OFF, SHARP_OFF_OVERALL, SHARP_SETUPS, SHARP_SETUPS_FIRST, isSharpSetup, sharpChanged, sharpRating, sharpSettings, type SharpChoice, type SharpDetail, type SharpSettings } from "../lib/sharp";
 import { useI18n } from "../i18n";
 
 const STORE_KEY = "splatforge.export.v1";
@@ -54,6 +54,8 @@ export function ExportPanel(p: Props) {
   const [info, setInfo] = useState<SplatInfo | null>(null);
   const [progress, setProgress] = useState<{ fraction: number; message: Msg } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // SHARP's tested set-ups: the best few, or all of them.
+  const [allSetups, setAllSetups] = useState(false);
   const set = (patch: Partial<ExportOptions>) => setOpts((o) => ({ ...o, ...patch }));
   const last = p.lastExport;
   // Open by default if this export has a valid link created on this device.
@@ -271,7 +273,7 @@ export function ExportPanel(p: Props) {
                   <h3>{te.sharpSetups}</h3>
                   <p className="help">{te.sharpSetupsHint(SHARP_OFF_OVERALL)}</p>
                   <div className="presets">
-                    {SHARP_SETUPS.map((setup, i) => (
+                    {SHARP_SETUPS.filter((setup) => allSetups || SHARP_SETUPS_FIRST.includes(setup.id) || isSharpSetup(sharp, setup)).map((setup) => (
                       <button
                         type="button"
                         key={setup.id}
@@ -280,12 +282,17 @@ export function ExportPanel(p: Props) {
                         onClick={() => set({ sharp: { preset: setup.preset, frames: setup.frames, frontFrame: sharp.frontFrame, settings: { ...setup.settings } } })}
                       >
                         <span className="preset-label">
-                          {te.sharpSetupNames[setup.id][0]} <span className="preset-rating">{te.sharpSetupScore(setup.overall, i === 0)}</span>
+                          {te.sharpSetupNames[setup.id][0]} <span className="preset-rating">{te.sharpSetupScore(setup.overall, setup === SHARP_SETUPS[0])}</span>
                         </span>
-                        <span className="preset-hint">{te.sharpSetupNames[setup.id][1]}</span>
+                        <span className="preset-hint">
+                          {te.sharpSetupNames[setup.id][1]} · {te.sharpSetupTests(setup.tests)}
+                        </span>
                       </button>
                     ))}
                   </div>
+                  <button type="button" className="link" onClick={() => setAllSetups(!allSetups)}>
+                    {allSetups ? te.sharpSetupsFewer : te.sharpSetupsAll(SHARP_SETUPS.length)}
+                  </button>
                   {SHARP_GROUPS.map((group) => (
                     <div key={group.id}>
                       <h3>{te.sharpGroups[group.id]}</h3>
