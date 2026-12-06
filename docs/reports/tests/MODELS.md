@@ -254,3 +254,18 @@ the mesh fills.
 | Q6 | `run27-grey/mesh38c/flat-with-normals.ply`, `flat-with-normals-carve-0.05.ply`, `flat-with-normals-carve-0.4.ply`, `flat-with-normals-carving-off.ply`, `trained-splat-carving-off.ply` | 5 MB each | The carving by 3 cameras (6.9°, 0.898), by 11 (6.3°, 0.924), by 88 (5.3°, 0.956), off (5.3°, 0.955), and off on the trained splat (8.6°, 0.930). |
 | Q7 | `run27-grey/mesh38c/host/mesh.ply` (and `.obj`) | 5 MB | The host's own mesh job end to end, pressing flat first, in 120 seconds; made while the carving was still by 3 cameras. |
 | Q8 | `run27-grey/mesh38/`, `run27-grey/mesh38b/` | 5 MB each | What did not matter: a grid of 480 cells, a rim of 1 pixel, Poisson's depth 10, 256 depth planes, the mean depth, calm 3, 40 rounds of smoothing, and only the refined cameras. |
+
+## R · SHARP wrapped on the new mesh (test 40)
+
+The grey dragon again: SHARP on the trained splat, wrapped onto the first
+mesh (what the presets use) or onto the new one (the splat pressed flat,
+carved by 15% of the cameras; Q4's kind). SHARP: research use only. Error
+against the video and fine contrast where SHARP shows, at SHARP's own
+frames.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| R1 | `run27-grey/shell-on-first-mesh.ply` | 69 MB | One frame as a shell on the first mesh: 0.0136, 0.84 (N4 again). |
+| R2 | `run27-grey/shell-on-new-mesh.ply` | 71 MB | The same on the new mesh: 0.0128, 0.80. Alike to look at. |
+| R3 | `run27-grey/shine-on-first-mesh.ply` | 65 MB | Eight frames with shine on the first mesh: 0.0446, 0.96 (N6 again). |
+| R4 | `run27-grey/shine-on-new-mesh.ply` | 68 MB | The same on the new mesh: 0.0464, 0.92. No better. |

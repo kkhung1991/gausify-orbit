@@ -75,6 +75,13 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · SHARP wrapped on the new mesh (test 40, the user's
+  question): no better. One frame: 0.0128 off the video for 0.0136 at its
+  own frame, fine contrast 0.80 for 0.84, and farther off beyond 40°
+  (0.1145 for 0.1064); eight frames: 0.0464 for 0.0446. The pictures are
+  alike. As in test 36, the wrap takes only the large shape from the mesh,
+  so a better mesh does not make a better SHARP layer; the presets keep
+  the first mesh (`--wrap fused --wrap-splat` to try another).
 - 2026-12-06 · The mesh's lumps and its trimmed side (test 38, the user's
   choice). Two causes, two cures, both in `host/mesh.py`. The lumps were
   the splat's own blobs: a fine-tune of 3,000 steps presses the Gaussians
