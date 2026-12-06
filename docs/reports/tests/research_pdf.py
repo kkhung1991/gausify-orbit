@@ -1,6 +1,6 @@
 """The research on SHARP over a 360° splat as one PDF, from what is filed here.
 
-    python docs/reports/tests/research_pdf.py [<out.pdf>]
+    python docs/reports/tests/research_pdf.py [<out.pdf> <out-part-2.pdf>]
 
 Reads every test's test.json and pictures, MODELS.md, and the presets and
 settings of ../figures/sharp_view.py; writes a page of HTML beside smaller
@@ -25,6 +25,10 @@ sys.path.insert(0, os.path.join(HERE, "..", "figures"))
 import sharp_view  # noqa: E402
 
 OUT = os.path.join(HERE, "..", "gausify-orbit-rs2-sharp-fusion-research.pdf")
+# GitHub takes no file over 100 MB, and the pictures stay at their full size:
+# the tests after this one, with their pictures, go in a second file.
+SPLIT = 28
+OUT2 = os.path.join(HERE, "..", "gausify-orbit-rs2-sharp-fusion-research-part-2.pdf")
 
 SUMMARY = [
     ("The question", "A splat trained from an orbit video is right from every side and a little soft. Apple's SHARP makes a splat from one photo that is crisp from that photo's angle and wrong from any other. Can SHARP's detail be put on the trained splat's shape, cleanly, from all round?"),
@@ -129,7 +133,9 @@ def models():
     return [(heading, rows) for heading, rows in groups if rows and heading != "Which one"]
 
 
-def build(folder):
+def build(folder, second=False):
+    """The page of the first file (everything, and the tests up to SPLIT) or of
+    the second (the later tests)."""
     tests = []
     for name in sorted(os.listdir(HERE)):
         entry = os.path.join(HERE, name, "test.json")
@@ -217,13 +223,19 @@ def build(folder):
     add("</section>")
 
     # ---- the tests at a glance
+    glance = len(part)
     add('<section class="newpage"><h2>The tests at a glance</h2><table class="glance"><tr><th>Test</th><th>When (UTC)</th><th>What</th><th>Verdict</th><th>Cost</th></tr>')
     for name, test in tests:
         add(f'<tr><td><a href="#t{test["number"]}">T{test["number"]:02d}</a></td><td>{test["when"][11:]}</td><td>{inline(test["title"])}</td><td><span class="badge {verdict_class(test["verdict"])}">{inline(test["verdict"])}</span></td><td>{inline(test["cost"].split(" (")[0])}</td></tr>')
     add("</table><p class=\"dim\">The cost is GPU time at $1.80 an hour. Runs that returned no pictures are not listed.</p></section>")
 
     # ---- every test
+    later = [test["number"] for _, test in tests if test["number"] > SPLIT]
+    if later:
+        add(f'<section><p class="dim">This file has the notes and pictures of tests {tests[0][1]["number"]} to {SPLIT}; those of tests {later[0]} to {later[-1]} are in <code>{os.path.basename(OUT if second else OUT2)}</code>{" (this file)" if second else ""}, next to it. The pictures are at their full size in both.</p></section>')
     for name, test in tests:
+        if (test["number"] > SPLIT) != second:
+            continue
         add(f'<section class="test newpage" id="t{test["number"]}"><p class="kicker">Test {test["number"]} · {test["when"]} UTC · code at <code>{test["commit"]}</code> · {inline(test["cost"])}</p><h2>{inline(test["title"][0].upper() + test["title"][1:])}</h2><p><span class="badge {verdict_class(test["verdict"])}">{inline(test["verdict"])}</span></p>')
         for heading in ("tested", "settings", "result"):
             if test.get(heading):
@@ -238,6 +250,8 @@ def build(folder):
     add('<section class="newpage"><h2>What next</h2><ol class="steps">' + "".join(f"<li>{i}</li>" for i in NEXT) + "</ol>")
     add("<h3>Where everything is</h3><table class=\"settings\"><tr><td>Pictures and notes</td><td><code>docs/reports/tests/</code> in the repository, a folder a test</td></tr><tr><td>Models</td><td><code>hf://buckets/kkshi91/gausify-orbit-runs/models/</code>, listed in <code>docs/reports/tests/MODELS.md</code></td></tr><tr><td>Every file of a test</td><td><code>run&lt;number&gt;/</code> in the same bucket</td></tr><tr><td>The method, written up</td><td><code>docs/host.md</code>, “SHARP on the trained splat” and “Detail from SHARP on the host”</td></tr><tr><td>The code</td><td><code>host/sharp_fuse.py</code> (the fusion, and <code>stage</code>: all of it as the host's job), <code>host/mesh.py</code>, <code>host/sharp-client.mjs</code>, and in the app <code>src/lib/sharp.ts</code> and the Export panel</td></tr></table></section>")
 
+    if second:
+        part[:glance] = [f'<section class="cover" style="padding-top:60mm"><p class="kicker">Gausify Orbit · RS2 · research notes · part 2</p><h1>SHARP on a 360° splat</h1><p class="lede">The notes and pictures of tests {later[0]} to {later[-1]}. The summary, the ratings, the settings and the earlier tests are in <code>{os.path.basename(OUT)}</code>.</p></section>']
     page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SHARP on a 360° splat</title><style>
 @page {{ size: A4; margin: 16mm 15mm 18mm; }}
 * {{ box-sizing: border-box; }}
@@ -290,10 +304,7 @@ ul, ol {{ margin: 0 0 2mm; padding-left: 5mm; }} li {{ margin-bottom: 1.3mm; }}
     return os.path.join(folder, "research.html")
 
 
-def main(out):
-    with tempfile.TemporaryDirectory() as folder:
-        page = build(folder)
-        script = """
+SCRIPT = """
 const { chromium } = require('playwright');
 (async () => {
   const browser = await chromium.launch();
@@ -306,9 +317,15 @@ const { chromium } = require('playwright');
   await browser.close();
 })().catch((e) => { console.error(e); process.exit(1); });
 """
-        subprocess.run(["node", "-e", script, page, os.path.abspath(out)], check=True)
-    print(out, f"{os.path.getsize(out) / 1e6:.1f} MB")
+
+
+def main(out, out2):
+    for second, to in ((False, out), (True, out2)):
+        with tempfile.TemporaryDirectory() as folder:
+            page = build(folder, second)
+            subprocess.run(["node", "-e", SCRIPT, page, os.path.abspath(to)], check=True)
+        print(to, f"{os.path.getsize(to) / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else OUT)
+    main(sys.argv[1] if len(sys.argv) > 1 else OUT, sys.argv[2] if len(sys.argv) > 2 else OUT2)

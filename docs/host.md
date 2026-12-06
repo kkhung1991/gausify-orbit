@@ -732,7 +732,8 @@ What `fuse` does with each SHARP splat, in order:
 What the pictures showed, test by test, is in
 [`docs/reports/tests/`](reports/tests/README.md) (tests 7 to 26), a folder a
 test with notes and stamped pictures; the same as one PDF, with which file
-to use, is [the research notes](reports/gausify-orbit-rs2-sharp-fusion-research.pdf),
+to use, is [the research notes](reports/gausify-orbit-rs2-sharp-fusion-research.pdf)
+(the tests after 28 in [a second file](reports/gausify-orbit-rs2-sharp-fusion-research-part-2.pdf)),
 and the model files are listed in [`MODELS.md`](reports/tests/MODELS.md). In short, on the generated orbit of
 [A real video](#a-real-video), with SHARP of one frame and of eight frames
 around the head:
