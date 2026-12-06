@@ -40,6 +40,7 @@ import sharp_fuse as sf
 import train_gsplat as tg
 
 TILTS = (-60, -45, -30, 0, 30, 45, 60)
+TILE = 480  # a picture's width on the sheet, and the size the measures are taken at
 
 
 def measures(alpha, solid, margin):
@@ -66,7 +67,7 @@ def main(argv):
     views = list(host_mesh.project_views(data, device))
     pivot = sf.looked_at([np.asarray(v[0].cpu() if hasattr(v[0], "cpu") else v[0]) for v in views])
     scene, _, _ = sf.mesh_scene(mesh_path)
-    tile = 480
+    tile = TILE
     places = [views[i * len(views) // 4] for i in range(4)]
     try:
         font = ImageFont.load_default(size=22)
