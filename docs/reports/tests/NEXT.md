@@ -28,12 +28,17 @@ Things decided to come back to, so they are not forgotten. Newest first.
   splat that starts with SHARP's Gaussians ends where the trained splat
   alone ends, and 4,000 more steps do not raise the trained splat either:
   it holds at about three quarters of the frames' fine contrast (0.77 to
-  0.78 on held-out frames). What sets that ceiling is the next thing to
-  find, because raising it shows from every angle: the cameras (held-out
-  frames score 21.1 dB as posed, 24.9 fitted), the number of Gaussians,
-  the size the frames are trained at, or the video itself (generated
-  frames that do not agree with one another). One run on the grey dragon
-  with one of them changed at a time, the fine contrast beside the PSNR.
+  0.79 on held-out frames). Test 35 took two causes off the list: frames at
+  twice the size (plain or Real-ESRGAN) and three times the Gaussians
+  change nothing. Left: the cameras (held-out frames score 21.1 dB as
+  posed, 24.9 fitted) and the video itself (generated frames that do not
+  agree with one another at that scale). One run with the cameras fitted
+  harder, and one on a video that is not generated.
+- **Sharpened frames, into the app.** Test 35: frames sharpened before the
+  training (unsharp mask, one pixel, 100%) give 0.83 of the frames' fine
+  contrast for 0.79, at the same likeness and the same cost. One subject,
+  one amount. To do: two more amounts (50%, 150%) and a second subject,
+  watching for halos; then a switch in the training settings.
 - **SHARP for the view it was made for.** In the app's own viewer, a
   second layer that fades out beyond 10° to 15° from its frame (a
   standard splat file cannot do that). Small gain, one view.
@@ -62,6 +67,11 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · Training on sharpened and on upscaled frames (test 35, the
+  user's idea): sharpening works (fine contrast 0.79 to 0.83, same
+  likeness, same time); frames at twice the size, plain or Real-ESRGAN, and
+  three times the Gaussians give the same splat for five times the
+  training. Four and eight times were not run.
 - 2026-12-06 · SHARP as a start, the video as the judge (test 34, the
   user's choice after test 33): negative. Training on the video mends
   what SHARP broke away from its frame and keeps none of its detail, even

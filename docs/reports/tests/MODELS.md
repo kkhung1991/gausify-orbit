@@ -160,6 +160,23 @@ the record; L1 and L7 have no SHARP in them.
 | L6 | `run27-grey/shine-plain.ply` | 56 MB | As L3 in the gentle training: 24.54 dB, 0.78. |
 | L7 | `run27-grey/trained-longer-plain.ply` | 44 MB | The control in the gentle training: 24.90 dB, 0.78. |
 
+## M · Trained on sharpened and on upscaled frames (test 35)
+
+In the grey dragon's folder of the same bucket. Each is a training from
+scratch, 15,000 steps, on the same frames made differently; no SHARP in any
+of them. Scored against the video's own frames at their own size (PSNR,
+fine contrast). M2 is the one to look at: the same splat as M1 with firmer
+edges. The upscaled ones are M1 again at more than twice the size.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| M1 | `run27-grey/control.ply` | 49 MB | The control: the frames as they are (25.15 dB, 0.789). |
+| M2 | `run27-grey/sharpen.ply` | 49 MB | Frames sharpened first (unsharp mask, one pixel, 100%): 25.12 dB, 0.829. |
+| M3 | `run27-grey/more-gaussians.ply` | 114 MB | Frames as they are, room for three times the Gaussians: 24.99 dB, 0.794. |
+| M4 | `run27-grey/lanczos2.ply` | 113 MB | Frames at twice the size by plain resampling: 25.05 dB, 0.793. |
+| M5 | `run27-grey/esrgan2.ply` | 111 MB | Frames at twice the size by Real-ESRGAN: 25.00 dB, 0.786. |
+| M6 | `run27-grey/esrgan2-then-sharpen.ply` | 115 MB | Real-ESRGAN, then sharpened: 24.92 dB, 0.845. |
+
 `run21/` (the cross-fade and the full middle) and `run23/` (the second tone
 match, four widths) hold the cures that did not work; `run23/pred/` has
 SHARP's own splats of the eight frames. `run24/`'s fused files are broken (a

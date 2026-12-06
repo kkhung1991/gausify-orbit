@@ -429,6 +429,16 @@ step, like the app's Brush. What it does for the result:
   training that moves and thins nothing by itself. What it showed: a start
   with SHARP's Gaussians trains back to the trained splat alone, its extra
   detail gone within 500 steps.
+- **Sharpened or upscaled frames** (research: test 35).
+  `docs/reports/figures/upscale_frames.py <images> <out> --how sharpen`
+  writes the frames again, sharpened (an unsharp mask, one pixel, 100%);
+  `lanczos2` and `esrgan2` write them at twice the size (plain resampling;
+  Real-ESRGAN x2plus through `spandrel`, with `--weights`); steps join with
+  `+`. On the grey dragon head, sharpened frames gave a splat with 0.83 of
+  the frames' fine contrast for 0.79, at the same PSNR against the
+  unsharpened frames and in the same time. Frames at twice the size, either
+  way, and room for three times the Gaussians gave the same splat as the
+  frames as they are, for five times the training time. Not in the app yet.
 - **Cutouts tie opacity to the matte**: besides training over a background
   colour drawn every step, the rendered opacity is pulled towards the mask
   (`--alpha-weight 0.1`).
