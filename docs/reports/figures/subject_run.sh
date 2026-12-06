@@ -17,7 +17,12 @@
 # (host/train_gsplat.py --start), and all of them measured where SHARP shows
 # (--measure, --also); REFINE_MORE: more such trainings, "name=fusion=settings"
 # with | between; REFINE_KEEP=1: the ones an earlier run left in /out/$RUN are
-# kept, for measuring them again. LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
+# kept, for measuring them again. TRAININGS: instead of SHARP and the fusions,
+# trainings from the start on other frames or settings (test 35),
+# "name=frames=settings" with | between; frames: as-they-are, lanczos2 or
+# esrgan2 (twice the size: docs/reports/figures/upscale_frames.py); each is
+# scored against the video's own frames, and the sheets come at the frames'
+# size and at twice it. TRAIN_STEPS: their length (15000). LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
 # CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
 : "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
@@ -28,7 +33,8 @@ set -o pipefail
 echo "job ${HF_JOB_ID:-unknown} on ${HF_JOB_FLAVOR:-?}: video $V, front frame $F"; date -u
 cd "$(dirname "$0")/../../.." || return 1; git log --oneline -3
 pip install -q uv 2>&1 | tail -1
-( bash host/setup.sh --sharp > /work/setup-sharp.log 2>&1; echo "setup --sharp ended with $? at $(date -u)" >> /work/setup-sharp.log ) &
+[ -n "${TRAININGS:-}" ] && echo "trainings only: no SHARP" > /work/setup-sharp.log
+[ -z "${TRAININGS:-}" ] && ( bash host/setup.sh --sharp > /work/setup-sharp.log 2>&1; echo "setup --sharp ended with $? at $(date -u)" >> /work/setup-sharp.log ) &
 SHARP_SETUP=$!
 pip install -q gsplat pillow numpy 'onnxruntime-gpu[cuda,cudnn]<1.27' pycolmap-cuda12 'torch==2.5.1' open3d 2>&1 | grep -v WARNING | tail -2
 pip install -q --no-build-isolation 'git+https://github.com/rahul-goel/fused-ssim' 2>&1 | tail -1
@@ -73,6 +79,42 @@ TR=/work/o
 P=/work/proj; mkdir -p $P/sparse /work/d/sparse; cp -r /work/v/images $P/images; cp -r /work/v/masks $P/masks
 python docs/reports/figures/refined_model.py /work/v/sparse/0 $TR/cameras_refined.json $P/sparse/0 || return 1
 cp $TR/splat_15000.ply $P/splat.ply; cp -r /work/v/sparse/0 /work/d/sparse/0
+if [ -n "${TRAININGS:-}" ]; then
+# Trainings from the start, on the cameras the first training refined; every
+# splat is then scored the same way, against the video's own frames at their
+# own size: the 14 held out, their cameras fitted afresh.
+C=/work/c; STEPS=${TRAIN_STEPS:-15000}; pip install -q spandrel 2>&1 | tail -1
+frames() { kind=$1; [ -d $C/$kind/images ] && return 0; T0=$(date +%s); from=/work/v/images
+if [ $kind != as-they-are ]; then from=/work/up-$kind
+  [ -f /work/RealESRGAN_x2plus.pth ] || [ $kind != esrgan2 ] || curl -sL --retry 3 -o /work/RealESRGAN_x2plus.pth https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth
+  python docs/reports/figures/upscale_frames.py /work/v/images $from --how ${kind%2} --weights /work/RealESRGAN_x2plus.pth 2>&1 | grep -v -i warn | tail -2 || return 1
+  mkdir -p /out/$RUN/frames-$kind; cp $from/$F.png /out/$RUN/frames-$kind/; fi
+python host/cutout.py --alpha $from /work/v/masks $C/$kind/images --rename $P/sparse/0 $C/$kind/sparse/0 | tail -1 | cut -c1-200
+echo "    the frames, $kind: $(( $(date +%s) - T0 )) s"; }
+score() { python host/train_gsplat.py --data $C/as-they-are --out /work/score --start $2 --steps 1 --strategy default --growth-stop-iter 1 --sh-degree 2 --max-resolution 1920 --eval-split-every 16 --masked --eval-fit 2>&1 | grep '"iter": 0\|Traceback\|Error' | cut -c1-300 | sed "s/^/    $1, against the video's own frames: /"; rm -rf /work/score; }
+frames as-they-are || return 1
+score trained $TR/splat_15000.ply
+LABELS=("trained from the whole video=$TR")
+IFS='|' read -ra LIST <<< "$TRAININGS"
+for one in "${LIST[@]}"; do name=${one%%=*}; rest=${one#*=}; kind=${rest%%=*}; settings=${rest#*=}
+echo "--- $name: $STEPS steps on the frames $kind $settings"; T0=$(date +%s)
+frames $kind || { echo "the frames $kind failed: $name left out"; continue; }
+python host/train_gsplat.py --data $C/$kind --out /work/t-$name --steps $STEPS --sh-degree 2 --max-splats 3000000 --max-resolution 3840 --ssim-weight 0.2 --export-every $STEPS --eval-split-every 16 --strategy mcmc --masked --eval-fit $settings 2>&1 | grep --line-buffered '"eval"\|"done"\|"dataset"\|strategy\|left out\|Traceback\|Error' | stdbuf -oL cut -c1-400
+[ -f /work/t-$name/splat_$STEPS.ply ] || { echo "TRAINING FAILED: $name"; continue; }
+cp /work/t-$name/splat_$STEPS.ply /out/$RUN/$name.ply; rm -rf /work/t-$name; echo "    $name took $(( $(date +%s) - T0 )) s"
+score $name /out/$RUN/$name.ply; LABELS+=("${name//-/ }=/out/$RUN/$name.ply")
+done
+echo "=== trained"; date -u
+# The sheets from the front frame: at its own size, and at twice it (the
+# close-up is then the middle of the picture, twice as near).
+f=$(printf %05d $(( 10#$F % 16 ? 10#$F : 10#$F + 1 ))); S0=/out/$RUN/pred/$f.ply
+[ -f $S0 ] || S0=$(ls /out/$RUN/pred/*.ply | head -1)
+mkdir -p /work/x2; python docs/reports/figures/upscale_frames.py /work/v/images /work/x2 --how lanczos --only $f | tail -1
+python host/sharp_fuse.py sheet /work/v/images/$f.png $S0 /out/$RUN/${SHEETS:-sheets}-$f "${LABELS[@]}" --data /work/d 2>&1 | grep -v -i 'warn' | tail -2 | cut -c1-300
+python host/sharp_fuse.py sheet /work/x2/$f.png $S0 /out/$RUN/${SHEETS:-sheets}-$f-x2 "${LABELS[@]}" --data /work/d 2>&1 | grep -v -i 'warn' | tail -2 | cut -c1-300
+ls -la /out/$RUN/*.ply /out/$RUN/${SHEETS:-sheets}-* | cut -c1-120
+echo '=== END'; date -u; return 0
+fi
 wait $SHARP_SETUP
 tail -1 /work/setup-sharp.log; [ -x host/.sharp/venv/bin/python ] || { echo "SHARP SETUP FAILED"; tail -30 /work/setup-sharp.log; return 1; }
 echo "=== set-up done"; date -u
