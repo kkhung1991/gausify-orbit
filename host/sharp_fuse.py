@@ -631,6 +631,8 @@ SETTINGS = {
         ("--winner-margin", "winner_margin", float, "By how much SHARP must win, from -1 to 1: the share of the two errors' sum by which the trained splat's is the larger. 0: at a tie half of SHARP stays; whole from 0.05 on, none under -0.05."),
         ("--winner-width", "winner_width", float, "Over what share of the picture's width the two errors are compared. 0.01."),
         ("--images", "images", str, "The folder of the video's frames, which --winner judges by."),
+        ("--measure", "measure", int, "Only the measuring of --winner, by this many frames, and nothing thrown away: the trained splat's and the fused one's error against the video and their fine contrast, by how far round from SHARP's nearest frame."),
+        ("--also", "also", str, "Other splats to measure in the same places, as name=file with commas between: what a training that went on from the fused splat (host/train_gsplat.py --start) made of it."),
         ("--tone", "tone", float, "What is kept takes the trained splat's tone again, over this share of the picture's width. 0: not at all. Tested 0.1 to 0.004: nothing to see, what is kept was within 2% already (test 23)."),
     ],
     "Several frames: which frame gives which part": [
@@ -729,7 +731,7 @@ def frames_round(cameras, count, front=None):
     return [stems[i] for i in taken]
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, around=False, tone=0.0, shine=False, even=0, even_width=0.01, winner=0, winner_margin=0.0, winner_width=0.01, images=None, more=(), progress=None):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, around=False, tone=0.0, shine=False, even=0, even_width=0.01, winner=0, winner_margin=0.0, winner_width=0.01, measure=0, also="", images=None, more=(), progress=None):
     import torch
     from PIL import Image
 
@@ -1255,18 +1257,19 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
         return rows, rest
 
     rows, rest = put(replaced, left, soft)
-    if winner > 0 and len(rows):
-        # SHARP only where it wins: both splats against the video's own frames.
+    judged_by = winner if winner > 0 else measure
+    if judged_by > 0 and len(rows):
+        # Both splats against the video's own frames: to keep SHARP only where it wins (--winner), or only to measure (--measure).
         pictures = {}
         for n in sorted(os.listdir(images)) if images and os.path.isdir(images) else []:
             pictures.setdefault(os.path.splitext(n)[0], os.path.join(images, n))
         given = {part["stem"] for part in parts}
         judges = [name for name in sorted(cameras) if name in pictures and name not in given and (not masks or os.path.exists(os.path.join(masks, name + ".png")))]
         if not judges:
-            note("fuse: --winner has no frame of the video to judge by (--images, with cameras, other than the frames SHARP was given): left out")
+            note("fuse: --winner and --measure have no frame of the video to judge by (--images, with cameras, other than the frames SHARP was given): left out")
         else:
-            step = max(1.0, len(judges) / winner)
-            judges = [judges[int(i * step)] for i in range(min(winner, len(judges)))]
+            step = max(1.0, len(judges) / judged_by)
+            judges = [judges[int(i * step)] for i in range(min(judged_by, len(judges)))]
 
             def frame_of(name):
                 def load():
@@ -1285,44 +1288,61 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                 eyes = torch.cat([(-(part["R"].T @ part["t"])).expand(len(part["means"]), 3) for part in parts])
                 lie = torch.cat([part["normals"] for part in parts])
                 first = load_splat(os.path.join(out, "fused.ply"), device, linear=False)
-                score, seen, before, regions = judge(first, len(rows), trained, views, K, width, height, rasterize, sigma, eyes, lie)
+                score, seen, before, regions = judge(first, len(rows), trained, views, K, width, height, rasterize, sigma, eyes, lie, score=winner > 0)
                 # The same two errors by how far round from SHARP's nearest frame the judging camera is, SHARP's own
                 # frames (0°, which judge nothing) among them: how far a frame's detail holds, as a number.
                 theirs = [frame_of(stem) for stem in sorted(given) if stem in pictures]
-                at_own = judge(first, len(rows), trained, theirs, K, width, height, rasterize, sigma, score=False)[2]
+                at_own, own_regions = judge(first, len(rows), trained, theirs, K, width, height, rasterize, sigma, score=False)[2:]
                 centre = looked_at(cameras.values())
                 towards = lambda m: (lambda d: d / max(np.linalg.norm(d), 1e-9))(-(m[:3, :3].T @ m[:3, 3]) - centre)
                 turned = lambda m: min(math.degrees(math.acos(float(np.clip(towards(m) @ towards(cameras[stem]), -1, 1)))) for stem in given)
                 bins = [("at SHARP's own frames", -1, 0.5), ("under 10° from one", 0.5, 10), ("10° to 20°", 10, 20), ("20° to 40°", 20, 40), ("over 40°", 40, 361)]
-                by_angle = [(turned(m), one) for (m, _), one in zip(theirs + views, at_own["views"] + before["views"])]
-                profile = []
-                for label, low, high in bins:
-                    inside = [one for angle, one in by_angle if low <= angle < high and one["pixels"] > 0]
-                    if inside:
-                        n = sum(one["pixels"] for one in inside)
-                        fine = [sum(one["detail"][j] * one["pixels"] for one in inside) / n for j in range(3)]
-                        profile.append(f"{label} ({len(inside)} frame{'s' if len(inside) > 1 else ''}): the trained splat off by {sum(one['trained'] for one in inside) / n:.4f}, the fused by {sum(one['fused'] for one in inside) / n:.4f}; fine contrast, the frame's taken as 1: trained {fine[1] / max(fine[0], 1e-9):.2f}, fused {fine[2] / max(fine[0], 1e-9):.2f}")
-                note("fuse: against the video by how far round from SHARP's nearest frame, where SHARP shows: " + "; ".join(profile))
-                x = ((score - winner_margin) / 0.1 + 0.5).clamp(0, 1)
-                won = torch.where(seen > 0, x * x * (3 - 2 * x), torch.ones_like(x))  # what no camera judged stays
-                start = 0
-                for part in parts:
-                    part["win"] = won[start : start + len(part["means"])]
-                    start += len(part["means"])
-                replaced, left = make_way(True)
-                replaced = replaced | gone
-            shares, start = won.cpu().numpy().astype(np.float64), 0
-            for k in range(len(sheets)):
-                w = shares[start : start + len(sheets[k])]
-                start += len(sheets[k])
-                sheets[k][:, col("opacity")] = share_of(sheets[k][:, col("opacity")], w).astype(np.float32)
-                sheets[k] = sheets[k][w >= 0.02]
-            was = len(rows)
-            rows, rest = put(replaced, left, True)
-            with torch.no_grad():
-                after = judge(load_splat(os.path.join(out, "fused.ply"), device, linear=False), len(rows), trained, views, K, width, height, rasterize, sigma, regions=regions)[2] if len(rows) else before
-            judged = seen > 0
-            note(f"fuse: held against {len(views)} of the video's frames (none of them SHARP's own), over {sigma:.0f} pixels. Where SHARP showed, the trained splat alone was off the frames by {before['trained']:.4f} of full brightness on average and the fused splat by {before['fused']:.4f}; of SHARP's {was:,} Gaussians {int((judged & (won >= 0.98)).sum()):,} win and stay whole, {int((judged & (won >= 0.02) & (won < 0.98)).sum()):,} stay in part, {int((judged & (won < 0.02)).sum()):,} lose and go, and {int((~judged).sum()):,} no camera judged (they stay). After that the fused splat is off by {after['fused']:.4f} in the same places")
+                angles = [turned(m) for m, _ in theirs + views]
+
+                def by_angle(own, others, words):
+                    profile = []
+                    for label, low, high in bins:
+                        inside = [one for angle, one in zip(angles, own["views"] + others["views"]) if low <= angle < high and one["pixels"] > 0]
+                        if inside:
+                            n = sum(one["pixels"] for one in inside)
+                            fine = [sum(one["detail"][j] * one["pixels"] for one in inside) / n for j in range(3)]
+                            profile.append(f"{label} ({len(inside)} frame{'s' if len(inside) > 1 else ''}): " + words(sum(one["trained"] for one in inside) / n, sum(one["fused"] for one in inside) / n, fine[1] / max(fine[0], 1e-9), fine[2] / max(fine[0], 1e-9)))
+                    return "; ".join(profile)
+
+                note("fuse: against the video by how far round from SHARP's nearest frame, where SHARP shows: " + by_angle(at_own, before, lambda off_t, off_f, fine_t, fine_f: f"the trained splat off by {off_t:.4f}, the fused by {off_f:.4f}; fine contrast, the frame's taken as 1: trained {fine_t:.2f}, fused {fine_f:.2f}"))
+                # Other splats in the same places (--also): what a training that went on from the fused splat made of it.
+                for one in [a for a in also.split(",") if a]:
+                    label, _, path = one.rpartition("=")
+                    if not os.path.exists(path):
+                        note(f"fuse: --also has no file {path}: left out")
+                        continue
+                    other = load_splat(path, device, linear=False)
+                    at_theirs = judge(other, len(rows), trained, theirs, K, width, height, rasterize, sigma, regions=own_regions, score=False)[2]
+                    at_others = judge(other, len(rows), trained, views, K, width, height, rasterize, sigma, regions=regions, score=False)[2]
+                    note(f"fuse: {(label or os.path.basename(path)).replace('-', ' ')}, in the same places: " + by_angle(at_theirs, at_others, lambda off_t, off_f, fine_t, fine_f: f"off by {off_f:.4f}, fine contrast {fine_f:.2f}"))
+                    del other
+            if winner > 0:
+                with torch.no_grad():
+                    x = ((score - winner_margin) / 0.1 + 0.5).clamp(0, 1)
+                    won = torch.where(seen > 0, x * x * (3 - 2 * x), torch.ones_like(x))  # what no camera judged stays
+                    start = 0
+                    for part in parts:
+                        part["win"] = won[start : start + len(part["means"])]
+                        start += len(part["means"])
+                    replaced, left = make_way(True)
+                    replaced = replaced | gone
+                shares, start = won.cpu().numpy().astype(np.float64), 0
+                for k in range(len(sheets)):
+                    w = shares[start : start + len(sheets[k])]
+                    start += len(sheets[k])
+                    sheets[k][:, col("opacity")] = share_of(sheets[k][:, col("opacity")], w).astype(np.float32)
+                    sheets[k] = sheets[k][w >= 0.02]
+                was = len(rows)
+                rows, rest = put(replaced, left, True)
+                with torch.no_grad():
+                    after = judge(load_splat(os.path.join(out, "fused.ply"), device, linear=False), len(rows), trained, views, K, width, height, rasterize, sigma, regions=regions)[2] if len(rows) else before
+                judged = seen > 0
+                note(f"fuse: held against {len(views)} of the video's frames (none of them SHARP's own), over {sigma:.0f} pixels. Where SHARP showed, the trained splat alone was off the frames by {before['trained']:.4f} of full brightness on average and the fused splat by {before['fused']:.4f}; of SHARP's {was:,} Gaussians {int((judged & (won >= 0.98)).sum()):,} win and stay whole, {int((judged & (won >= 0.02) & (won < 0.98)).sum()):,} stay in part, {int((judged & (won < 0.02)).sum()):,} lose and go, and {int((~judged).sum()):,} no camera judged (they stay). After that the fused splat is off by {after['fused']:.4f} in the same places")
     if even > 0 and len(rows):
         # The fused splat as it is, seen from cameras all round, against
         # the trained one: SHARP's Gaussians take what is missing.

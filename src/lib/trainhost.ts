@@ -93,7 +93,7 @@ export type HostEvent =
   | { t: "progress"; phase?: string; i: number; n: number }
   | { t: "dataset"; train: number; eval: number }
   | { t: "step"; iter: number; splats: number }
-  | { t: "eval"; iter: number; psnr: number; ssim: number; psnr_as_posed?: number }
+  | { t: "eval"; iter: number; psnr: number; ssim: number; fine?: number; psnr_as_posed?: number }
   | { t: "snapshot"; iter: number }
   | { t: "log"; line: string }
   | { t: "done"; kind?: undefined; iter: number; seconds: number; bytes: number; poses?: boolean }

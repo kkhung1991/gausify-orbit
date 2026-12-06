@@ -12,11 +12,16 @@
 # SHARP's splats that an earlier run left in /out/$RUN, for more fusions of
 # the same subject. VARIANTS: those fusions, "name=settings|name=settings"
 # (the default: shine, shine-even, shell-one-frame). SHEETS: a folder name
-# for the sheets other than "sheets". Wants git, ffmpeg and the libraries
+# for the sheets other than "sheets". REFINE=N: the trained splat alone and
+# each fusion are trained on for N steps on the video from where they are
+# (host/train_gsplat.py --start), and all of them measured where SHARP shows
+# (--measure, --also); REFINE_MORE: more such trainings, "name=fusion=settings"
+# with | between. LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
 # CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
 : "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
-mkdir -p /work /out/$RUN; (while sleep 30; do cp /work/run.log /out/$RUN.log 2>/dev/null; done) &
+LOG=${LOG:-$RUN}
+mkdir -p /work /out/$RUN; (while sleep 30; do cp /work/run.log /out/$LOG.log 2>/dev/null; done) &
 main() {
 set -o pipefail
 echo "job ${HF_JOB_ID:-unknown} on ${HF_JOB_FLAVOR:-?}: video $V, front frame $F"; date -u
@@ -84,6 +89,29 @@ ls -la $P $P/sharp | cut -c1-120
 for m in $P/mesh.ply $P/mesh.obj $P/mesh.jpg $P/sharp/mesh.ply; do [ -f $m ] && cp $m /out/$RUN/; done
 for one in "${FUSIONS[@]:1}"; do run ${one%%=*} ${one#*=} || echo "the fusion ${one%%=*} failed: the sheets go on without it"; done
 echo "=== fusions done"; date -u
+if [ -n "${REFINE:-}" ]; then
+# The training's images again, with the cameras the first training refined:
+# what the trained splat and the fusions made from it are lined up with.
+R=/work/r; T0=$(date +%s)
+python host/cutout.py --alpha /work/v/images /work/v/masks $R/images --rename $P/sparse/0 $R/sparse/0 | tail -1 | cut -c1-200
+echo "=== cut-out images beside the refined cameras took $(( $(date +%s) - T0 )) s"
+refine() { name=$1; start=$2; shift 2; echo "--- $name: trained on from $(basename $start) for $REFINE steps $*"; T0=$(date +%s)
+python host/train_gsplat.py --data $R --out /work/refine-$name --start $start --steps $REFINE --sh-degree 2 --max-splats 3000000 --max-resolution 1920 --ssim-weight 0.2 --export-every $(( REFINE / 4 )) --eval-split-every 16 --strategy mcmc --masked --eval-fit "$@" 2>&1 | grep --line-buffered '"eval"\|"done"\|"dataset"\|going on from\|left out\|strategy:\|Traceback\|Error' | stdbuf -oL cut -c1-400
+[ -f /work/refine-$name/splat_$REFINE.ply ] || { echo "REFINE FAILED: $name"; return 1; }
+cp /work/refine-$name/splat_$REFINE.ply /out/$RUN/$name.ply; rm -rf /work/refine-$name; echo "    $name took $(( $(date +%s) - T0 )) s"; }
+refine trained-longer $TR/splat_15000.ply || return 1
+for one in "${FUSIONS[@]}"; do n=${one%%=*}; [ -f /out/$RUN/$n.ply ] && { refine $n-trained-on /out/$RUN/$n.ply || echo "the training from $n failed: the rest goes on"; }; done
+IFS='|' read -ra MORE <<< "${REFINE_MORE:-}"
+for one in "${MORE[@]}"; do rest=${one#*=}; refine ${one%%=*} /out/$RUN/${rest%%=*}.ply ${rest#*=} || echo "the training ${one%%=*} failed: the rest goes on"; done
+echo "=== trained on"; date -u
+for one in "${FUSIONS[@]}"; do n=${one%%=*}; [ -f /out/$RUN/$n-trained-on.ply ] || continue
+ALSO="trained-longer=/out/$RUN/trained-longer.ply,$n-trained-on=/out/$RUN/$n-trained-on.ply"
+for more in "${MORE[@]}"; do rest=${more#*=}; [ "${rest%%=*}" = "$n" ] && [ -f /out/$RUN/${more%%=*}.ply ] && ALSO="$ALSO,${more%%=*}=/out/$RUN/${more%%=*}.ply"; done
+echo "--- measured where SHARP shows in $n"
+python -u host/sharp_fuse.py stage $P --front-frame $F --sharp-python $PWD/host/.sharp/venv/bin/python ${one#*=} --measure 72 --also "$ALSO" 2>&1 | grep 'against the video\|in the same places\|--also\|--measure\|rror\|Traceback\|line ' | cut -c1-1800
+done
+echo "=== measured"; date -u
+fi
 FOCAL=$(python -c "import sys; sys.path.insert(0,'host'); import train_gsplat as tg; c=list(tg.read_cameras('$P/sparse/0/cameras.bin').values())[0]; print(c['fx'])"); echo "focal $FOCAL"
 FRAMES=$(python - <<PY
 import os
@@ -108,7 +136,11 @@ for f in $FRAMES; do
   [ -f $S0 ] || { S0=/work/extra-$f.ply; host/.sharp/venv/bin/python -u host/sharp_fuse.py predict /work/v/images/$f.png $FOCAL $S0 2>&1 | tail -1 | cut -c1-200; }
   [ -f $S0 ] || { echo "no SHARP splat of $f: no sheet"; continue; }
   LABELS=("trained from the whole video=$TR")
-  for one in "${FUSIONS[@]}"; do n=${one%%=*}; [ -f /out/$RUN/$n.ply ] && LABELS+=("${n//-/ }=/out/$RUN/$n.ply"); done
+  for one in "${FUSIONS[@]}"; do n=${one%%=*}; [ -f /out/$RUN/$n.ply ] && LABELS+=("${n//-/ }=/out/$RUN/$n.ply")
+    [ -n "${REFINE:-}" ] && [ -f /out/$RUN/$n-trained-on.ply ] && LABELS+=("${n//-/ }, trained on=/out/$RUN/$n-trained-on.ply")
+    [ -n "${REFINE:-}" ] && for more in "${MORE[@]}"; do rest=${more#*=}; m=${more%%=*}; [ "${rest%%=*}" = "$n" ] && [ -f /out/$RUN/$m.ply ] && LABELS+=("${m//-/ }=/out/$RUN/$m.ply"); done
+  done
+  [ -n "${REFINE:-}" ] && [ -f /out/$RUN/trained-longer.ply ] && LABELS+=("trained longer, no SHARP=/out/$RUN/trained-longer.ply")
   LABELS+=("which frame gave which part=/out/$RUN/which-frame.ply")
   python host/sharp_fuse.py sheet /work/v/images/$f.png $S0 /out/$RUN/${SHEETS:-sheets}-$f "${LABELS[@]}" --data /work/d 2>&1 | grep -v -i 'warn' | tail -2 | cut -c1-300
 done
@@ -116,4 +148,4 @@ ls -la /out/$RUN /out/$RUN/${SHEETS:-sheets}-* | cut -c1-120
 echo '=== END'; date -u
 }
 main 2>&1 | tee /work/run.log
-cp /work/run.log /out/$RUN.log; sync; sleep 15
+cp /work/run.log /out/$LOG.log; sync; sleep 15

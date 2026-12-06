@@ -12,7 +12,7 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
       [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit] [--eval-fit-steps 50] [--exposure-opt] [--alpha-weight 0.1]
-      [--mcmc-parents error|opacity]
+      [--mcmc-parents error|opacity] [--start <splat.ply>]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
 Follows gsplat's examples/simple_trainer.py. What it does for the result:
@@ -31,6 +31,12 @@ Follows gsplat's examples/simple_trainer.py. What it does for the result:
   third of a degree it won back nearly all of the lost quality. The splat is
   then moved back into the dataset's cameras' frame before it is written.
 - Gaussians that end up transparent are left out of the .ply.
+- --start goes on from a splat file in the dataset's frame (one this
+  trainer wrote, or one made from it, such as host/sharp_fuse.py's
+  fused.ply) instead of the sparse points: its Gaussians as they are, all
+  of their colours from the first step, positions moving at a tenth of the
+  usual rate, and the score of the start itself as evaluation 0. With the
+  cameras the first training refined in sparse/0, --pose-opt is not needed.
 - Uses the fused-ssim CUDA kernel when that package is installed.
 - Masked runs train over a background colour drawn every step, like the
   app's Brush (MASKED_BACKGROUND in web/src/pipeline/train-config.ts): on a
@@ -279,6 +285,50 @@ def create_splats(xyz, rgb, sh_degree, device, seed, init_opacity=0.1, init_scal
     })
 
 
+def read_splat(path):
+    """A 3DGS .ply as `write_ply` writes one: (property names, [N, P] float32)."""
+    with open(path, "rb") as f:
+        raw = f.read()
+    mark = b"end_header\n"
+    end = raw.find(mark)
+    if end < 0:
+        raise ValueError(f"{path} is not a .ply")
+    header = raw[:end].decode("ascii", "replace").split("\n")
+    elements = [line.split() for line in header if line.startswith("element ")]
+    properties = [line.split() for line in header if line.startswith("property ")]
+    if "format binary_little_endian 1.0" not in header or len(elements) != 1 or elements[0][1] != "vertex" or any(len(q) != 3 or q[1] != "float" for q in properties):
+        raise ValueError(f"{path} is not a splat as this trainer writes one (binary, one element, float properties)")
+    count, names = int(elements[0][2]), [q[2] for q in properties]
+    return names, np.frombuffer(raw, "<f4", count * len(names), end + len(mark)).reshape(count, len(names))
+
+
+def start_splats(path, sh_degree, centre, scale, device):
+    """The Gaussians of a splat file in the dataset's frame, in the normalized
+    frame: what a training goes on from (--start). Colours beyond `sh_degree`
+    are dropped, missing ones start at zero; rows with a number that isn't
+    finite are left out."""
+    import torch
+
+    names, rows = read_splat(path)
+    rows = rows[np.isfinite(rows).all(1)]
+    column = lambda *wanted: torch.from_numpy(np.ascontiguousarray(rows[:, [names.index(n) for n in wanted]])).float().to(device)
+    n = rows.shape[0]
+    rest = sorted((name for name in names if name.startswith("f_rest_")), key=lambda name: int(name[7:]))
+    have, want = len(rest) // 3, (sh_degree + 1) ** 2 - 1
+    shN = torch.zeros(n, want, 3, device=device)
+    if have and want:
+        # The file keeps each channel's coefficients together.
+        shN[:, : min(have, want)] = column(*rest).reshape(n, 3, have).permute(0, 2, 1)[:, : min(have, want)]
+    return torch.nn.ParameterDict({
+        "means": torch.nn.Parameter((column("x", "y", "z") - torch.as_tensor(centre, device=device)) * scale),
+        "scales": torch.nn.Parameter(column("scale_0", "scale_1", "scale_2") + math.log(scale)),
+        "quats": torch.nn.Parameter(torch.nn.functional.normalize(column("rot_0", "rot_1", "rot_2", "rot_3"), dim=-1)),
+        "opacities": torch.nn.Parameter(column("opacity")[:, 0].clamp(-12, 12)),
+        "sh0": torch.nn.Parameter(column("f_dc_0", "f_dc_1", "f_dc_2")[:, None, :]),
+        "shN": torch.nn.Parameter(shN),
+    })
+
+
 def fit_similarity(source, target):
     """(s, R, t) with target ≈ s · R · source + t in the least-squares sense
     (Umeyama), for points [N, 3]; None when the points don't span a plane
@@ -403,6 +453,13 @@ def ssim(a, b, window=11, sigma=1.5):
     cov = blur(a * b) - mu_a * mu_b
     c1, c2 = 0.01 ** 2, 0.03 ** 2
     return (((2 * mu_a * mu_b + c1) * (2 * cov + c2)) / ((mu_a ** 2 + mu_b ** 2 + c1) * (var_a + var_b + c2))).mean()
+
+
+def fine_steps(image):
+    """How much fine contrast a picture [H, W, 3] has: the steps between
+    neighbouring pixels' brightness, summed."""
+    grey = image[..., :3].mean(-1)
+    return float((grey[:, 1:] - grey[:, :-1]).abs().sum() + (grey[1:] - grey[:-1]).abs().sum())
 
 
 def target_over(image, background):
@@ -706,10 +763,19 @@ def train(args, rasterize=None, device="cuda"):
         v["w2c"] = torch.from_numpy(v["w2c"]).to(device)
 
     cap = max(1000, min(args.max_splats, args.mcmc_cap)) if mcmc else args.max_splats
+    # From a splat that is in place already, positions move at a tenth of the
+    # rate that takes sparse points to a splat.
+    lr_mean = args.lr_mean if args.lr_mean is not None else (1.6e-5 if args.start else 1.6e-4)
     # gsplat's MCMC preset starts from smaller, more opaque Gaussians.
-    params = create_splats(xyz, rgb, args.sh_degree, device, args.seed, init_opacity=0.5 if mcmc else 0.1, init_scale=0.1 if mcmc else 1.0, max_points=cap)
+    if args.start:
+        params = start_splats(args.start, args.sh_degree, centre, world_scale, device)
+        # What is there stays: the budget is at least that.
+        cap = max(cap, params["means"].shape[0])
+        say(t="log", line=f"going on from the {params['means'].shape[0]:,} Gaussians of {os.path.basename(args.start)}: all of their colours from the first step, positions at {lr_mean:g}")
+    else:
+        params = create_splats(xyz, rgb, args.sh_degree, device, args.seed, init_opacity=0.5 if mcmc else 0.1, init_scale=0.1 if mcmc else 1.0, max_points=cap)
 
-    lrs = {"means": args.lr_mean * scene_scale, "scales": 5e-3, "quats": 1e-3, "opacities": 5e-2, "sh0": 2.5e-3, "shN": 2.5e-3 / 20}
+    lrs = {"means": lr_mean * scene_scale, "scales": 5e-3, "quats": 1e-3, "opacities": 5e-2, "sh0": 2.5e-3, "shN": 2.5e-3 / 20}
     optimizers = {k: torch.optim.Adam([{"params": params[k], "lr": lr, "name": k}], eps=1e-15) for k, lr in lrs.items()}
     means_schedule = torch.optim.lr_scheduler.ExponentialLR(optimizers["means"], gamma=0.01 ** (1.0 / steps))
 
@@ -742,7 +808,8 @@ def train(args, rasterize=None, device="cuda"):
         strategy.check_sanity(params, optimizers)
         state = strategy.initialize_state(scene_scale=scene_scale)
         grow_threshold = strategy.grow_grad2d
-    sh_interval = min(1000, max(1, steps // 10))
+    # The colours' directional bands come in one by one, except on a splat that has them.
+    sh_interval = min(1000, max(1, steps // 10)) if not args.start else 0
     loss_ssim, ssim_name = make_ssim(device)
     for i, v in enumerate(train_views):
         v["index"] = i
@@ -810,6 +877,7 @@ def train(args, rasterize=None, device="cuda"):
         if not eval_views:
             return
         psnrs, ssims, posed = [], [], []
+        fine_out = fine_frame = 0.0
         pictures, used = {}, []
         black = torch.zeros(3, device=device)
         background = black if args.masked else None
@@ -844,6 +912,7 @@ def train(args, rasterize=None, device="cuda"):
             psnrs.append(psnr_of(out))
             with torch.no_grad():
                 ssims.append(float(ssim(out.clamp(0, 1).permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])))
+                fine_out, fine_frame = fine_out + fine_steps(out.clamp(0, 1)), fine_frame + fine_steps(gt)
                 if args.eval_save:
                     # The frame and the splat from the camera it was scored
                     # from, side by side; a cutout over grey, where a dark
@@ -882,10 +951,13 @@ def train(args, rasterize=None, device="cuda"):
         if shapes:
             say(t="log", line=f"shapes at step {step}: effective rank {shapes['mean_rank']:.2f} on average (1 a line, 2 a disc, 3 a ball), {100 * shapes['needles']:.0f}% needles (under 1.2)")
         mean = lambda xs: sum(xs) / len(xs)
+        # `fine`: the splat's fine contrast over the frames' own. Under 1 it
+        # is softer than the video; over 1 it has detail the video hasn't.
+        fine = fine_out / max(fine_frame, 1e-9)
         if fit_eval:
-            say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), psnr_as_posed=mean(posed))
+            say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), fine=fine, psnr_as_posed=mean(posed))
         else:
-            say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims))
+            say(t="eval", iter=step, psnr=mean(psnrs), ssim=mean(ssims), fine=fine)
 
     def off_orbit(used, tilts=(-30, -15, 0, 15, 30), width=640):
         """Views the video doesn't have, as one sheet: the cameras of four
@@ -941,6 +1013,9 @@ def train(args, rasterize=None, device="cuda"):
         say(t="snapshot", iter=step)
         return written
 
+    if args.start:
+        # What the start scores by itself, before a step is taken.
+        evaluate(0)
     started = time.time()
     last_report = 0.0
     order = []
@@ -951,7 +1026,7 @@ def train(args, rasterize=None, device="cuda"):
         view = train_views[order.pop()]
         background = torch.rand(3, device=device) if args.masked else None
         probe = torch.zeros(params["means"].shape[0], GuidedMCMC.CHANNELS, device=device, requires_grad=True) if guided and step < stop else None
-        colors, alphas, info = render(view, min(args.sh_degree, (step - 1) // sh_interval), background, training=True, probe=probe)
+        colors, alphas, info = render(view, min(args.sh_degree, (step - 1) // sh_interval) if sh_interval else args.sh_degree, background, training=True, probe=probe)
         out = colors[0][..., :3]
         if apply_exposure:
             out = apply_exposure(out, view["index"])
@@ -1039,7 +1114,10 @@ def parse_args(argv=None):
     p.add_argument("--ssim-weight", type=float, default=0.2)
     p.add_argument("--export-every", type=int, default=0)
     p.add_argument("--eval-split-every", type=int, default=0)
-    p.add_argument("--lr-mean", type=float, default=1.6e-4)
+    # 1.6e-4, or a tenth of it with --start.
+    p.add_argument("--lr-mean", type=float, default=None)
+    # A splat file in the dataset's frame to go on from, in place of the sparse points.
+    p.add_argument("--start", default="")
     p.add_argument("--growth-stop-iter", type=int, default=None)
     p.add_argument("--masked", action="store_true")
     p.add_argument("--seed", type=int, default=42)

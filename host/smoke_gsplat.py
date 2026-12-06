@@ -363,6 +363,31 @@ def main():
             else:
                 check(not os.path.exists(refined_path), "no cameras written when they weren't refined")
             print("  " + next(json.dumps(e) for e in events if e["t"] == "log" and "strategy" in e["line"]))
+            if strategy == "mcmc" and not options:
+                first = (os.path.join(out, "splat_60.ply"), evals[-1], rows.shape[0])
+
+        print("training, going on from a splat file (--start)")
+        out = os.path.join(tmp, "start")
+        argv = ["--data", data, "--out", out, "--steps", "40", "--export-every", "20", "--eval-split-every", "6", "--sh-degree", "1", "--max-resolution", "48", "--max-splats", "4000", "--mcmc-cap", "1800", "--strategy", "mcmc", "--start", first[0]]
+        events = []
+        say = tg.say
+        tg.say = lambda **e: events.append(e)
+        try:
+            tg.train(tg.parse_args(argv + (["--masked"] if masked else [])), rasterize=fake_rasterization, device="cpu")
+        finally:
+            tg.say = say
+        evals = [e for e in events if e["t"] == "eval"]
+        steps = [e for e in events if e["t"] == "step"]
+        check([e["iter"] for e in evals] == [0, 20, 40], "the start is scored before a step is taken, then as usual")
+        check(abs(evals[0]["psnr"] - first[1]["psnr"]) < 0.3, f"read back, the splat scores what it did when it was written ({first[1]['psnr']:.2f} dB then, {evals[0]['psnr']:.2f} now)")
+        check(steps[0]["splats"] >= first[2] and steps[-1]["splats"] == 1800, f"its {first[2]} Gaussians are all there from the first step")
+        check(all(0 < e["fine"] < 3 for e in evals), f"fine contrast against the frames' own: {evals[0]['fine']:.2f} at the start, {evals[-1]['fine']:.2f} after")
+        check(any(e["t"] == "log" and "going on from" in e["line"] and "1.6e-05" in e["line"] for e in events), "positions move at a tenth of the usual rate")
+        names, rows = tg.read_splat(os.path.join(out, "splat_40.ply"))
+        check(np.isfinite(rows).all() and len(names) == 3 + 3 + 9 + 1 + 3 + 4, f"and the splat written after: {rows.shape[0]} Gaussians, all finite")
+        wide = tg.start_splats(first[0], 2, centre, scale, "cpu")
+        narrow = tg.start_splats(first[0], 0, centre, scale, "cpu")
+        check(wide["shN"].shape[1] == 8 and float(wide["shN"][:, 3:].abs().sum()) == 0 and float(wide["shN"][:, :3].abs().sum()) > 0 and narrow["shN"].shape[1] == 0, "a file of fewer colour bands than asked starts the others at zero; of more, drops them")
     mesh_checks(data)
     print("all checks passed")
 
