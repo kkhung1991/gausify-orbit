@@ -354,9 +354,9 @@ export const enUS: Messages = {
     glb: "Mesh (GLB)",
     formatHintGlb:
       "3D mesh with the photos' colours (Blender, three.js, AR); re-fits the splat and takes ~10–20 min",
-    formatHintGlbHost: "3D mesh with the splat's colours per vertex, built on the training host's GPU in under a minute; rougher than the browser's, no photo texture",
+    formatHintGlbHost: "3D mesh with the splat's colours per vertex, built on the training host's GPU in about two minutes; plainer than the browser's, no photo texture",
     meshOnHost: "Build on the training host",
-    meshOnHostHint: "the trained splat and the cameras go to the host, which renders depth on its GPU and closes it into a surface; off, this browser re-fits the splat and bakes the photos",
+    meshOnHostHint: "the trained splat, the cameras and the frames go to the host, which presses the splat's Gaussians flat along the surface, renders depth on its GPU and closes it into a solid; off, this browser re-fits the splat and bakes the photos",
     meshTriangles: "Triangles",
     meshTrianglesHint: "more triangles keep more shape detail",
     runMesh: (count: string) => `Build a ~${count}-triangle mesh`,
