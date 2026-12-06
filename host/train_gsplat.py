@@ -1023,7 +1023,7 @@ def train(args, rasterize=None, device="cuda"):
     extras = [name for name, on in (
         ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
         (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"each frame may give way by a smooth warp, {args.warp_opt}×{args.warp_opt} points, up to {args.warp_reach:g} px", args.warp_opt > 0), (f"opacity loss {alpha_weight:g}", alpha_weight > 0), (f"needle penalty {args.erank_reg:g}", args.erank_reg > 0),
-        (f"a mesh's outline and depth from {len(hull)} places above and below the orbit, weight {args.hull_weight:g}" + (f", plain colours there {args.hull_plain:g}" if args.hull_plain > 0 else ""), bool(hull)), (f"flat Gaussians {args.flatten:g}", args.flatten > 0), (f"normals along the depth's slope {args.normal_weight:g}", args.normal_weight > 0),
+        ((f"nothing beyond a mesh's outline (by {args.hull_margin:g} of the width)" if args.hull_margin > 0 else "a mesh's outline and depth") + f" from {len(hull)} places above and below the orbit, weight {args.hull_weight:g}" + (f", plain colours there {args.hull_plain:g}" if args.hull_plain > 0 else ""), bool(hull)), (f"flat Gaussians {args.flatten:g}", args.flatten > 0), (f"normals along the depth's slope {args.normal_weight:g}", args.normal_weight > 0),
     ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
@@ -1072,11 +1072,21 @@ def train(args, rasterize=None, device="cuda"):
         )
         image, alpha, _ = shot(cam_z, None)
         shown, solid = alpha[0, ..., 0], h["solid"].float()
-        loss = torch.abs(shown - solid).mean()
-        both = h["solid"] & (shown.detach() > 0.5)
-        if bool(both.any()):
-            depth = image[0, ..., 0] / shown.clamp_min(1e-6)
-            loss = loss + (torch.abs(depth - h["depth"])[both]).mean() / scene_scale
+        if args.hull_margin > 0:
+            # Only what is clear of the mesh's outline counts, by a margin
+            # for what the mesh has wrong: haze, streaks and floaters go,
+            # and the subject is left as the frames made it. (Held to the
+            # outline itself, and to the mesh's depth, the grey dragon lost
+            # 2 dB from its own frames: test 46.)
+            reach = max(1, round(args.hull_margin * h["width"]))
+            beyond = torch.nn.functional.max_pool2d(solid[None, None], 2 * reach + 1, stride=1, padding=reach)[0, 0] < 0.5
+            loss = (shown * beyond).mean()
+        else:
+            loss = torch.abs(shown - solid).mean()
+            both = h["solid"] & (shown.detach() > 0.5)
+            if bool(both.any()):
+                depth = image[0, ..., 0] / shown.clamp_min(1e-6)
+                loss = loss + (torch.abs(depth - h["depth"])[both]).mean() / scene_scale
         if args.hull_plain > 0 and args.sh_degree > 0:
             banded = shot(torch.cat([params["sh0"], params["shN"]], dim=1), args.sh_degree)[0][0]
             plain = shot(params["sh0"], 0)[0][0].detach()
@@ -1436,6 +1446,7 @@ def parse_args(argv=None):
     # strategies treat those as dead.
     p.add_argument("--hull", default="", help="a mesh of the subject (host/mesh.py's mesh.ply, in the dataset's frame): from places above and below the orbit, where no frame looks, the splat's opacity is held to the mesh's outline and its depth to the mesh's")
     p.add_argument("--hull-weight", type=float, default=1.0)
+    p.add_argument("--hull-margin", type=float, default=0.0, help="with --hull: only opacity farther from the mesh's outline than this share of the picture's width counts (0.015 is a start); 0 holds the opacity to the outline itself and the depth to the mesh's")
     p.add_argument("--hull-views", type=int, default=64)
     p.add_argument("--hull-plain", type=float, default=0.0, help="with --hull: from those places the colours are also held to each Gaussian's one colour, by this weight (0 is off)")
     p.add_argument("--min-opacity", type=float, default=0.005)

@@ -359,7 +359,7 @@ def main():
             areas = [float(h["solid"].float().mean()) for h in places]
             check(len(places) == 6 and min(areas) > 0.05 and max(areas) < 0.95, f"a ball among the cameras is seen from every place above and below ({min(areas):.2f} to {max(areas):.2f} of the picture)")
             check(all(float(h["depth"][h["solid"]].min()) > 0 and float(h["depth"][~h["solid"]].abs().max()) == 0 for h in places), "with a depth where it is, and none beside it")
-            hull_runs = [("mcmc", ["--hull", os.path.join(tmp, "ball.ply"), "--hull-views", "4", "--hull-plain", "1"])]
+            hull_runs = [("mcmc", ["--hull", os.path.join(tmp, "ball.ply"), "--hull-views", "4", "--hull-plain", "1"]), ("mcmc", ["--hull", os.path.join(tmp, "ball.ply"), "--hull-views", "4", "--hull-margin", "0.05"])]
         except ImportError:
             print("  (Open3D is not installed: the mesh as a guide is not checked)")
         runs = hull_runs + [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"]), ("mcmc", ["--erank-reg", "0.1"]), ("mcmc", ["--warp-opt", "4"])]
