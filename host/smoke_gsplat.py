@@ -345,10 +345,27 @@ def main():
         lines = torch.tensor([[0.0, -9.0, -9.0], [0.0, 0.0, -9.0], [0.0, 0.0, 0.0]])
         rank = tg.effective_rank(lines)
         check(abs(float(rank[0]) - 1) < 1e-3 and abs(float(rank[1]) - 2) < 1e-3 and abs(float(rank[2]) - 3) < 1e-3, "effective rank: 1 for a line, 2 for a disc, 3 for a ball")
-        runs = [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"]), ("mcmc", ["--erank-reg", "0.1"]), ("mcmc", ["--warp-opt", "4"])]
+        hull_runs = []
+        try:
+            import open3d as o3d
+
+            print("a mesh as a guide from above and below the orbit")
+            eyes = np.stack([-v["w2c"][:3, :3].T @ v["w2c"][:3, 3] for v in views])
+            ball = o3d.geometry.TriangleMesh.create_sphere(radius=0.3 * float(np.linalg.norm(eyes - eyes.mean(0), axis=1).mean()), resolution=12)
+            ball.translate(eyes.mean(0))
+            o3d.io.write_triangle_mesh(os.path.join(tmp, "ball.ply"), ball)
+            torch_views = [{"w2c": torch.from_numpy(v["w2c"]).float(), "K": torch.from_numpy(v["K"]).float(), "image": torch.zeros(36, 48, 3)} for v in views]
+            places = tg.hull_views(os.path.join(tmp, "ball.ply"), torch_views, np.zeros(3), 1.0, 6, "cpu", shrink=1)
+            areas = [float(h["solid"].float().mean()) for h in places]
+            check(len(places) == 6 and min(areas) > 0.05 and max(areas) < 0.95, f"a ball among the cameras is seen from every place above and below ({min(areas):.2f} to {max(areas):.2f} of the picture)")
+            check(all(float(h["depth"][h["solid"]].min()) > 0 and float(h["depth"][~h["solid"]].abs().max()) == 0 for h in places), "with a depth where it is, and none beside it")
+            hull_runs = [("mcmc", ["--hull", os.path.join(tmp, "ball.ply"), "--hull-views", "4", "--hull-plain", "1"])]
+        except ImportError:
+            print("  (Open3D is not installed: the mesh as a guide is not checked)")
+        runs = hull_runs + [("mcmc", []), ("default", []), ("default", ["--absgrad", "--revised-opacity"]), ("mcmc", ["--pose-opt", "--exposure-opt"]), ("mcmc", ["--mcmc-parents", "opacity", "--alpha-weight", "0"]), ("mcmc", ["--erank-reg", "0.1"]), ("mcmc", ["--warp-opt", "4"])]
         for strategy, options in runs:
             print(f"training, strategy {strategy}{' ' + ' '.join(options) if options else ''}{', masked' if masked else ''}")
-            out = os.path.join(tmp, strategy + "".join(options))
+            out = os.path.join(tmp, strategy + "".join(o for o in options if os.sep not in o))
             argv = ["--data", data, "--out", out, "--steps", "60", "--export-every", "30", "--eval-split-every", "6", "--sh-degree", "1", "--max-resolution", "48", "--max-splats", "4000", "--mcmc-cap", "1800", "--growth-stop-iter", "50", "--strategy", strategy, "--eval-save", os.path.join(out, "views"), *options]
             events = []
             say = tg.say

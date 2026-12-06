@@ -865,6 +865,59 @@ def mcmc_schedule(steps, growth_stop, n_start, cap):
     return start, stop, every
 
 
+def hull_views(mesh_path, views, centre, scale, count, device, shrink=2, seed=0):
+    """Where the subject is, from where no frame looks: `count` cameras of
+    the orbit swung 20° to 70° up or down around the point the cameras look
+    at, each with what a mesh of the subject (host/mesh.py: a closed solid)
+    shows from there, at 1/`shrink` of the frames' size: its outline and its
+    depth. The mesh comes in the dataset's frame and is taken to the
+    training's. Returns a list of {w2c, K, width, height, solid, depth}."""
+    import open3d as o3d
+    import torch
+
+    mesh = o3d.io.read_triangle_mesh(mesh_path)
+    if not len(mesh.triangles):
+        raise SystemExit(f"--hull: {mesh_path} has no triangles")
+    vertices = ((np.asarray(mesh.vertices) - np.asarray(centre, np.float64)) * scale).astype(np.float32)
+    scene = o3d.t.geometry.RaycastingScene()
+    scene.add_triangles(o3d.core.Tensor(vertices), o3d.core.Tensor(np.asarray(mesh.triangles).astype(np.uint32)))
+    cameras = [v["w2c"].detach().cpu().numpy().astype(np.float64) for v in views]
+    # The point nearest to every camera's viewing ray.
+    A, b = np.zeros((3, 3)), np.zeros(3)
+    for m in cameras:
+        R, eye = m[:3, :3], -m[:3, :3].T @ m[:3, 3]
+        across = np.eye(3) - np.outer(R[2], R[2])
+        A, b = A + across, b + across @ eye
+    pivot = np.linalg.solve(A + 1e-8 * np.eye(3), b)
+    rng = np.random.default_rng(seed)
+    out = []
+    for k in range(count):
+        at = (k * len(views)) // count
+        v, w2c = views[at], cameras[at]
+        R, t = w2c[:3, :3], w2c[:3, 3]
+        x, y, z = R[0]  # the camera's right, in the world: what it swings around
+        cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+        deg = math.radians((20 + 50 * rng.random()) * (1 if k % 2 else -1))
+        turn = np.eye(3) + math.sin(deg) * cross + (1 - math.cos(deg)) * (cross @ cross)
+        swung = np.eye(4)
+        swung[:3, :3] = R @ turn.T
+        swung[:3, 3] = R @ (pivot - turn.T @ pivot) + t
+        K = v["K"].detach().cpu().numpy().astype(np.float64).copy()
+        K[:2] /= shrink
+        height, width = v["image"].shape[0] // shrink, v["image"].shape[1] // shrink
+        ys, xs = np.mgrid[0:height, 0:width].astype(np.float32)
+        rays = np.stack([(xs + 0.5 - K[0, 2]) / K[0, 0], (ys + 0.5 - K[1, 2]) / K[1, 1], np.ones_like(xs)], -1)
+        origin = np.broadcast_to(-swung[:3, :3].T @ swung[:3, 3], rays.shape)
+        # The rays are one long along the camera's axis: their length to the hit is its depth.
+        depth = scene.cast_rays(o3d.core.Tensor(np.concatenate([origin, rays @ swung[:3, :3]], -1).astype(np.float32)))["t_hit"].numpy()
+        solid = np.isfinite(depth)
+        out.append({
+            "w2c": torch.as_tensor(swung, dtype=torch.float32, device=device), "K": torch.as_tensor(K, dtype=torch.float32, device=device), "width": width, "height": height,
+            "solid": torch.as_tensor(solid, device=device), "depth": torch.as_tensor(np.where(solid, depth, 0).astype(np.float32), device=device),
+        })
+    return out
+
+
 def effective_rank(log_scales):
     """1 for a line, 2 for a disc, 3 for a ball: exp of the entropy of each
     Gaussian's variances as shares of their sum."""
@@ -965,11 +1018,12 @@ def train(args, rasterize=None, device="cuda"):
     if args.warp_opt > 0:
         apply_warp, warp_optimizer, warp_scheduler, warp_sizes, warp_cost = make_warps(len(train_views), steps, device, args.warp_opt, args.warp_reach)
         extra_optimizers, extra_schedulers = [*extra_optimizers, warp_optimizer], [*extra_schedulers, warp_scheduler]
+    hull = hull_views(args.hull, train_views, centre, world_scale, args.hull_views, device) if args.hull else []
     alpha_weight = args.alpha_weight if args.masked else 0.0
     extras = [name for name, on in (
         ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
         (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"each frame may give way by a smooth warp, {args.warp_opt}×{args.warp_opt} points, up to {args.warp_reach:g} px", args.warp_opt > 0), (f"opacity loss {alpha_weight:g}", alpha_weight > 0), (f"needle penalty {args.erank_reg:g}", args.erank_reg > 0),
-        (f"flat Gaussians {args.flatten:g}", args.flatten > 0), (f"normals along the depth's slope {args.normal_weight:g}", args.normal_weight > 0),
+        (f"a mesh's outline and depth from {len(hull)} places above and below the orbit, weight {args.hull_weight:g}" + (f", plain colours there {args.hull_plain:g}" if args.hull_plain > 0 else ""), bool(hull)), (f"flat Gaussians {args.flatten:g}", args.flatten > 0), (f"normals along the depth's slope {args.normal_weight:g}", args.normal_weight > 0),
     ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
@@ -1003,6 +1057,31 @@ def train(args, rasterize=None, device="cuda"):
             packed=False,
             absgrad=training and args.absgrad and not mcmc,
         )
+
+    def hull_agreement(h):
+        """From a place no frame looks from (hull_views): how far the splat's
+        opacity is from the mesh's outline, and its depth from the mesh's
+        where both have the subject; with --hull-plain, also how far its
+        colours there are from each Gaussian's one colour, the bands of
+        direction having learnt nothing about that side."""
+        scales, opacities = torch.exp(params["scales"]), torch.sigmoid(params["opacities"])
+        cam_z = (params["means"] @ h["w2c"][:3, :3].T + h["w2c"][:3, 3])[:, 2:3]
+        shot = lambda colors, degree: rasterize(
+            means=params["means"], quats=params["quats"], scales=scales, opacities=opacities, colors=colors,
+            viewmats=h["w2c"][None], Ks=h["K"][None], width=h["width"], height=h["height"], sh_degree=degree, packed=False,
+        )
+        image, alpha, _ = shot(cam_z, None)
+        shown, solid = alpha[0, ..., 0], h["solid"].float()
+        loss = torch.abs(shown - solid).mean()
+        both = h["solid"] & (shown.detach() > 0.5)
+        if bool(both.any()):
+            depth = image[0, ..., 0] / shown.clamp_min(1e-6)
+            loss = loss + (torch.abs(depth - h["depth"])[both]).mean() / scene_scale
+        if args.hull_plain > 0 and args.sh_degree > 0:
+            banded = shot(torch.cat([params["sh0"], params["shN"]], dim=1), args.sh_degree)[0][0]
+            plain = shot(params["sh0"], 0)[0][0].detach()
+            loss = loss + args.hull_plain * torch.abs(banded - plain).mean()
+        return loss
 
     def normal_agreement(view):
         """How far the Gaussians' own normals (their thinnest axis) are from
@@ -1255,6 +1334,8 @@ def train(args, rasterize=None, device="cuda"):
             # Grows without bound as a Gaussian nears a line (rank 1) and is
             # zero from a disc (rank 2) on.
             loss = loss + args.erank_reg * torch.clamp(-torch.log(effective_rank(params["scales"]) - 1 + 1e-5), min=0).mean()
+        if hull and step % 4 == 0:
+            loss = loss + args.hull_weight * hull_agreement(hull[(step // 4) % len(hull)])
         if args.flatten > 0:
             # A Gaussian on a surface is a disc: its thinnest axis towards
             # nothing, so that its centre is on the surface and not under it.
@@ -1353,6 +1434,10 @@ def parse_args(argv=None):
     p.add_argument("--normal-weight", type=float, default=0.0, help="for a mesh: make the discs' normals agree with the slope of the depth they render, by this weight (0.05 is a start); every other step, at half size")
     # Opacity at or below which a Gaussian is left out of the .ply; gsplat's
     # strategies treat those as dead.
+    p.add_argument("--hull", default="", help="a mesh of the subject (host/mesh.py's mesh.ply, in the dataset's frame): from places above and below the orbit, where no frame looks, the splat's opacity is held to the mesh's outline and its depth to the mesh's")
+    p.add_argument("--hull-weight", type=float, default=1.0)
+    p.add_argument("--hull-views", type=int, default=64)
+    p.add_argument("--hull-plain", type=float, default=0.0, help="with --hull: from those places the colours are also held to each Gaussian's one colour, by this weight (0 is off)")
     p.add_argument("--min-opacity", type=float, default=0.005)
     # Classic strategy only.
     p.add_argument("--absgrad", action="store_true")
