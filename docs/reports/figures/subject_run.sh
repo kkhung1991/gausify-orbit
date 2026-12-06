@@ -23,7 +23,8 @@
 # docs/reports/figures/upscale_frames.py with + between (lanczos2 and esrgan2:
 # twice the size; sharpen; so esrgan2+sharpen, sharpen+esrgan2); each is
 # scored against the video's own frames, and the sheets come at the frames'
-# size and at twice it. TRAIN_STEPS: their length (15000). MESHES: instead of
+# size and at twice it. TRAIN_STEPS: their length (15000); TRAIN_KEEP: a
+# training whose splat is already in the run's folder is not made again. MESHES: instead of
 # all that, the mesh of the trained splat made several ways,
 # "name=settings" with | between (docs/reports/figures/mesh_compare.py). LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
@@ -107,6 +108,7 @@ LABELS=("trained from the whole video=$TR")
 IFS='|' read -ra LIST <<< "$TRAININGS"
 for one in "${LIST[@]}"; do name=${one%%=*}; rest=${one#*=}; kind=${rest%%=*}; settings=${rest#*=}
 echo "--- $name: $STEPS steps on the frames $kind $settings"; T0=$(date +%s)
+[ -n "${TRAIN_KEEP:-}" ] && [ -f /out/$RUN/$name.ply ] && { echo "    $name: the one in /out/$RUN (TRAIN_KEEP)"; LABELS+=("${name//-/ }=/out/$RUN/$name.ply"); continue; }
 frames $kind || { echo "the frames $kind failed: $name left out"; continue; }
 python host/train_gsplat.py --data $C/$kind --out /work/t-$name --steps $STEPS --sh-degree 2 --max-splats 3000000 --max-resolution 3840 --ssim-weight 0.2 --export-every $STEPS --eval-split-every 16 --strategy mcmc --masked --eval-fit $settings 2>&1 | grep --line-buffered '"eval"\|"done"\|"dataset"\|strategy\|left out\|Traceback\|Error' | stdbuf -oL cut -c1-400
 [ -f /work/t-$name/splat_$STEPS.ply ] || { echo "TRAINING FAILED: $name"; continue; }
