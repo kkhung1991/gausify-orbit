@@ -239,7 +239,7 @@ missing. By itself:
 
 ```bash
 # <project files>: sparse/0, splat.ply, optionally images/, masks/ and cameras_refined.json
-host/.venv/bin/python host/mesh.py <project files> --triangles 200000 --calm 2 --carve 0.15 --flatten 3000
+host/.venv/bin/python host/mesh.py <project files> --triangles 200000 --calm 1 --carve 0.15 --flatten 3000
 ```
 
 Two things make the surface, and both came out of test 38 (grey dragon
@@ -291,9 +291,10 @@ three cameras had cut it into pieces, and the largest piece is the mesh.
 
 `--calm` is how far the surface is then smoothed, in cells of the grid.
 With the splat pressed flat less of it is needed, and the Export panel has
-it as **Surface** (test 42, the grey dragon): *Smooth* (2, the default:
-5.6°), *Detailed* (1: 6.5°, crisper frill edges, neck ribs and eye) and *As
-the splat* (0: 8.2°, faceted). A finer grid (480 cells), a finer Poisson
+it as **Surface** (test 42, the grey dragon): *Detailed* (1, the default
+when the splat was pressed flat: 6.5°, crisper frill edges, neck ribs and
+eye), *Smooth* (2: 5.6°; the default when the splat is meshed as it is,
+whose blobs want more) and *As the splat* (0: 8.2°, faceted). A finer grid (480 cells), a finer Poisson
 (depth 10), a rim of one pixel and twice the triangles add nothing that
 can be seen to Detailed, and bring a ripple or two back: the splat's depth
 holds no finer shape than that; fur as strands is not in it. What a

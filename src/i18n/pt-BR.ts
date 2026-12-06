@@ -366,7 +366,7 @@ export const ptBR = {
     meshOnHost: "Fazer no host de treino",
     meshOnHostHint: "o splat treinado, as câmeras e os frames vão para o host, que achata as gaussianas do splat sobre a superfície, renderiza a profundidade na GPU dele e a fecha num sólido; desligado, este navegador reajusta o splat e projeta as fotos",
     meshSurface: "Superfície",
-    meshSurfaceHint: "quanto o host suaviza a malha: Suave é a mais calma; Detalhada mantém bordas, dobras e olhos mais nítidos com um pouco mais de rugosidade; Como o splat não suaviza nada",
+    meshSurfaceHint: "quanto o host suaviza a malha: Detalhada mantém bordas, dobras e olhos nítidos; Suave é mais calma e mais simples; Como o splat não suaviza nada e mostra facetas",
     meshSurfaceSmooth: "Suave",
     meshSurfaceDetailed: "Detalhada",
     meshSurfaceRaw: "Como o splat",

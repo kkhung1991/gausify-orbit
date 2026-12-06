@@ -358,7 +358,7 @@ export const es: Messages = {
     meshOnHost: "Hacerla en el host de entrenamiento",
     meshOnHostHint: "el splat entrenado, las cámaras y los frames van al host, que aplana las gaussianas del splat sobre la superficie, renderiza la profundidad en su GPU y la cierra en un sólido; apagado, este navegador reajusta el splat y proyecta las fotos",
     meshSurface: "Superficie",
-    meshSurfaceHint: "cuánto suaviza el host la malla: Suave es la más calmada; Detallada conserva bordes, pliegues y ojos más nítidos con algo más de rugosidad; Como el splat no suaviza nada",
+    meshSurfaceHint: "cuánto suaviza el host la malla: Detallada conserva bordes, pliegues y ojos nítidos; Suave es más calmada y más simple; Como el splat no suaviza nada y muestra facetas",
     meshSurfaceSmooth: "Suave",
     meshSurfaceDetailed: "Detallada",
     meshSurfaceRaw: "Como el splat",

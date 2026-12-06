@@ -358,7 +358,7 @@ export const enUS: Messages = {
     meshOnHost: "Build on the training host",
     meshOnHostHint: "the trained splat, the cameras and the frames go to the host, which presses the splat's Gaussians flat along the surface, renders depth on its GPU and closes it into a solid; off, this browser re-fits the splat and bakes the photos",
     meshSurface: "Surface",
-    meshSurfaceHint: "how far the host smooths the mesh: Smooth is the calmest; Detailed keeps crisper edges, folds and eyes for a little more roughness; As the splat smooths nothing",
+    meshSurfaceHint: "how far the host smooths the mesh: Detailed keeps crisp edges, folds and eyes; Smooth is calmer and plainer; As the splat smooths nothing and shows facets",
     meshSurfaceSmooth: "Smooth",
     meshSurfaceDetailed: "Detailed",
     meshSurfaceRaw: "As the splat",

@@ -167,11 +167,11 @@ export function ExportPanel(p: Props) {
             {meshOnHost && (
               <Field label={te.meshSurface} hint={te.meshSurfaceHint}>
                 <Select<number>
-                  value={opts.meshCalm ?? 2}
+                  value={opts.meshCalm ?? 1}
                   onChange={(meshCalm) => set({ meshCalm })}
                   options={[
-                    { value: 2, label: te.meshSurfaceSmooth },
                     { value: 1, label: te.meshSurfaceDetailed },
+                    { value: 2, label: te.meshSurfaceSmooth },
                     { value: 0, label: te.meshSurfaceRaw },
                   ]}
                 />

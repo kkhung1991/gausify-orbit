@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A polygon mesh of the subject from a trained splat, on this machine's GPU.
 
-    python host/mesh.py <project files> [--splat splat.ply] [--out mesh] [--triangles 200000] [--calm 2] [--flatten 3000]
+    python host/mesh.py <project files> [--splat splat.ply] [--out mesh] [--triangles 200000] [--calm 1] [--flatten 3000]
 
 The project's files as the training host keeps them: `sparse/0` (the
 cameras), optionally `masks/` (the subject's outline in each frame) and
@@ -611,7 +611,7 @@ def main(argv=None):
     parser.add_argument("--splat", default=None, help="the trained splat (default: <data>/splat.ply)")
     parser.add_argument("--out", default=None, help="where mesh.ply and mesh.obj go (default: <data>/mesh)")
     parser.add_argument("--triangles", type=int, default=200_000)
-    parser.add_argument("--calm", type=float, default=2.0, help="how far, in cells of the grid (320 along the subject), the surface is calmed: 0 keeps the splat's bumps, 3 loses the thinnest parts")
+    parser.add_argument("--calm", type=float, default=None, help="how far, in cells of the grid (320 along the subject), the surface is calmed: 0 keeps the splat's bumps, 3 loses the thinnest parts. Default: 1 when the splat was pressed flat first (crisper edges, folds and eyes; tests 42 and 43), 2 when it is meshed as it is, whose blobs want more")
     parser.add_argument("--carve", type=float, default=0.15, help="the share of the cameras that must see a place against the backdrop for it to be cut away (with masks): lower is tighter and loses what the frames disagree on, 1 cuts nothing")
     parser.add_argument("--method", choices=["fused", "points"], default="fused", help="fused: the views reconciled in a grid; points: the first version, every view's points as they are")
     parser.add_argument("--flatten", type=int, default=3000, help="steps of a fine-tune of the splat before it is meshed, its Gaussians pressed flat along the surface (needs the project's frames in <data>/images; without them, or with 0, the splat is meshed as it is)")
@@ -630,7 +630,8 @@ def main(argv=None):
         import shutil
 
         shutil.rmtree(work, ignore_errors=True)
-    tg.say(t="log", line=f"mesh: {len(splat['means']):,} Gaussians on {device}{', pressed flat' if flat else ''}")
+    calm = max(0.0, args.calm) if args.calm is not None else 1.0 if flat else 2.0
+    tg.say(t="log", line=f"mesh: {len(splat['means']):,} Gaussians on {device}{', pressed flat' if flat else ''}; calm {calm:g}")
     step = [0]
 
     def progress(i, n):
@@ -638,7 +639,7 @@ def main(argv=None):
             step[0] = i
             tg.say(t="progress", phase="depth", i=i, n=n)
 
-    mesh, points, frames = surface(splat, project_views(args.data, device), rasterization, triangles=max(1000, args.triangles), progress=progress, method=args.method, **({"calm": max(0.0, args.calm), "carve": min(1.0, max(0.0, args.carve))} if args.method == "fused" else {}))
+    mesh, points, frames = surface(splat, project_views(args.data, device), rasterization, triangles=max(1000, args.triangles), progress=progress, method=args.method, **({"calm": calm, "carve": min(1.0, max(0.0, args.carve))} if args.method == "fused" else {}))
     tg.say(t="progress", phase="writing", i=1, n=1)
     os.makedirs(out, exist_ok=True)
     write_mesh_ply(os.path.join(out, "mesh.ply"), mesh)
