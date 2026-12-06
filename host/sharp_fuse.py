@@ -396,7 +396,7 @@ def even_out(fused, count, trained, views, between, K, width, height, rasterize,
     return colors[first:], dict(before=before, after=after, before_between=before_between, after_between=after_between, seen=int((seen_from > 0).sum()), harmonics=k)
 
 
-def judge(fused, count, trained, views, K, width, height, rasterize, sigma, eyes=None, normals=None, apart=5.0, regions=None):
+def judge(fused, count, trained, views, K, width, height, rasterize, sigma, eyes=None, normals=None, apart=5.0, regions=None, score=True):
     """Which is nearer to the video where SHARP shows, the fused splat or
     the trained one alone: for each of the last `count` Gaussians of
     `fused` (SHARP's) a score from -1 (the trained splat alone) to 1 (the
@@ -413,7 +413,13 @@ def judge(fused, count, trained, views, K, width, height, rasterize, sigma, eyes
     from that picture: it is right there by construction), nor a camera
     within `apart` degrees of it (`eyes`: each Gaussian's own camera;
     `normals`: the surface it lies on, which a judging camera must see
-    from the front)."""
+    from the front). `score` off: only the measuring.
+
+    What is measured, where SHARP shows, in all (`trained`, `fused`: the
+    mean difference from the frame, of full brightness) and for each view
+    (`views`: the same two, and `detail`: how much fine contrast each of
+    the frame, the trained splat and the fused one has there, the mean
+    step between neighbouring pixels)."""
     import torch
 
     device = fused["means"].device
@@ -428,11 +434,18 @@ def judge(fused, count, trained, views, K, width, height, rasterize, sigma, eyes
     f, cx, cy = float(K[0, 0]), float(K[0, 2]), float(K[1, 2])
     gain, total, seen = (torch.zeros(count, device=device) for _ in range(3))
     off_trained = off_fused = pixels = 0.0
-    kept = []
+    kept, each = [], []
+
+    def detail(image, where):
+        grey = image.mean(-1)
+        steps = (grey[:, 1:] - grey[:, :-1]).abs()[:-1] + (grey[1:] - grey[:-1]).abs()[:, :-1]
+        return float((steps * where[:-1, :-1]).sum() / where[:-1, :-1].sum().clamp_min(1))
+
     for i, (w2c, load) in enumerate(views):
         picture, subject = load()
-        err_trained = (shoot(trained, w2c, K, width, height, rasterize) - picture).abs().mean(-1)
-        err_fused = (shoot(fused, w2c, K, width, height, rasterize) - picture).abs().mean(-1)
+        shot_trained, shot_fused = shoot(trained, w2c, K, width, height, rasterize), shoot(fused, w2c, K, width, height, rasterize)
+        err_trained = (shot_trained - picture).abs().mean(-1)
+        err_fused = (shot_fused - picture).abs().mean(-1)
         if regions is not None:
             there = regions[i].to(device).float()
         else:
@@ -443,7 +456,8 @@ def judge(fused, count, trained, views, K, width, height, rasterize, sigma, eyes
         off_trained += float((err_trained * there).sum())
         off_fused += float((err_fused * there).sum())
         pixels += float(there.sum())
-        if regions is not None or float(there.sum()) == 0:
+        each.append(dict(pixels=float(there.sum()), trained=float((err_trained * there).sum()), fused=float((err_fused * there).sum()), detail=[detail(image, there) for image in (picture, shot_trained, shot_fused)]))
+        if regions is not None or not score or float(there.sum()) == 0:
             continue
         better, both = blur((err_trained - err_fused) * there), blur((err_trained + err_fused) * there)
         R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
@@ -461,7 +475,7 @@ def judge(fused, count, trained, views, K, width, height, rasterize, sigma, eyes
         gain += weight * better[v, u]
         total += weight * both[v, u]
         seen += visible.float()
-    measured = dict(trained=off_trained / max(pixels, 1.0), fused=off_fused / max(pixels, 1.0), pixels=int(pixels))
+    measured = dict(trained=off_trained / max(pixels, 1.0), fused=off_fused / max(pixels, 1.0), pixels=int(pixels), views=each)
     return gain / total.clamp_min(1e-6), seen, measured, kept
 
 
@@ -1270,7 +1284,25 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             with torch.no_grad():
                 eyes = torch.cat([(-(part["R"].T @ part["t"])).expand(len(part["means"]), 3) for part in parts])
                 lie = torch.cat([part["normals"] for part in parts])
-                score, seen, before, regions = judge(load_splat(os.path.join(out, "fused.ply"), device, linear=False), len(rows), trained, views, K, width, height, rasterize, sigma, eyes, lie)
+                first = load_splat(os.path.join(out, "fused.ply"), device, linear=False)
+                score, seen, before, regions = judge(first, len(rows), trained, views, K, width, height, rasterize, sigma, eyes, lie)
+                # The same two errors by how far round from SHARP's nearest frame the judging camera is, SHARP's own
+                # frames (0°, which judge nothing) among them: how far a frame's detail holds, as a number.
+                theirs = [frame_of(stem) for stem in sorted(given) if stem in pictures]
+                at_own = judge(first, len(rows), trained, theirs, K, width, height, rasterize, sigma, score=False)[2]
+                centre = looked_at(cameras.values())
+                towards = lambda m: (lambda d: d / max(np.linalg.norm(d), 1e-9))(-(m[:3, :3].T @ m[:3, 3]) - centre)
+                turned = lambda m: min(math.degrees(math.acos(float(np.clip(towards(m) @ towards(cameras[stem]), -1, 1)))) for stem in given)
+                bins = [("at SHARP's own frames", -1, 0.5), ("under 10° from one", 0.5, 10), ("10° to 20°", 10, 20), ("20° to 40°", 20, 40), ("over 40°", 40, 361)]
+                by_angle = [(turned(m), one) for (m, _), one in zip(theirs + views, at_own["views"] + before["views"])]
+                profile = []
+                for label, low, high in bins:
+                    inside = [one for angle, one in by_angle if low <= angle < high and one["pixels"] > 0]
+                    if inside:
+                        n = sum(one["pixels"] for one in inside)
+                        fine = [sum(one["detail"][j] * one["pixels"] for one in inside) / n for j in range(3)]
+                        profile.append(f"{label} ({len(inside)} frame{'s' if len(inside) > 1 else ''}): the trained splat off by {sum(one['trained'] for one in inside) / n:.4f}, the fused by {sum(one['fused'] for one in inside) / n:.4f}; fine contrast, the frame's taken as 1: trained {fine[1] / max(fine[0], 1e-9):.2f}, fused {fine[2] / max(fine[0], 1e-9):.2f}")
+                note("fuse: against the video by how far round from SHARP's nearest frame, where SHARP shows: " + "; ".join(profile))
                 x = ((score - winner_margin) / 0.1 + 0.5).clamp(0, 1)
                 won = torch.where(seen > 0, x * x * (3 - 2 * x), torch.ones_like(x))  # what no camera judged stays
                 start = 0
