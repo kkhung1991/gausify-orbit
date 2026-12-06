@@ -104,6 +104,45 @@ def depth_map(splat, w2c, K, width, height, rasterize, extra=None):
     return image[0, ..., 0] / shown, alpha[0, ..., 0], image[0, ..., 1:] / shown[..., None]
 
 
+def shown_depth(splat, w2c, K, width, height, rasterize, near, far, slices=128, extra=None):
+    """(depth, opacity[, extra]) as depth_map, the depth being that of what
+    the pixel shows: where half of what it shows lies in front (the median
+    of the blend), not the blend's mean. The mean is drawn back by whatever
+    is seen through the surface (the far side, Gaussians inside, the faked
+    depth of a reflection) and differs from one view to the next; the
+    median stays on the surface that is seen.
+
+    Read off `slices` planes between `near` and `far` (distances along the
+    camera's axis): each Gaussian is splatted with, for every plane, how
+    much of it lies in front of that plane, so a pixel gets how much of its
+    blend lies in front of each plane, and the depth is where that passes
+    half of the pixel's opacity."""
+    import torch
+
+    device = splat["means"].device
+    w2c = torch.as_tensor(w2c, dtype=torch.float32, device=device)
+    z = splat["means"] @ w2c[2, :3] + w2c[2, 3]
+    gap = (far - near) / (slices - 1)
+    planes = near + gap * torch.arange(slices, device=device, dtype=torch.float32)
+    in_front = ((planes[None, :] - z[:, None]) / gap + 0.5).clamp(0, 1)
+    colours = in_front if extra is None else torch.cat([in_front, extra], 1)
+    image, alpha, _ = rasterize(
+        means=splat["means"], quats=splat["quats"], scales=splat["scales"], opacities=splat["opacities"], colors=colours,
+        viewmats=w2c[None], Ks=torch.as_tensor(K, dtype=torch.float32, device=device)[None], width=width, height=height, sh_degree=None, packed=False,
+    )
+    alpha = alpha[0, ..., 0]
+    front = image[0, ..., :slices]
+    half = 0.5 * alpha[..., None]
+    k = (front < half).sum(-1).clamp(1, slices - 1)  # the first plane with half in front of it
+    before, after = torch.gather(front, -1, (k - 1)[..., None])[..., 0], torch.gather(front, -1, k[..., None])[..., 0]
+    along = ((half[..., 0] - before) / (after - before).clamp_min(1e-8)).clamp(0, 1)
+    # A plane has half of a thin surface in front of it when it lies on it.
+    depth = near + gap * (k - 1 + along)
+    if extra is None:
+        return depth, alpha
+    return depth, alpha, image[0, ..., slices:] / alpha.clamp_min(1e-6)[..., None]
+
+
 def normals_from_depth(depth, f, cx, cy):
     """[H, W, 3] unit normals of the surface a depth map shows, in the
     camera's frame and turned towards the camera, and [H, W] the cosine of
@@ -176,7 +215,7 @@ def view_points(splat, views, rasterize, stride=4, soft=2.0, progress=None):
     return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
 
 
-def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None):
+def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None, shown=True, slices=128):
     """Points on the one surface all the views agree on, with normals and
     colours (numpy [N, 3] each).
 
@@ -193,7 +232,9 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
     floaters and fattened edges.
 
     `cells`: the grid's cells along the subject's longest side. `band`: how
-    far from a view's surface, in cells, its depth still counts.
+    far from a view's surface, in cells, its depth still counts. `shown`:
+    each view's depth is that of what it shows (shown_depth, on `slices`
+    planes) and not the blend's mean (depth_map).
     """
     import torch
 
@@ -231,9 +272,15 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
         backdrop = torch.zeros(total, dtype=torch.int16, device=device)  # the cameras that see the cell against the backdrop
         slab = max(1, 3_000_000 // (dims[1] * dims[2]))
         ys, zs = torch.meshgrid(torch.arange(dims[1], device=device, dtype=torch.float32), torch.arange(dims[2], device=device, dtype=torch.float32), indexing="ij")
+        corners = torch.stack([torch.stack([(low, high)[i][0], (low, high)[j][1], (low, high)[k][2]]) for i in (0, 1) for j in (0, 1) for k in (0, 1)])
         for i, (w2c, K, width, height, mask) in enumerate(views):
             fx, fy, cx, cy = float(K[0][0]), float(K[1][1]), float(K[0][2]), float(K[1][2])
-            z, alpha, rgb = depth_map(splat, w2c, K, width, height, rasterize, extra=splat["rgb"])
+            R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
+            if shown:
+                reach_of_box = corners @ R[2] + t[2]
+                z, alpha, rgb = shown_depth(splat, w2c, K, width, height, rasterize, float(reach_of_box.min().clamp_min(1e-3)), float(reach_of_box.max()), slices, extra=splat["rgb"])
+            else:
+                z, alpha, rgb = depth_map(splat, w2c, K, width, height, rasterize, extra=splat["rgb"])
             solid = alpha > 0.5 if mask is None else mask & (alpha > 0.5)
             z = smoothed_depth(z, solid, blur, soft)
             _, facing = normals_from_depth(z, fx, cx, cy)
@@ -244,7 +291,6 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
             inner = -torch.nn.functional.max_pool2d(-solid.float()[None, None], 2 * rim + 1, stride=1, padding=rim)[0, 0] > 0.5
             off = torch.nn.functional.max_pool2d(solid.float()[None, None], 2 * rim + 1, stride=1, padding=rim)[0, 0] < 0.5
             counts = torch.where(inner & (facing > 0.3), facing, torch.zeros_like(facing))
-            R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
             for x0 in range(0, dims[0], slab):
                 x1 = min(dims[0], x0 + slab)
                 xs = torch.arange(x0, x1, device=device, dtype=torch.float32)
@@ -316,7 +362,7 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
     return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
 
 
-def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=200_000, progress=None, method="fused", cells=320, smooth=10):
+def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=200_000, progress=None, method="fused", cells=320, smooth=10, shown=True):
     """An Open3D mesh of what a splat shows.
 
     `views`: an iterable of (world→camera 4×4, K 3×3, width, height, mask)
@@ -325,13 +371,15 @@ def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=
     of `cells` before the surface is closed (fused_points); "points" is the
     first version, every view's points as they are (view_points), which
     host/sharp_fuse.py's presets were tuned on. `smooth`: rounds of
-    smoothing that does not shrink. Returns (mesh, points used, views used).
+    smoothing that does not shrink. `shown` (fused only): the depth of what
+    each view shows, not the mean of its blend. Returns (mesh, points used,
+    views used).
     """
     import open3d as o3d
 
     views = list(views)
     if method == "fused":
-        points, normals, colours = fused_points(splat, views, rasterize, cells=cells, soft=1.0 if soft is None else soft, progress=progress)
+        points, normals, colours = fused_points(splat, views, rasterize, cells=cells, soft=1.0 if soft is None else soft, progress=progress, shown=bool(shown))
         depth = depth or (9 if cells >= 256 else 8 if cells >= 128 else 6)
     else:
         points, normals, colours = view_points(splat, views, rasterize, stride=stride, soft=2.0 if soft is None else soft, progress=progress)

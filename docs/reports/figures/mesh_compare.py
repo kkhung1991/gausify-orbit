@@ -10,9 +10,12 @@ one. For each: `<name>.ply` and `<name>.obj` in the out folder, and a line
 of numbers: how long it took; whether it is closed; its roughness (the mean
 angle between neighbouring triangles); how well its outline matches the
 masks from 24 of the cameras (the share of pixels they agree on, of those
-either calls the subject: 1 is the same outline), which no depth of the
-splat went into; and how far its surface is from the splat's own depth
-there (the median, in thousandths of the subject's size). And `meshes.jpg`:
+either calls the subject: 1 is the same outline; insideMask: how much of
+the mesh's outline is inside the mask; maskCovered: how much of the mask
+the mesh covers), which no depth of the splat went into; and how far its
+surface is from what the splat shows there (shown_depth; the median, in
+thousandths of the subject's size; outsideSplat: the same with its sign,
+positive when the mesh lies in front of what the splat shows). And `meshes.jpg`:
 every mesh lit from the upper left, from four places round the orbit, from
 30° higher, and close.
 """
@@ -51,7 +54,9 @@ def main(argv):
     own = []
     with torch.no_grad():
         for w2c, K, width, height, mask in some:
-            z, alpha = host_mesh.depth_map(splat, w2c, K, width, height, rasterization)
+            R, t = np.asarray(w2c)[:3, :3], np.asarray(w2c)[:3, 3]
+            far_side = splat["means"][splat["opacities"] > 0.5] @ torch.as_tensor(R[2], dtype=torch.float32, device=device) + float(t[2])
+            z, alpha = host_mesh.shown_depth(splat, w2c, K, width, height, rasterization, float(far_side.quantile(0.001).clamp_min(1e-3)), float(far_side.quantile(0.999)), 256)
             own.append((z.cpu().numpy(), (alpha > 0.5).cpu().numpy()))
     tile = 640
     w2c0, K0, width0, height0, _ = views[0]
@@ -74,6 +79,8 @@ def main(argv):
         for pair in filter(None, settings.split(",")):
             key, value = pair.split(":")
             kw[key] = value if key == "method" else float(value) if "." in value else int(value)
+        if "shown" in kw:
+            kw["shown"] = bool(kw["shown"])
         started = time.time()
         mesh, points, frames = host_mesh.surface(splat, views, rasterization, **kw)
         seconds = time.time() - started
@@ -82,17 +89,20 @@ def main(argv):
         o3d.utility.set_verbosity_level(o3d.utility.VerbosityLevel.Error)
         o3d.io.write_triangle_mesh(os.path.join(out, stem + ".obj"), mesh)
         scene, size, _ = sf.mesh_scene(os.path.join(out, stem + ".ply"))
-        agree, apart = [], []
+        agree, apart, inside_mask, covered, off = [], [], [], [], []
         for (w2c, K, width, height, mask), (z, solid) in zip(some, own):
             depth, _ = sf.mesh_view(scene, np.asarray(w2c), np.asarray(K), width, height)
             there = depth > 0
             if mask is not None:
                 m = mask.cpu().numpy()
                 agree.append(float((there & m).sum() / max(1, (there | m).sum())))
+                inside_mask.append(float((there & m).sum() / max(1, there.sum())))
+                covered.append(float((there & m).sum() / max(1, m.sum())))
             both = there & solid & (m if mask is not None else True)
             apart.append(float(np.median(np.abs(depth - z)[both])) / size if both.any() else float("nan"))
+            off.append(float(np.median((z - depth)[both])) / size if both.any() else float("nan"))
         open_edges = len(mesh.get_non_manifold_edges(allow_boundary_edges=False))
-        numbers = dict(name=name, settings=settings, seconds=round(seconds, 1), points=points, vertices=len(mesh.vertices), triangles=len(mesh.triangles), openEdges=open_edges, roughness=round(host_mesh.roughness(mesh), 2), outline=round(float(np.mean(agree)), 4) if agree else None, fromSplatDepth=round(1000 * float(np.nanmedian(apart)), 2))
+        numbers = dict(name=name, settings=settings, seconds=round(seconds, 1), points=points, vertices=len(mesh.vertices), triangles=len(mesh.triangles), openEdges=open_edges, roughness=round(host_mesh.roughness(mesh), 2), outline=round(float(np.mean(agree)), 4) if agree else None, fromSplatDepth=round(1000 * float(np.nanmedian(apart)), 2), outsideSplat=round(1000 * float(np.nanmedian(off)), 2), insideMask=round(float(np.mean(inside_mask)), 4) if inside_mask else None, maskCovered=round(float(np.mean(covered)), 4) if covered else None)
         print(json.dumps(numbers), flush=True)
         for column, (w2c, K, label) in enumerate(looks):
             depth, normal = sf.mesh_view(scene, w2c, K, tile, th)
