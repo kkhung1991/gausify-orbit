@@ -199,6 +199,8 @@ export function meshArgs(script, data, o) {
   const args = [script, data, "--triangles", String(Math.min(2_000_000, Math.max(1000, Math.round(num(o.triangles, 200_000)))))];
   // How far the surface is calmed, in cells of the mesh's grid (host/mesh.py; its own default without it).
   if (Number.isFinite(Number(o.calm)) && o.calm !== null && o.calm !== "") args.push("--calm", String(Math.min(6, Math.max(0, Number(o.calm)))));
+  // false: the splat as it is, not pressed flat first (host/mesh.py does that by itself when the frames are there).
+  if (o.flatten === false) args.push("--flatten", "0");
   return args;
 }
 

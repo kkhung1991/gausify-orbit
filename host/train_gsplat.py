@@ -12,7 +12,7 @@ the app reads. host/server.mjs starts it with one GPU visible
       [--lr-mean 1.6e-4] [--growth-stop-iter N] [--masked] [--seed 42]
       [--strategy mcmc|default] [--mcmc-cap N] [--absgrad] [--revised-opacity]
       [--pose-opt] [--pose-opt-lr 3e-4] [--eval-fit] [--eval-fit-steps 50] [--exposure-opt] [--alpha-weight 0.1]
-      [--mcmc-parents error|opacity] [--start <splat.ply>]
+      [--mcmc-parents error|opacity] [--start <splat.ply>] [--cameras <cameras_refined.json>]
   python host/train_gsplat.py --self-test     renders a test image on the GPU
 
 Follows gsplat's examples/simple_trainer.py. What it does for the result:
@@ -203,6 +203,31 @@ def load_dataset(data, max_resolution, masked):
     if len(views) < 3:
         raise ValueError(f"only {len(views)} posed images found in {data}")
     return views
+
+
+def with_cameras(views, path):
+    """The views a cameras_refined.json lists (what a training with
+    --pose-opt wrote: its training views), each with the camera it gives;
+    the rest, held out of that training and never refined, are left out."""
+    with open(path) as f:
+        listed = {os.path.splitext(c["name"])[0]: c for c in json.load(f)["images"]}
+    kept = []
+    for v in views:
+        c = listed.get(os.path.splitext(v["name"])[0])
+        if c is None:
+            continue
+        qw, qx, qy, qz = np.asarray(c["q"], np.float64) / np.linalg.norm(c["q"])
+        w2c = np.eye(4, dtype=np.float32)
+        w2c[:3, :3] = [
+            [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz), 2 * (qx * qz + qw * qy)],
+            [2 * (qx * qy + qw * qz), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qw * qx)],
+            [2 * (qx * qz - qw * qy), 2 * (qy * qz + qw * qx), 1 - 2 * (qx * qx + qy * qy)],
+        ]
+        w2c[:3, 3] = c["t"]
+        kept.append({**v, "w2c": w2c})
+    if len(kept) < 3:
+        raise ValueError(f"{path} lists only {len(kept)} of the dataset's images")
+    return kept
 
 
 def split_views(views, eval_split_every):
@@ -781,6 +806,8 @@ def train(args, rasterize=None, device="cuda"):
     mcmc = args.strategy == "mcmc"
 
     views = load_dataset(args.data, args.max_resolution, args.masked)
+    if args.cameras:
+        views = with_cameras(views, args.cameras)
     train_views, eval_views = split_views(views, args.eval_split_every)
     say(t="dataset", train=len(train_views), eval=len(eval_views))
     xyz, rgb = read_points(os.path.join(args.data, "sparse", "0", "points3D.bin"))
@@ -940,7 +967,6 @@ def train(args, rasterize=None, device="cuda"):
             return fit_similarity(refined, [centre_of(v["w2c"]) for v in train_views])
 
     eval_fix = {}  # per held-out view, the correction its last fit found
-    eval_fitted = {}  # and the camera itself, in the frame the splat trains in
     fit_eval = bool(apply_pose) or args.eval_fit
 
     def evaluate(step):
@@ -984,7 +1010,6 @@ def train(args, rasterize=None, device="cuda"):
                     if psnr_of(refit) >= posed[-1]:
                         out = refit
                         eval_fix[i] = fitted @ torch.linalg.inv(w2c)
-                        eval_fitted[i] = fitted.detach()
             psnrs.append(psnr_of(out))
             with torch.no_grad():
                 ssims.append(float(ssim(out.clamp(0, 1).permute(2, 0, 1)[None], gt.permute(2, 0, 1)[None])))
@@ -1175,15 +1200,9 @@ def train(args, rasterize=None, device="cuda"):
         moved = drift()
         with torch.no_grad():
             cameras = [(v["name"], dataset_pose(apply_pose(v["w2c"], v["index"]).cpu().numpy(), moved, centre, world_scale)) for v in train_views]
-            # The held-out cameras too, as they were fitted to the splat for
-            # the last score ("fitted"): left where they were posed they
-            # are the only ones the splat does not line up with, and a mesh
-            # that carves by every camera's mask loses a side to them.
-            held = [(eval_views[i]["name"], dataset_pose(w2c.cpu().numpy(), moved, centre, world_scale)) for i, w2c in sorted(eval_fitted.items())]
-        entry = lambda name, q, t, **more: {"name": name, "q": [float(x) for x in q], "t": [float(x) for x in t], **more}
         path = os.path.join(args.out, "cameras_refined.json")
         with open(path + ".tmp", "w") as f:
-            json.dump({"images": [entry(name, q, t) for name, (q, t) in cameras] + [entry(name, q, t, fitted=True) for name, (q, t) in held]}, f)
+            json.dump({"images": [{"name": name, "q": [float(x) for x in q], "t": [float(x) for x in t]} for name, (q, t) in cameras]}, f)
         os.replace(path + ".tmp", path)
     total = int(params["means"].shape[0])
     if written < total:
@@ -1206,6 +1225,10 @@ def parse_args(argv=None):
     p.add_argument("--lr-mean", type=float, default=None)
     # A splat file in the dataset's frame to go on from, in place of the sparse points.
     p.add_argument("--start", default="")
+    # A cameras_refined.json: its cameras for the images it lists, which are
+    # then the only ones used (with --start: the cameras that splat was
+    # fitted to, when sparse/0 still has the ones it was posed with).
+    p.add_argument("--cameras", default="")
     p.add_argument("--growth-stop-iter", type=int, default=None)
     p.add_argument("--masked", action="store_true")
     p.add_argument("--sharpen", type=float, default=0.0, help="sharpen the training frames by this many percent (an unsharp mask of one pixel) before training; 0 is off, 100 was tested (test 35)")

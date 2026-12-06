@@ -47,7 +47,10 @@ if (kind === "cutout") {
   const corners = [[1, 1, 1], [1, -1, -1], [-1, 1, -1], [-1, -1, 1]];
   const faces = [[0, 1, 2], [0, 3, 1], [0, 2, 3], [1, 3, 2]];
   const masks = existsSync(join(data, "masks")) ? readdirSync(join(data, "masks")).length : 0;
-  say({ t: "log", line: `mesh: a stand-in, no splat rendered (${statSync(join(data, "splat.ply")).size} bytes of splat, ${masks} masks)` });
+  // With the frames there the real one presses the splat flat first.
+  const frames = existsSync(join(data, "images")) ? readdirSync(join(data, "images")).length : 0;
+  say({ t: "log", line: `mesh: a stand-in, no splat rendered (${statSync(join(data, "splat.ply")).size} bytes of splat, ${masks} masks${frames ? `, ${frames} frames to press it flat by` : ""})` });
+  if (frames) say({ t: "progress", phase: "flattening", i: 1, n: 2 });
   for (const i of [1, 2]) {
     await sleep(stepMs);
     if (process.env.FAKE_FAIL && i === 2) {

@@ -195,21 +195,27 @@ export async function meshRemote(
   signal: AbortSignal,
   client = new TrainHostClient(host),
   retryForMs?: number,
+  frames: DatasetFiles | null = null,
 ): Promise<{ ply: Blob; stats: { vertices: number; triangles: number; frames: number; openEdges: number; backend: string; seconds: number } }> {
   const stages = (await client.info(signal).catch((e) => Promise.reject(signal.aborted ? cancelled() : explain(e, host)))).stages;
   if (!stages?.mesh) throw new Error("this training host is from before it could build meshes: update it (git pull, pnpm host:setup)");
   if (!stages.mesh.ok) throw new Error(`the training host can't build meshes yet: ${stages.mesh.detail}`);
+  // With the frames there too the host first presses the splat's Gaussians
+  // flat along the surface, for a smoother mesh (host/mesh.py, flattened);
+  // those a training on this host left there do not go up again.
   const files: DatasetFiles = {
-    list: async () => ["splat.ply", ...(await model.list()).map((n) => `sparse/0/${n}`), ...(masks ? (await masks.list()).map((n) => `masks/${n}`) : [])],
-    read: async (p) => (p === "splat.ply" ? splat : p.startsWith("sparse/0/") ? model.read(p.slice("sparse/0/".length)) : masks!.read(p.slice("masks/".length))),
+    list: async () => ["splat.ply", ...(frames ? (await frames.list()).map((n) => `images/${n}`) : []), ...(await model.list()).map((n) => `sparse/0/${n}`), ...(masks ? (await masks.list()).map((n) => `masks/${n}`) : [])],
+    read: async (p) => (p === "splat.ply" ? splat : p.startsWith("images/") ? frames!.read(p.slice("images/".length)) : p.startsWith("sparse/0/") ? model.read(p.slice("sparse/0/".length)) : masks!.read(p.slice("masks/".length))),
   };
   // Cameras a training refined are in the project's model already; the
   // host's own copy of them, and an earlier mesh, would only be stale.
-  const prune = ["sparse/", "masks/", "mesh/", "cameras_refined.json"];
+  const prune = ["images/", "sparse/", "masks/", "mesh/", "cameras_refined.json"];
+  const flat = frames ? 0.3 : 0;
   const { jobId, done } = await runStage("mesh", { triangles }, files, prune, host, session, rep, signal, client, (phase, i, n) => {
     if (phase === "writing") rep.progress(0.95, { key: "mesh.writing" });
-    else if (i >= n) rep.progress(0.6, { key: "mesh.extracting" });
-    else rep.progress((0.6 * i) / Math.max(n, 1), { key: "mesh.depth", args: { i, n } });
+    else if (phase === "flattening") rep.progress((flat * i) / Math.max(n, 1), { key: "mesh.fineTune", args: { iter: i, total: n } });
+    else if (i >= n) rep.progress(flat + 0.6 - flat / 2, { key: "mesh.extracting" });
+    else rep.progress(flat + ((0.6 - flat / 2) * i) / Math.max(n, 1), { key: "mesh.depth", args: { i, n } });
   }, retryForMs);
   rep.progress(1, { key: "host.downloading" });
   const ply = await client.download(jobId, "mesh/mesh.ply", signal);

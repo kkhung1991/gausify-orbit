@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """A polygon mesh of the subject from a trained splat, on this machine's GPU.
 
-    python host/mesh.py <project files> [--splat splat.ply] [--out mesh] [--triangles 200000] [--calm 2]
+    python host/mesh.py <project files> [--splat splat.ply] [--out mesh] [--triangles 200000] [--calm 2] [--flatten 3000]
 
 The project's files as the training host keeps them: `sparse/0` (the
 cameras), optionally `masks/` (the subject's outline in each frame) and
 `cameras_refined.json` (what training with --pose-opt wrote), and the
 trained splat in the dataset's frame, as train_gsplat.py and Brush write it.
+
+With the project's frames there too (`images/`), the splat is first
+fine-tuned for the mesh, for `--flatten` steps: its Gaussians pressed into
+discs that lie along the surface (flattened; `--flatten 0` skips it). The
+trained splat itself is not touched.
 
 The depth of what the splat shows from every camera, inside that frame's
 mask, goes into a grid of cells round the subject, where the cameras'
@@ -498,9 +503,8 @@ def write_mesh_ply(path, mesh):
 
 
 def project_views(data, device, max_side=1600):
-    """The project's cameras as `surface` takes them, each with its mask
-    when the project has masks: the refined ones when training wrote them,
-    and then only those."""
+    """The project's cameras as `surface` takes them: refined ones when
+    training wrote them, each with its mask when the project has masks."""
     import torch
     from PIL import Image
 
@@ -512,12 +516,6 @@ def project_views(data, device, max_side=1600):
         moved = {os.path.splitext(c["name"])[0]: w2c_of(c["q"], c["t"]) for c in json.load(open(refined))["images"]}
     for name, cam_id, w2c in images:
         stem = os.path.splitext(name)[0]
-        if moved and stem not in moved:
-            # A frame the training held out kept the camera it was posed
-            # with, and the splat stands where the refined ones put it: from
-            # there the splat and the frame's mask do not line up, and a few
-            # such cameras carve a side of the subject away (test 38).
-            continue
         camera = cameras[cam_id]
         mask = None
         path = os.path.join(data, "masks", stem + ".png")
@@ -536,6 +534,70 @@ def project_views(data, device, max_side=1600):
         yield moved.get(stem, w2c), K, width, height, mask
 
 
+def flattened(data, splat_path, steps, work, weight=100.0, normals=0.05):
+    """The trained splat fine-tuned for a mesh, as a file; None, with a log
+    line saying why, when it cannot be made.
+
+    A trained splat is made to look right, not to lie on the surface: big
+    round Gaussians sit with their centres under it, and the depth it shows
+    is cobbled at their size, which is what the mesh's lumps are. A short
+    training on from it (train_gsplat.py --start: no Gaussians added, taken
+    or moved far) with `--flatten` presses every Gaussian into a disc and
+    `--normal-weight` turns the discs to lie along the surface that their
+    own depth shows. The pictures it draws stay within what two trainings
+    differ by; the mesh of it is smoother and as tight (test 38). Needs the
+    project's frames (`images/`, cut out by `masks/` when there are masks),
+    which a mesh of the splat as it is does not."""
+    import shutil
+    import subprocess
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    images = os.path.join(data, "images")
+    if not (os.path.isdir(images) and len(os.listdir(images)) >= 3):
+        tg.say(t="log", line="mesh: the project's frames are not on the host, so the splat is meshed as it is (a rougher surface)")
+        return None
+    shutil.rmtree(work, ignore_errors=True)
+    dataset = data
+    masks = os.path.join(data, "masks")
+    masked = os.path.isdir(masks) and len(os.listdir(masks)) > 0
+    if masked:
+        dataset = os.path.join(work, "alpha")
+        made = subprocess.run([sys.executable, "-u", os.path.join(here, "cutout.py"), "--alpha", images, masks, os.path.join(dataset, "images"), "--rename", os.path.join(data, "sparse", "0"), os.path.join(dataset, "sparse", "0")], capture_output=True, text=True)
+        if made.returncode != 0:
+            said = (made.stderr or made.stdout).strip().splitlines()
+            tg.say(t="log", line=f"mesh: the frames could not be cut out ({said[-1][:200] if said else 'no message'}), so the splat is meshed as it is")
+            return None
+    names, _ = tg.read_splat(splat_path)
+    degree = max(0, round((len([n for n in names if n.startswith("f_rest_")]) // 3 + 1) ** 0.5) - 1)
+    out = os.path.join(work, "tune")
+    command = [sys.executable, "-u", os.path.join(here, "train_gsplat.py"), "--data", dataset, "--out", out, "--start", splat_path, "--steps", str(steps), "--export-every", str(steps), "--eval-split-every", "0",
+               "--strategy", "default", "--growth-stop-iter", "1", "--sh-degree", str(degree), "--max-splats", "3000000", "--max-resolution", "1920", "--ssim-weight", "0.2", "--flatten", f"{weight:g}", "--normal-weight", f"{normals:g}"]
+    if masked:
+        command.append("--masked")
+    refined = os.path.join(data, "cameras_refined.json")
+    if os.path.exists(refined):
+        command += ["--cameras", refined]
+    tg.say(t="log", line=f"mesh: {steps} steps on from the splat first, its Gaussians pressed flat along the surface")
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    last = ""
+    for line in process.stdout:
+        line = line.strip()
+        if not line:
+            continue
+        last = line
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("t") == "step":
+            tg.say(t="progress", phase="flattening", i=int(event.get("iter", 0)), n=steps)
+    result = os.path.join(out, f"splat_{steps}.ply")
+    if process.wait() != 0 or not os.path.exists(result):
+        tg.say(t="log", line=f"mesh: the fine-tune did not finish ({last[:200]}), so the splat is meshed as it is")
+        return None
+    return result
+
+
 def main(argv=None):
     import argparse
 
@@ -546,6 +608,7 @@ def main(argv=None):
     parser.add_argument("--triangles", type=int, default=200_000)
     parser.add_argument("--calm", type=float, default=2.0, help="how far, in cells of the grid (320 along the subject), the surface is calmed: 0 keeps the splat's bumps, 3 loses the thinnest parts")
     parser.add_argument("--method", choices=["fused", "points"], default="fused", help="fused: the views reconciled in a grid; points: the first version, every view's points as they are")
+    parser.add_argument("--flatten", type=int, default=3000, help="steps of a fine-tune of the splat before it is meshed, its Gaussians pressed flat along the surface (needs the project's frames in <data>/images; without them, or with 0, the splat is meshed as it is)")
     args = parser.parse_args(argv)
     import open3d as o3d
     import torch
@@ -553,8 +616,15 @@ def main(argv=None):
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     out = args.out or os.path.join(args.data, "mesh")
-    splat = load_splat(args.splat or os.path.join(args.data, "splat.ply"), device)
-    tg.say(t="log", line=f"mesh: {len(splat['means']):,} Gaussians on {device}")
+    splat_path = args.splat or os.path.join(args.data, "splat.ply")
+    work = os.path.join(out, "flat")
+    flat = flattened(args.data, splat_path, args.flatten, work) if args.flatten > 0 and args.method == "fused" and device == "cuda" else None
+    splat = load_splat(flat or splat_path, device)
+    if flat:
+        import shutil
+
+        shutil.rmtree(work, ignore_errors=True)
+    tg.say(t="log", line=f"mesh: {len(splat['means']):,} Gaussians on {device}{', pressed flat' if flat else ''}")
     step = [0]
 
     def progress(i, n):

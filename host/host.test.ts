@@ -505,6 +505,15 @@ test("a mesh of the trained splat on the host: splat, cameras and masks up, the 
   await meshRemote(bytes("ply\nthe trained splat"), model, null, 20_000, fake(), session, again.rep, none(), client);
   assert.deepEqual(client.sent, []);
   assert.ok(again.seen.log.some((l) => /21 bytes of splat, 0 masks/.test(l)), again.seen.log.join("\n"));
+
+  // With the project's frames, which the host presses the splat flat by
+  // first: they go up once, and the step is reported.
+  client.sent = [];
+  const flat = stageReport();
+  await meshRemote(bytes("ply\nthe trained splat"), model, null, 20_000, fake(), session, flat.rep, none(), client, undefined, blobs([0, 1].map((i) => ({ name: `0000${i}.jpg`, data: bytes(`frame ${i}`) }))));
+  assert.deepEqual(client.sent.sort(), ["images/00000.jpg", "images/00001.jpg"]);
+  assert.ok(flat.seen.log.some((l) => /2 frames to press it flat by/.test(l)), flat.seen.log.join("\n"));
+  assert.ok(flat.seen.keys.includes("mesh.fineTune") && flat.seen.keys.includes("mesh.depth"), flat.seen.keys.join());
   await client.remove(session.job!);
 });
 

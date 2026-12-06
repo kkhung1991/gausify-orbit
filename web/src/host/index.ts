@@ -141,6 +141,9 @@ const api: Api = {
         hostSession(remote.url, l.root),
         { log: (line) => console.info(`[mesh] ${line}`), progress: (fraction, message) => onProgress({ fraction, message }) },
         signal ?? new AbortController().signal,
+        undefined,
+        undefined,
+        (await exists(l.images)) ? opfsFolder(await dirAt(l.images), FRAME_FILE) : null,
       );
       const { readViews, camerasUp } = await import("../mesh/colmap");
       const { readMeshPly, plyUp } = await import("../mesh/ply");
