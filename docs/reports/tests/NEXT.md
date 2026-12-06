@@ -39,6 +39,13 @@ Things decided to come back to, so they are not forgotten. Newest first.
   blocks, and sharpening raises those too. To do when there is a filmed
   orbit: off against Normal, and a look at flat areas. Until then the
   *Filmed video* preset has the sharpening off and no rating.
+- **A tidy-up finish in the app.** Tests 45 and 46: after the training
+  and the mesh, 3,000 steps with the mesh as a limit from above and below
+  take most of the haze off those views. To build: a host job for it, a
+  switch in the export, a margin that suits a mesh that misses thin parts
+  (0.015 cost the grey dragon 0.75 dB; 0.03 is not tried), and the other
+  three subjects. The colours up there stay a guess: only frames from
+  higher or lower would say.
 - **The mesh's fine parts.** Tests 41 and 42: the new mesh holds on all
   five subjects, and no setting of the mesh brings finer shape than
   *Detailed* (calm 1): the pressed-flat splat's depth has none. Fur as
@@ -76,6 +83,19 @@ Things decided to come back to, so they are not forgotten. Newest first.
 
 ## Done
 
+- 2026-12-06 · From above and below the orbit (tests 45 and 46, the
+  user's choice). A measure (`off_orbit.py`: opacity outside the mesh's
+  outline from 30°, 45° and 60° up and down) and three finishes of 3,000
+  steps. Pressed flat: a third to a half of the haze off. The mesh shown
+  to the trainer from above and below (`--hull`): nearly all of it off,
+  for 0.6 to 2 dB at the orbit's height; as a limit only
+  (`--hull-margin`): half to three quarters off for 0.1 to 0.75 dB. Not in
+  the app yet.
+- 2026-12-06 · Letting each frame give way by a small warp (test 44, the
+  user's choice): no. Fine contrast 0.811 → 0.828, held-out PSNR 0.8 dB
+  down, two to three times the time, the same close-ups. The frames differ
+  by 1.4 pixels on average: not what blurs the splat. My first run let all
+  frames drift together and wasted about $0.80.
 - 2026-12-06 · Detailed as the host mesh's default (test 43, the user's
   choice after test 42): on the other four subjects calm 1 for 2 costs
   half a degree of roughness and brings back the blue character's face,

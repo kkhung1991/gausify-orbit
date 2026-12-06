@@ -1,5 +1,5 @@
 {
- "made": "2026-12-06 11:12 UTC",
+ "made": "2026-12-06 12:57 UTC",
  "bucket": "hf://buckets/kkshi91/gausify-orbit-runs/",
  "research": "Everything with SHARP in it is for research use only: the licence of SHARP's model allows nothing else.",
  "groups": [
@@ -163,6 +163,16 @@
    "note": "Each subject's pressed-flat splat (S5) meshed with calm 2 (`smooth`), calm 1 (`detailed`, the default now) and calm 1 at the app's 50,000 triangles, in each run's `mesh43/`. Roughness, and how much of the splat's outline the mesh fills.",
    "tests": [
     43
+   ]
+  },
+  {
+   "id": "V",
+   "title": "Finishes for the views above and below, and frames that give way (tests 44 to 46)",
+   "note": "The fish character's and the grey dragon's default splat (sharpened frames, 15,000 steps) after 3,000 more steps one way or another, and the grey dragon trained with a small warp for each frame. Held-out PSNR at the orbit's height, and the opacity outside the mesh's outline from 60° above.",
+   "tests": [
+    44,
+    45,
+    46
    ]
   }
  ],
@@ -2041,6 +2051,125 @@
    "kind": "splat",
    "format": "ply",
    "name": "detailed-50k-triangles.ply"
+  },
+  {
+   "id": "V1",
+   "group": "V",
+   "path": "run30-fish/limit-finish.ply",
+   "subject": "Fish character",
+   "size": "54 MB",
+   "note": "The fish, the mesh as a limit from above and below: 26.95 dB (27.05 before), stray 1.0% (1.9%).",
+   "tests": [
+    44,
+    45,
+    46
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "limit-finish.ply"
+  },
+  {
+   "id": "V2",
+   "group": "V",
+   "path": "run30-fish/hull-finish.ply",
+   "subject": "Fish character",
+   "size": "53 MB",
+   "note": "The fish, held to the mesh: 26.60 dB, stray 0.15%.",
+   "tests": [
+    44,
+    45,
+    46
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "hull-finish.ply"
+  },
+  {
+   "id": "V3",
+   "group": "V",
+   "path": "run30-fish/flat-finish.ply",
+   "subject": "Fish character",
+   "size": "51 MB",
+   "note": "The fish, pressed flat: 26.91 dB, stray 0.9%.",
+   "tests": [
+    44,
+    45,
+    46
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "flat-finish.ply"
+  },
+  {
+   "id": "V4",
+   "group": "V",
+   "path": "run27-grey/limit-finish.ply",
+   "subject": "Grey dragon head",
+   "size": "46 MB",
+   "note": "The grey dragon, the mesh as a limit: 24.34 dB (25.09 before), stray 3.5% (14.1%).",
+   "tests": [
+    44,
+    45,
+    46
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "limit-finish.ply"
+  },
+  {
+   "id": "V5",
+   "group": "V",
+   "path": "run27-grey/hull-finish.ply",
+   "subject": "Grey dragon head",
+   "size": "44 MB",
+   "note": "The grey dragon, held to the mesh: 23.07 dB, stray 0.3%.",
+   "tests": [
+    44,
+    45,
+    46
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "hull-finish.ply"
+  },
+  {
+   "id": "V6",
+   "group": "V",
+   "path": "run27-grey/flat-finish.ply",
+   "subject": "Grey dragon head",
+   "size": "42 MB",
+   "note": "The grey dragon, pressed flat: stray 9.6%.",
+   "tests": [
+    44,
+    45,
+    46
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "flat-finish.ply"
+  },
+  {
+   "id": "V7",
+   "group": "V",
+   "path": "run27-grey/steps-7000-warp-8.ply",
+   "subject": "Grey dragon head",
+   "size": "51 MB",
+   "note": "The grey dragon, 7,000 steps, each frame with a warp of 8×8 points: 23.72 dB, fine contrast 0.828 (without: 24.54 dB, 0.811). No better to look at.",
+   "tests": [
+    44,
+    45,
+    46
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "steps-7000-warp-8.ply"
   }
  ],
  "picks": [
@@ -4442,6 +4571,161 @@
     "U3",
     "U4",
     "U5"
+   ]
+  },
+  {
+   "number": 44,
+   "when": "2026-12-06 12:44",
+   "title": "Letting each frame give way by a small warp",
+   "commit": "2ed6b3d",
+   "cost": "about $1.70 (two jobs: 27 minutes, cancelled when its fault showed, $0.80; and 30 minutes, $0.90; said beforehand: about $0.66 and $0.70)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "worse. With each training frame allowed a small smooth warp of its own, the splat is no sharper to look at (fine contrast 0.811 to 0.828), fits the held-out frames 0.8 to 1.2 dB worse, and trains two to three times as long. The frames of this video differ by 1.4 pixels on average: that is not what blurs the splat. The option stays in the trainer, off",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run44-grey.log (the first run), run44b-grey.log (the numbers); run27-grey/steps-7000.ply, steps-7000-warp-8.ply, steps-7000-warp-16.ply, warp8.ply (the first run's: not to be used); run27-grey/sheets44-00001/, sheets44-00001-x2/",
+   "tested": "The user chose the idea I rated most likely to make the splat sharper. A trained splat keeps about three quarters to nine tenths of the frames' fine contrast, and the tests so far had taken resolution, the number of Gaussians and the steps off the list of causes (tests 34, 35); what was left was the video itself: the frames of a generated turnaround are not views of one solid object, and what they disagree on a rigid splat can only blur. So `--warp-opt`: for every training frame a low-resolution warp of the frame (8 or 16 control points a side, at most 8 pixels, the frame resampled and not the render), learned with the splat. To score fairly, each held-out frame is also scored after a fitted warp of its own (psnr_warped), for trainings with and without. Grey dragon head, frames sharpened by 100%.",
+   "settings": "`V=2yd1dnp F=00001 RUN=run27-grey LOG=run44b-grey REUSE=1 SHEETS=sheets44 TRAIN_KEEP=1 TRAIN_STEPS=7000 SCORE_WARP=8 TRAININGS='sharpen-100=as-they-are=--sharpen 100|steps-7000=as-they-are=--sharpen 100|steps-7000-warp-8=as-they-are=--sharpen 100 --warp-opt 8|steps-7000-warp-16=as-they-are=--sharpen 100 --warp-opt 16' bash docs/reports/figures/subject_run.sh`. The first run: 15,000 steps, `--warp-opt 8`, the code as it was at ebc2715.",
+   "result": "**A first hint, before any training**: the existing splats fit a held-out frame 1.4 dB better when the frame is given a fitted warp (the first training: 24.95 → 26.38 dB; the default: 25.08 → 26.48). So the frames do sit a little elsewhere than a rigid camera puts them. **The first run was mine to lose.** Nothing held what all the frames give way by together, and Adam moves a parameter that gets a gradient once in 206 steps by about twenty times its rate: every frame's warp ran to its limit (8.8 pixels on average, of 8 a side), the splat shrank under its own regularisers, and the held-out PSNR fell to 20.7 dB. Found after one training of 17 minutes; the job was cancelled during the next. Cured: each control point less its mean over the frames, a rate a twentieth of the first, and a small cost on giving way. **The second run**, 7,000 steps (PSNR on held-out frames with fitted cameras; fine contrast; PSNR after a fitted warp; seconds). Without: 24.54 dB; 0.811; 25.96; 143 s. Warp of 8×8 points: 23.72 dB; 0.828; 26.32; 487 s; the warps 1.43 pixels on average, 5.1 at most. 16×16: 23.37 dB; 0.828; 26.12; 346 s; 1.33 pixels, 6.3 at most. (The default at 15,000 steps: 25.08 dB; 0.841; 26.48.) **What it says.** The warps the training wants are small. With them the splat is where the warped frames agree, which the unwarped held-out frames do not thank it for (0.8 to 1.2 dB), and given the same freedom they gain a third of a dB at most. Fine contrast rises by 0.017, less than sharpening the frames by another 50% gives (test 37), and in the close-ups at twice the size the three trainings cannot be told apart. **So** disagreement of a few pixels between frames is not what holds the splat's sharpness down; the option costs time and gives nothing to see. **What it does not say.** One subject, 7,000 steps and not 15,000, one strength of the cost on warping. A warp cannot follow a frame whose detail differs in kind (another texture, not the same one moved), and that kind of disagreement is still a candidate.",
+   "id": "T44",
+   "folder": "T44_2026-12-06_1244_letting-each-frame-give-way-by-a-small-warp",
+   "pictures": [
+    {
+     "file": "T44-1_twice-as-near.jpg",
+     "name": "twice as near",
+     "note": "The eye at twice the size, from the front frame and from 15° higher: the video's frame, SHARP alone, the first trained splat, the default (sharpen 100, 15,000 steps), and the three trainings of 7,000 steps: without a warp, 8×8 points, 16×16 points.",
+     "width": 2560,
+     "height": 2616
+    }
+   ],
+   "models": [
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6",
+    "V7"
+   ]
+  },
+  {
+   "number": 45,
+   "when": "2026-12-06 12:12",
+   "title": "From above and below the orbit: a measure, and what a finish does",
+   "commit": "a8a870f",
+   "cost": "about $0.51 (one job of 17 minutes, two subjects; said beforehand: about $0.50)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "a little better, by one finish. From 30° to 60° above and below the orbit a trained splat grows a haze round the subject (opacity outside the mesh's outline: up to 14% of the outline's area on the grey dragon, 2% on the fish character). 3,000 more steps that press the Gaussians flat take a third to a half of it off, and leave a few dark blotches; the needle penalty and plainer colours change nothing of it",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run45-fish.log, run45-grey.log (the numbers); run30-fish/above45/, run27-grey/above45/ (the sheets); flat-finish.ply, flat-light.ply, needle-finish.ply in both runs (MODELS.md, V)",
+   "tested": "The user chose to try for a splat that is cleaner from above and below. A generated turnaround is one orbit at one height: nothing says what the subject looks like from elsewhere, and earlier pictures showed 15° holding up and 30° smearing (docs/host.md). There was no number for it. New: `docs/reports/figures/off_orbit.py`, which holds a splat against the mesh of the subject (a closed solid from the same video) from four places round the orbit, swung 30°, 45° and 60° up and down: **stray** (opacity outside the mesh's outline, a few pixels off it, as a share of the outline's area: haze, streaks, floaters), **holes** (opacity missing inside it) and **fine** (fine contrast against the same splat's orbit view). On the fish character and the grey dragon: the first training, the default (sharpened frames), the default drawn with its colour bands cut to degree 0 and 1, and three finishes of 3,000 steps from the default: pressed flat (`--flatten 100 --normal-weight 0.05`), a fifth of that, and the needle penalty (`--erank-reg 0.1`).",
+   "settings": "For each subject: `REUSE=1 LOG=run45-… SHEETS=above45 MESH_TUNE_START=/out/<run>/sharpen-100.ply MESH_TUNES='flat-finish=--sharpen 100 --flatten 100 --normal-weight 0.05|flat-light=--sharpen 100 --flatten 20 --normal-weight 0.01|needle-finish=--sharpen 100 --erank-reg 0.1' OFF_ORBIT_MESH=/out/<run>/<mesh> OFF_ORBIT='first training=…|default=…|default one colour a Gaussian=…:sh0|…' bash docs/reports/figures/subject_run.sh` (meshes: run30-fish/mesh43/detailed.ply, run27-grey/mesh42/calm-1.ply).",
+   "result": "**Stray, from 60° below, 30° below, the orbit, 30° above, 60° above** (percent of the outline's area). Grey dragon, default: 8.9, 3.8, 1.7, 5.3, 14.1. Pressed flat finish: 5.9, 3.0, 1.4, 3.9, 9.6. Light flat finish: 8.2, 3.7, 1.7, 5.0, 13.0. Needle finish: 8.7, 3.7, 1.7, 5.2, 13.6. Fish character, default: 2.2, 0.8, 0.2, 0.9, 1.9. Pressed flat finish: 1.1, 0.4, 0.1, 0.5, 0.9. Light: 1.9, 0.7, 0.2, 0.8, 1.6. Needle: 2.3, 0.8, 0.2, 0.9, 1.9. **Holes** are under 0.2% everywhere: the splats are not seen through. **Fine contrast** from 60° below falls to 0.73 to 0.79 of the orbit's (smear); with the colours' bands cut to one colour a Gaussian it stays at 0.90 to 0.95, which says part of the smear from below is the bands of direction, which learnt nothing about that side; the outline is the same, being the same Gaussians. **In the pictures.** The dragon from 45° and 60° above is a cloud with the face in it; pressed flat, the cloud is thinner and the fronds a little crisper, and there are dark blotches under the chin and beside the mouth that the default does not have. The fish holds up better from above and has a pale, half-transparent belly from below; pressed flat it is tidier at the edges and glassier on the belly. **At the orbit's height** the pressed flat finish costs the fish 0.3 dB (27.20 → 26.91) and raises its fine contrast (0.939 → 0.953). **So** pressing flat helps the haze and is no cure, the needle penalty does nothing for it (as the pictures of an earlier test said), and what the measure shows most is how different two subjects are: from 60° above the dragon's haze is a seventh of its outline's area, the fish's a fiftieth. **What it does not say.** The measure knows where the subject is, not what it looks like: a clean wrong colour scores as well as a right one. The mesh is from the same video and is not the truth above and below either: it is closed there by Poisson's guess.",
+   "id": "T45",
+   "folder": "T45_2026-12-06_1212_from-above-and-below-the-orbit-a-measure-and-what-a-finish-does",
+   "pictures": [
+    {
+     "file": "T45-1_grey-dragon.jpg",
+     "name": "grey dragon",
+     "note": "The default (top) and the pressed flat finish (bottom) from 60° and 30° below, the orbit's height, and 30°, 45° and 60° above, with stray, holes and fine.",
+     "width": 2560,
+     "height": 1201
+    },
+    {
+     "file": "T45-2_fish-character.jpg",
+     "name": "fish character",
+     "note": "The same for the fish character.",
+     "width": 2560,
+     "height": 995
+    },
+    {
+     "file": "T45-3_grey-dragon-all-eight.jpg",
+     "name": "grey dragon, all eight",
+     "note": "All eight: the first training, the default, the default with its colour bands cut to degree 0 and to 1, the three finishes, and the splat pressed flat for the mesh.",
+     "width": 2560,
+     "height": 3689
+    },
+    {
+     "file": "T45-4_fish-character-all-eight.jpg",
+     "name": "fish character, all eight",
+     "note": "The same for the fish character.",
+     "width": 2560,
+     "height": 2982
+    }
+   ],
+   "models": [
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6",
+    "V7"
+   ]
+  },
+  {
+   "number": 46,
+   "when": "2026-12-06 12:53",
+   "title": "The mesh as a guide from above and below",
+   "commit": "dad8e83",
+   "cost": "about $0.81 (two jobs of 14 and 13 minutes, two subjects each: $0.43 and $0.38; said beforehand: about $0.50 each)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better from above and below, at a price at the orbit's height. Shown the mesh from 64 places above and below the orbit, a finish of 3,000 steps takes nearly all the haze off (the grey dragon from 60° above: 14.1% → 0.3%) and costs 0.6 to 2 dB against the video's own frames. Used as a limit only (opacity must not lie clear of the mesh's outline), it takes half to three quarters off for 0.1 to 0.75 dB. Holding the colours plain up there made glitter and is dropped",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run46-fish.log, run46-grey.log, run47-fish.log, run47-grey.log (the numbers); above46/ and above47/ in run30-fish and run27-grey (the sheets); hull-finish.ply, hull-plain-finish.ply, hull-flat-finish.ply, limit-finish.ply, limit-strong-finish.ply, limit-flat-finish.ply in both (MODELS.md, V)",
+   "tested": "Test 45 measured the haze a splat grows from above and below and found pressing flat to take a part of it off. What the splat lacks there is any word on where the subject ends; the mesh has one (a closed solid, host/mesh.py). So `--hull mesh.ply` in the trainer: 64 cameras of the orbit swung 20° to 70° up or down round the point the cameras look at; every fourth step the splat is drawn from one of them at half size and its opacity held to the mesh's outline and its depth to the mesh's. Three finishes of 3,000 steps from the default splat: that; with the colours there also held to each Gaussian's one colour (`--hull-plain 1`); and with the Gaussians pressed flat as well. Then, because of what the first cost the grey dragon, a second run with the mesh as a limit only (`--hull-margin 0.015`: only opacity farther from the outline than 1.5% of the picture's width counts, nothing is asked inside): at weight 1, at weight 5, and with pressing flat. Fish character and grey dragon, measured as in test 45.",
+   "settings": "For each subject: `MESH_TUNE_START=/out/<run>/sharpen-100.ply MESH_TUNES='hull-finish=--sharpen 100 --hull /out/<run>/<mesh>|hull-plain-finish=… --hull-plain 1|hull-flat-finish=… --flatten 100 --normal-weight 0.05'` (run 46) and `'limit-finish=--sharpen 100 --hull … --hull-margin 0.015|limit-strong-finish=… --hull-weight 5|limit-flat-finish=… --flatten 100 --normal-weight 0.05'` (run 47), with `OFF_ORBIT=…`, `bash docs/reports/figures/subject_run.sh`.",
+   "result": "**The numbers** (held-out PSNR at the orbit's height before → after; stray from 60° below and from 60° above). **Grey dragon.** Default: 25.09 dB; 8.9%, 14.1%. Held to the mesh: → 23.07; 0.35%, 0.32%. With pressing flat: → 22.74; 0.17%, 0.20%. As a limit: → 24.34; 2.5%, 3.5%. As a limit, weight 5: → 23.83; 1.5%, 2.0%. As a limit, pressed flat: → 23.78; 1.5%, 2.0%. **Fish character.** Default: 27.1 dB; 2.2%, 1.9%. Held to the mesh: → 26.60; 0.15%, 0.15%. With pressing flat: → 26.25; 0.09%, 0.10%. As a limit: → 26.95; 1.2%, 1.0%. Weight 5: → 26.96; 0.9%, 0.8%. As a limit, pressed flat: → 26.71; 0.7%, 0.6%. (A finish of 3,000 steps with nothing new in it costs about 0.2 dB by itself: the needle finish of test 45.) **In the pictures.** Held to the mesh, the dragon from above and below is a solid with a clean outline where the default is a cloud; the fronds end where they end. As a limit, most of the cloud is gone too and a thin fringe stays. The face from 60° above is as blurred as before in all of them: no frame saw it. From the orbit's height all look like the default. **The price** is where the mesh is not the subject. The grey dragon's mesh misses 4% of the splat's outline (frond tips; one ear the video draws differently from different sides, test 38), and what the mesh has not, the guide takes away: 2 dB held to it, 0.75 dB as a limit with a margin of 1.5%. The fish's mesh fits better: 0.6 dB and 0.1 dB. **Plain colours** (`--hull-plain`): bright speckle all over the top and the underside, fine contrast 1.2 to 1.3 of the orbit's. Dropped: holding the banded colours to the plain ones from one side pushes the bands about on every side. **So** there is a way to a splat that is tidy all round: train, mesh, then this finish, a minute more. The limit is the careful setting; the hold the clean one. **What it does not say.** The measure is against the same mesh the finish is shown, so the stray numbers are what was asked for, not a check; the check is the pictures and the PSNR at the orbit's height. Two subjects. A wider margin (3%) is not tried. The colours above and below are still what the Gaussians had from the side.",
+   "id": "T46",
+   "folder": "T46_2026-12-06_1253_the-mesh-as-a-guide-from-above-and-below",
+   "pictures": [
+    {
+     "file": "T46-1_grey-dragon-three-ways.jpg",
+     "name": "grey dragon, three ways",
+     "note": "The default (top), the mesh as a limit (middle) and held to the mesh (bottom), from 60° and 30° below, the orbit's height, and 30°, 45° and 60° above.",
+     "width": 2560,
+     "height": 1773
+    },
+    {
+     "file": "T46-2_fish-character-three-ways.jpg",
+     "name": "fish character, three ways",
+     "note": "The same for the fish character.",
+     "width": 2560,
+     "height": 1464
+    },
+    {
+     "file": "T46-3_grey-dragon-run-46.jpg",
+     "name": "grey dragon, run 46",
+     "note": "The default, the pressed flat finish of test 45, held to the mesh, with plain colours (speckle), and with pressing flat.",
+     "width": 2560,
+     "height": 2326
+    },
+    {
+     "file": "T46-4_fish-character-run-46.jpg",
+     "name": "fish character, run 46",
+     "note": "The same for the fish character.",
+     "width": 2560,
+     "height": 1885
+    },
+    {
+     "file": "T46-5_grey-dragon-run-47.jpg",
+     "name": "grey dragon, run 47",
+     "note": "The default, held to the mesh, as a limit, as a limit at five times the weight, and as a limit with pressing flat.",
+     "width": 2560,
+     "height": 2326
+    },
+    {
+     "file": "T46-6_fish-character-run-47.jpg",
+     "name": "fish character, run 47",
+     "note": "The same for the fish character.",
+     "width": 2560,
+     "height": 1885
+    }
+   ],
+   "models": [
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6",
+    "V7"
    ]
   }
  ]

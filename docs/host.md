@@ -767,6 +767,36 @@ What was tried against those two weaknesses, 15,000 steps each on an L40S
   camera was the one held fixed while the others were refined. Every
   camera is refined now.
 
+Two later tries at the same two weaknesses, on generated turnarounds:
+
+- **Letting each frame give way** (`--warp-opt`, test 44). If the frames
+  disagree by a few pixels here and there, a rigid splat can only blur
+  what they disagree on; so each training frame got a small smooth warp
+  of its own, learned with the splat (8 or 16 control points a side, 8
+  pixels at most, less what all frames share). On the grey dragon, 7,000
+  steps: fine contrast 0.811 → 0.828, held-out PSNR 24.5 → 23.7 dB (the
+  held-out frames are not warped), 26.0 → 26.3 dB when they are given the
+  same freedom, and two to three times the training time. The warps stay
+  small (1.4 pixels on average), and the close-ups cannot be told apart.
+  What blurs the splat is not frames a few pixels apart. Off by default.
+- **From above and below** (tests 45 and 46). A turnaround is one orbit
+  at one height: from 30° up or down the splat grows a haze round it, and
+  by 60° a tenth of what it shows lies outside the subject (the grey
+  dragon; `docs/reports/figures/off_orbit.py` holds a splat against the
+  mesh from there: *stray*, opacity outside the mesh's outline). The
+  needle penalty and plainer colours change nothing of that. Pressing the
+  Gaussians flat (a finish of 3,000 steps, `--flatten 100 --normal-weight
+  0.05`) takes a third to a half of it off. Showing the trainer the mesh
+  from above and below (`--hull mesh.ply`: 64 cameras of the orbit swung
+  20° to 70° up or down, the opacity held to the mesh's outline and the
+  depth to the mesh's) takes nearly all of it off, at the price of the
+  frames' own view where the mesh is not the subject: 0.6 dB on the fish
+  character, 2 dB on the grey dragon. As a limit only (`--hull-margin
+  0.015`: opacity counts only clear of the mesh's outline) it takes half
+  to three quarters off for 0.1 dB and 0.75 dB. It tidies where the
+  subject is; what the top of a head looks like, no frame said, and it
+  stays a guess.
+
 Apple's SHARP makes a splat from one photo, and was run on single frames of
 this video for comparison (`host/sharp_fuse.py`; its model is licensed for
 research only). From the frame's own camera it is nearly

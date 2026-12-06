@@ -311,3 +311,20 @@ mesh fills.
 | U3 | `run31-green/mesh43/detailed.ply` | 5 MB | The green creature, Detailed: 5.9°, 0.949. `smooth.ply`: 5.6°, 0.950. Also as `.obj` beside it. |
 | U4 | `run28-brown/mesh43/detailed.ply` | 5 MB | The brown dragon, Detailed: 4.9°, 0.979. `smooth.ply`: 4.4°, 0.977. Also as `.obj` beside it. |
 | U5 | `run30-fish/mesh43/detailed-50k-triangles.ply`, `run29-blue/mesh43/detailed-50k-triangles.ply`, `run31-green/mesh43/detailed-50k-triangles.ply`, `run28-brown/mesh43/detailed-50k-triangles.ply` | 1 MB each | Detailed at 50,000 triangles: the same shape and outline, facets from close. |
+
+## V · Finishes for the views above and below, and frames that give way (tests 44 to 46)
+
+The fish character's and the grey dragon's default splat (sharpened
+frames, 15,000 steps) after 3,000 more steps one way or another, and the
+grey dragon trained with a small warp for each frame. Held-out PSNR at the
+orbit's height, and the opacity outside the mesh's outline from 60° above.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| V1 | `run30-fish/limit-finish.ply` | 54 MB | The fish, the mesh as a limit from above and below: 26.95 dB (27.05 before), stray 1.0% (1.9%). |
+| V2 | `run30-fish/hull-finish.ply` | 53 MB | The fish, held to the mesh: 26.60 dB, stray 0.15%. |
+| V3 | `run30-fish/flat-finish.ply` | 51 MB | The fish, pressed flat: 26.91 dB, stray 0.9%. |
+| V4 | `run27-grey/limit-finish.ply` | 46 MB | The grey dragon, the mesh as a limit: 24.34 dB (25.09 before), stray 3.5% (14.1%). |
+| V5 | `run27-grey/hull-finish.ply` | 44 MB | The grey dragon, held to the mesh: 23.07 dB, stray 0.3%. |
+| V6 | `run27-grey/flat-finish.ply` | 42 MB | The grey dragon, pressed flat: stray 9.6%. |
+| V7 | `run27-grey/steps-7000-warp-8.ply` | 51 MB | The grey dragon, 7,000 steps, each frame with a warp of 8×8 points: 23.72 dB, fine contrast 0.828 (without: 24.54 dB, 0.811). No better to look at. |
