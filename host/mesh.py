@@ -123,34 +123,41 @@ def normals_from_depth(depth, f, cx, cy):
     return normal, facing.abs()
 
 
-def surface(splat, views, rasterize, stride=4, depth=8, soft=2.0, triangles=200_000, progress=None):
-    """An Open3D mesh of what a splat shows.
-
-    `views`: an iterable of (world→camera 4×4, K 3×3, width, height, mask)
-    with the mask a [H, W] bool tensor or None; `progress(i, n)` is called
-    as they are rendered. Returns (mesh, points used, views used).
-    """
-    import open3d as o3d
+def smoothed_depth(z, solid, blur, soft):
+    """A splat's depth is rough from one pixel to the next (it is a blend of
+    Gaussians, some of them needles): a little smoothing where the subject
+    is, or the mesh comes out crumpled."""
     import torch
 
-    device = splat["means"].device
-    views = list(views)
+    if soft <= 0:
+        return z
+    shown = solid.float()
+    return torch.where(shown > 0, blur(z * shown) / blur(shown).clamp_min(1e-6), z)
+
+
+def gaussian_blur(soft, device):
+    import torch
+
     taps = torch.arange(-int(3 * soft) - 1, int(3 * soft) + 2, device=device, dtype=torch.float32)
     kernel = torch.exp(-(taps**2) / (2 * max(soft, 1e-3) ** 2))
     kernel = kernel / kernel.sum()
-    blur = lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
+    return lambda x: torch.nn.functional.conv2d(torch.nn.functional.conv2d(x[None, None], kernel[None, None, None, :], padding=(0, len(taps) // 2)), kernel[None, None, :, None], padding=(len(taps) // 2, 0))[0, 0]
+
+
+def view_points(splat, views, rasterize, stride=4, soft=2.0, progress=None):
+    """Every view's depth as points of its own, with normals and colours
+    (numpy [N, 3] each): what each camera saw, not yet reconciled."""
+    import torch
+
+    device = splat["means"].device
+    blur = gaussian_blur(soft, device)
     points, normals, colours = [], [], []
     with torch.no_grad():
         for i, (w2c, K, width, height, mask) in enumerate(views):
             f, cx, cy = float(K[0][0]), float(K[0][2]), float(K[1][2])
             z, alpha, rgb = depth_map(splat, w2c, K, width, height, rasterize, extra=splat["rgb"])
             solid = alpha > 0.5 if mask is None else mask & (alpha > 0.5)
-            # A splat's depth is rough from one pixel to the next (it is a
-            # blend of Gaussians, some of them needles): a little smoothing
-            # where the subject is, or the mesh comes out crumpled.
-            if soft > 0:
-                shown = solid.float()
-                z = torch.where(shown > 0, blur(z * shown) / blur(shown).clamp_min(1e-6), z)
+            z = smoothed_depth(z, solid, blur, soft)
             normal, facing = normals_from_depth(z, f, cx, cy)
             # Not the outline, where the depth is a blend with nothing, nor
             # surfaces seen from the side.
@@ -166,15 +173,179 @@ def surface(splat, views, rasterize, stride=4, depth=8, soft=2.0, triangles=200_
             colours.append(rgb[v, u].clamp(0, 1).cpu().numpy())
             if progress:
                 progress(i + 1, len(views))
+    return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
+
+
+def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None):
+    """Points on the one surface all the views agree on, with normals and
+    colours (numpy [N, 3] each).
+
+    Each view's depth is rough, and no two views put a bit of surface in
+    quite the same place: as points of their own they make a thick, noisy
+    shell. Here every view's depth goes into a grid of cells around the
+    subject first (a truncated signed distance, as in KinectFusion): a cell
+    keeps the average, over all the cameras that see it, of how far in front
+    of or behind their surface it lies, each camera counting for more the
+    straighter it looks at that surface. The noise of single views averages
+    out and the surface is where that average passes zero. With masks, a
+    cell that several cameras see against the backdrop is outside whatever
+    the depths say (the subject's outline carves it away), which takes off
+    floaters and fattened edges.
+
+    `cells`: the grid's cells along the subject's longest side. `band`: how
+    far from a view's surface, in cells, its depth still counts.
+    """
+    import torch
+
+    device = splat["means"].device
+    n = len(views)
+    blur = gaussian_blur(soft, device)
+    with torch.no_grad():
+        # What the cells are laid around: where a few of the views put the subject.
+        seen = []
+        for w2c, K, width, height, mask in views[:: max(1, n // 24)]:
+            z, alpha = depth_map(splat, w2c, K, width, height, rasterize)
+            solid = alpha > 0.5 if mask is None else mask & (alpha > 0.5)
+            v, u = torch.nonzero(solid, as_tuple=True)
+            pick = torch.randperm(len(v), device=device)[:20000]
+            v, u = v[pick], u[pick]
+            d = z[v, u]
+            cam = torch.stack([(u + 0.5 - float(K[0][2])) / float(K[0][0]) * d, (v + 0.5 - float(K[1][2])) / float(K[1][1]) * d, d], -1)
+            R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
+            seen.append((cam - t) @ R)
+        seen = torch.cat(seen)
+        if len(seen) < 1000:
+            raise ValueError("the splat shows too little of a surface to mesh")
+        pick = seen[torch.randperm(len(seen), device=device)[:1_000_000]]
+        low, high = torch.quantile(pick, 0.002, dim=0), torch.quantile(pick, 0.998, dim=0)
+        size = float((high - low).max())
+        cell = size / cells
+        low, high = low - 0.06 * size - band * cell, high + 0.06 * size + band * cell
+        dims = [int(x) for x in torch.ceil((high - low) / cell).long() + 1]
+        total = dims[0] * dims[1] * dims[2]
+        reach = band * cell
+        distance = torch.zeros(total, device=device)  # the weighted sum of signed distances, in bands
+        weight = torch.zeros(total, device=device)
+        colour = torch.zeros(total, 3, device=device)
+        colour_weight = torch.zeros(total, device=device)
+        backdrop = torch.zeros(total, dtype=torch.int16, device=device)  # the cameras that see the cell against the backdrop
+        slab = max(1, 3_000_000 // (dims[1] * dims[2]))
+        ys, zs = torch.meshgrid(torch.arange(dims[1], device=device, dtype=torch.float32), torch.arange(dims[2], device=device, dtype=torch.float32), indexing="ij")
+        for i, (w2c, K, width, height, mask) in enumerate(views):
+            fx, fy, cx, cy = float(K[0][0]), float(K[1][1]), float(K[0][2]), float(K[1][2])
+            z, alpha, rgb = depth_map(splat, w2c, K, width, height, rasterize, extra=splat["rgb"])
+            solid = alpha > 0.5 if mask is None else mask & (alpha > 0.5)
+            z = smoothed_depth(z, solid, blur, soft)
+            _, facing = normals_from_depth(z, fx, cx, cy)
+            # Depth counts away from the outline, where it is a blend with
+            # nothing; the backdrop counts a little way off the subject, so
+            # that a mask a pixel too tight carves nothing.
+            rim = max(2, round(max(width, height) / 400))
+            inner = -torch.nn.functional.max_pool2d(-solid.float()[None, None], 2 * rim + 1, stride=1, padding=rim)[0, 0] > 0.5
+            off = torch.nn.functional.max_pool2d(solid.float()[None, None], 2 * rim + 1, stride=1, padding=rim)[0, 0] < 0.5
+            counts = torch.where(inner & (facing > 0.3), facing, torch.zeros_like(facing))
+            R, t = torch.as_tensor(w2c[:3, :3], dtype=torch.float32, device=device), torch.as_tensor(w2c[:3, 3], dtype=torch.float32, device=device)
+            for x0 in range(0, dims[0], slab):
+                x1 = min(dims[0], x0 + slab)
+                xs = torch.arange(x0, x1, device=device, dtype=torch.float32)
+                world = torch.stack([xs[:, None, None].expand(-1, dims[1], dims[2]), ys[None].expand(x1 - x0, -1, -1), zs[None].expand(x1 - x0, -1, -1)], -1).reshape(-1, 3) * cell + low
+                cam = world @ R.T + t
+                depth = cam[:, 2]
+                u = torch.floor(cam[:, 0] / depth.clamp_min(1e-6) * fx + cx).long()
+                v = torch.floor(cam[:, 1] / depth.clamp_min(1e-6) * fy + cy).long()
+                inside = (depth > 1e-6) & (u >= 0) & (u < width) & (v >= 0) & (v < height)
+                at = (v.clamp(0, height - 1) * width + u.clamp(0, width - 1))
+                span = slice(x0 * dims[1] * dims[2], x1 * dims[1] * dims[2])
+                backdrop[span] += (inside & off.reshape(-1)[at]).to(torch.int16)
+                signed = z.reshape(-1)[at] - depth  # in front of the surface: positive
+                w = torch.where(inside & (signed > -reach), counts.reshape(-1)[at], torch.zeros_like(depth))
+                distance[span] += w * (signed / reach).clamp(-1, 1)
+                weight[span] += w
+                near = w * (signed.abs() < reach)
+                colour[span] += near[:, None] * rgb.reshape(-1, 3)[at]
+                colour_weight[span] += near
+            if progress:
+                progress(i + 1, n)
+        # A cell is known when more than one camera's worth of straight looks
+        # went into it: one camera's slanted look is not a surface.
+        known = weight >= max(1.0, 0.01 * n)
+        field = torch.where(known, distance / weight.clamp_min(1e-6), torch.zeros_like(distance))
+        if any(mask is not None for *_, mask in views):
+            carved = backdrop >= max(2, round(0.015 * n))
+            field = torch.where(carved, torch.ones_like(field), field)
+            known = known | carved
+        field, known = field.reshape(dims), known.reshape(dims)
+        colour = (colour / colour_weight.clamp_min(1e-6)[:, None]).reshape(*dims, 3)
+        coloured = (colour_weight > 0).reshape(dims)
+        # The slope of the field, from the cells that are known: it points
+        # out of the surface.
+        slope = torch.zeros(*dims, 3, device=device)
+        for axis in range(3):
+            step = torch.diff(field, dim=axis)
+            both = (known.narrow(axis, 0, dims[axis] - 1) & known.narrow(axis, 1, dims[axis] - 1)).float()
+            total_step, count = torch.zeros(dims, device=device), torch.zeros(dims, device=device)
+            total_step.narrow(axis, 0, dims[axis] - 1).add_(step * both)
+            count.narrow(axis, 0, dims[axis] - 1).add_(both)
+            total_step.narrow(axis, 1, dims[axis] - 1).add_(step * both)
+            count.narrow(axis, 1, dims[axis] - 1).add_(both)
+            slope[..., axis] = total_step / count.clamp_min(1)
+        # The surface: between two known neighbours of opposite sign.
+        points, normals, colours = [], [], []
+        for axis in range(3):
+            a, b = field.narrow(axis, 0, dims[axis] - 1), field.narrow(axis, 1, dims[axis] - 1)
+            cross = known.narrow(axis, 0, dims[axis] - 1) & known.narrow(axis, 1, dims[axis] - 1) & ((a > 0) != (b > 0))
+            index = torch.nonzero(cross)
+            if not len(index):
+                continue
+            a, b = a[cross], b[cross]
+            along = (a / (a - b)).clamp(0, 1)
+            place = index.float()
+            place[:, axis] += along
+            other = index.clone()
+            other[:, axis] += 1
+            here, there = tuple(index.T), tuple(other.T)
+            normal = torch.nn.functional.normalize(slope[here] * (1 - along[:, None]) + slope[there] * along[:, None], dim=-1)
+            mix = torch.where(coloured[there], along, torch.zeros_like(along))
+            mix = torch.where(coloured[here], mix, torch.ones_like(along))
+            good = (normal.norm(dim=-1) > 0.5) & (coloured[here] | coloured[there])
+            points.append((place[good] * cell + low).cpu().numpy())
+            normals.append(normal[good].cpu().numpy())
+            colours.append((colour[here] * (1 - mix[:, None]) + colour[there] * mix[:, None])[good].clamp(0, 1).cpu().numpy())
     if sum(len(p) for p in points) < 1000:
         raise ValueError("the splat shows too little of a surface to mesh")
+    return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
+
+
+def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=200_000, progress=None, method="fused", cells=320, smooth=10):
+    """An Open3D mesh of what a splat shows.
+
+    `views`: an iterable of (world→camera 4×4, K 3×3, width, height, mask)
+    with the mask a [H, W] bool tensor or None; `progress(i, n)` is called
+    as they are rendered. `method`: "fused" reconciles the views in a grid
+    of `cells` before the surface is closed (fused_points); "points" is the
+    first version, every view's points as they are (view_points), which
+    host/sharp_fuse.py's presets were tuned on. `smooth`: rounds of
+    smoothing that does not shrink. Returns (mesh, points used, views used).
+    """
+    import open3d as o3d
+
+    views = list(views)
+    if method == "fused":
+        points, normals, colours = fused_points(splat, views, rasterize, cells=cells, soft=1.0 if soft is None else soft, progress=progress)
+        depth = depth or (9 if cells >= 256 else 8 if cells >= 128 else 6)
+    else:
+        points, normals, colours = view_points(splat, views, rasterize, stride=stride, soft=2.0 if soft is None else soft, progress=progress)
+        depth = depth or 8
+    if len(points) < 1000:
+        raise ValueError("the splat shows too little of a surface to mesh")
     cloud = o3d.geometry.PointCloud()
-    cloud.points = o3d.utility.Vector3dVector(np.concatenate(points).astype(np.float64))
-    cloud.normals = o3d.utility.Vector3dVector(np.concatenate(normals).astype(np.float64))
-    cloud.colors = o3d.utility.Vector3dVector(np.concatenate(colours).astype(np.float64))
-    extent = float(np.linalg.norm(cloud.get_max_bound() - cloud.get_min_bound()))
-    # Many frames see each bit of surface: their average, a voxel at a time.
-    cloud = cloud.voxel_down_sample(extent / 300)
+    cloud.points = o3d.utility.Vector3dVector(points.astype(np.float64))
+    cloud.normals = o3d.utility.Vector3dVector(normals.astype(np.float64))
+    cloud.colors = o3d.utility.Vector3dVector(colours.astype(np.float64))
+    if method != "fused":
+        extent = float(np.linalg.norm(cloud.get_max_bound() - cloud.get_min_bound()))
+        # Many frames see each bit of surface: their average, a voxel at a time.
+        cloud = cloud.voxel_down_sample(extent / 300)
     cloud.normalize_normals()
     mesh, _ = o3d.geometry.TriangleMesh.create_from_point_cloud_poisson(cloud, depth=depth, scale=1.5, linear_fit=False)
     # The one piece that is the subject, smoothed without shrinking it, and
@@ -182,13 +353,30 @@ def surface(splat, views, rasterize, stride=4, depth=8, soft=2.0, triangles=200_
     piece, sizes, _ = mesh.cluster_connected_triangles()
     mesh.remove_triangles_by_mask(np.asarray(piece) != int(np.argmax(np.asarray(sizes))))
     mesh.remove_unreferenced_vertices()
-    mesh = mesh.filter_smooth_taubin(number_of_iterations=10)
+    if smooth > 0:
+        mesh = mesh.filter_smooth_taubin(number_of_iterations=int(smooth))
     if len(mesh.triangles) > triangles:
         mesh = mesh.simplify_quadric_decimation(int(triangles))
     mesh.remove_degenerate_triangles()
     mesh.remove_unreferenced_vertices()
     mesh.compute_vertex_normals()
     return mesh, len(cloud.points), len(views)
+
+
+def roughness(mesh):
+    """How uneven a mesh is: the mean angle, in degrees, between the normals
+    of triangles that share an edge (0 for a plane)."""
+    tri = np.asarray(mesh.triangles)
+    xyz = np.asarray(mesh.vertices)
+    normal = np.cross(xyz[tri[:, 1]] - xyz[tri[:, 0]], xyz[tri[:, 2]] - xyz[tri[:, 0]])
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-20)
+    edges = np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
+    owner = np.tile(np.arange(len(tri)), 3)
+    order = np.lexsort((edges[:, 1], edges[:, 0]))
+    edges, owner = edges[order], owner[order]
+    pair = (edges[1:] == edges[:-1]).all(1)
+    cos = (normal[owner[:-1][pair]] * normal[owner[1:][pair]]).sum(1).clip(-1, 1)
+    return float(np.degrees(np.arccos(cos)).mean()) if len(cos) else 0.0
 
 
 def write_mesh_ply(path, mesh):

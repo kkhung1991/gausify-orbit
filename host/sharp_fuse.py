@@ -1569,7 +1569,7 @@ def stage(argv, rasterize=None, device=None):
                 step[0] = i
                 tg.say(t="progress", phase="mesh", i=i, n=n)
 
-        surface, points, seen = host_mesh.surface(host_mesh.load_splat(splat, device), host_mesh.project_views(data, device), rasterize, triangles=mesh_stamp["triangles"], progress=depth_done)
+        surface, points, seen = host_mesh.surface(host_mesh.load_splat(splat, device), host_mesh.project_views(data, device), rasterize, triangles=mesh_stamp["triangles"], progress=depth_done, method="points")
         os.makedirs(out, exist_ok=True)
         host_mesh.write_mesh_ply(mesh_path, surface)
         with open(mesh_path + ".json", "w") as f:

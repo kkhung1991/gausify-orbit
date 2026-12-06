@@ -23,7 +23,9 @@
 # docs/reports/figures/upscale_frames.py with + between (lanczos2 and esrgan2:
 # twice the size; sharpen; so esrgan2+sharpen, sharpen+esrgan2); each is
 # scored against the video's own frames, and the sheets come at the frames'
-# size and at twice it. TRAIN_STEPS: their length (15000). LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
+# size and at twice it. TRAIN_STEPS: their length (15000). MESHES: instead of
+# all that, the mesh of the trained splat made several ways,
+# "name=settings" with | between (docs/reports/figures/mesh_compare.py). LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
 # CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
 : "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
@@ -34,8 +36,8 @@ set -o pipefail
 echo "job ${HF_JOB_ID:-unknown} on ${HF_JOB_FLAVOR:-?}: video $V, front frame $F"; date -u
 cd "$(dirname "$0")/../../.." || return 1; git log --oneline -3
 pip install -q uv 2>&1 | tail -1
-[ -n "${TRAININGS:-}" ] && echo "trainings only: no SHARP" > /work/setup-sharp.log
-[ -z "${TRAININGS:-}" ] && ( bash host/setup.sh --sharp > /work/setup-sharp.log 2>&1; echo "setup --sharp ended with $? at $(date -u)" >> /work/setup-sharp.log ) &
+[ -n "${TRAININGS:-}${MESHES:-}" ] && echo "no SHARP in this run" > /work/setup-sharp.log
+[ -z "${TRAININGS:-}${MESHES:-}" ] && ( bash host/setup.sh --sharp > /work/setup-sharp.log 2>&1; echo "setup --sharp ended with $? at $(date -u)" >> /work/setup-sharp.log ) &
 SHARP_SETUP=$!
 pip install -q gsplat pillow numpy 'onnxruntime-gpu[cuda,cudnn]<1.27' pycolmap-cuda12 'torch==2.5.1' open3d 2>&1 | grep -v WARNING | tail -2
 pip install -q --no-build-isolation 'git+https://github.com/rahul-goel/fused-ssim' 2>&1 | tail -1
@@ -80,6 +82,12 @@ TR=/work/o
 P=/work/proj; mkdir -p $P/sparse /work/d/sparse; cp -r /work/v/images $P/images; cp -r /work/v/masks $P/masks
 python docs/reports/figures/refined_model.py /work/v/sparse/0 $TR/cameras_refined.json $P/sparse/0 || return 1
 cp $TR/splat_15000.ply $P/splat.ply; cp -r /work/v/sparse/0 /work/d/sparse/0
+if [ -n "${MESHES:-}" ]; then
+# The mesh of the trained splat, made several ways (mesh_compare.py), and nothing else.
+IFS='|' read -ra LIST <<< "$MESHES"
+python docs/reports/figures/mesh_compare.py $P /out/$RUN/${SHEETS:-meshes} "${LIST[@]}" 2>&1 | grep -v -i 'warn' | cut -c1-600
+ls -la /out/$RUN/${SHEETS:-meshes} | cut -c1-120; echo '=== END'; date -u; return 0
+fi
 if [ -n "${TRAININGS:-}" ]; then
 # Trainings from the start, on the cameras the first training refined; every
 # splat is then scored the same way, against the video's own frames at their
