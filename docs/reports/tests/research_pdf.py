@@ -70,7 +70,7 @@ WORKS = [
 
 STEPS = [
     ("Line the pictures up", "SHARP's picture of the frame is registered on the trained splat's picture from the same camera (a fraction of a pixel), and its colours are matched to the trained splat's."),
-    ("Wrap it onto the shape", "Along each line of sight SHARP's depth is scaled to reach a mesh of the trained splat. Before, SHARP's shape is off by 3 to 5% of the distance; after, by about half a percent."),
+    ("Wrap it onto the shape", "Along each line of sight SHARP's depth is scaled to reach a mesh of the trained splat. Before, SHARP's shape is off by 3 to 5% of the distance; after, by about half a percent. Only the large shape is taken from the mesh: on a mesh half as rough (test 36) one frame's layer comes out the same."),
     ("Throw away what isn't the visible surface", "Outside the outline in this frame or any other, nearly transparent, too large, far from the surface, on a surface seen from the side, SHARP's hidden second layer, backdrop-coloured."),
     ("Lay it flat, as a shell", "The Gaussians lie flat on the mesh's faces, a little off the surface. The trained splat stays underneath, less what would reach through, so nothing is missing where SHARP has nothing."),
     ("Share the surface between frames", "Triangle by triangle of the mesh: a frame holds what it looks at from the front; where two hold the same triangle they share its opacity; at the edge of what a frame kept it fades into the trained splat."),

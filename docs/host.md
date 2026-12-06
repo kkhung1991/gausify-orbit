@@ -350,8 +350,12 @@ the host (`host/sharp_fuse.py stage`, a job like the others, on one GPU):
 
 1. has SHARP make its splat of each chosen frame, in SHARP's own Python
    environment, the model loaded once;
-2. builds a mesh of the trained splat ([as above](#a-mesh-on-the-host),
-   200,000 triangles);
+2. builds a mesh of the trained splat (200,000 triangles; the first
+   version of [the mesh above](#a-mesh-on-the-host), every view's points as
+   they are, which the presets were tuned on. `--wrap fused` takes the
+   smoother one, `--wrap-calm` sets its calm. Test 36: one frame comes out
+   the same on either; eight frames take half as much of SHARP again on the
+   smooth one and lie a little farther from the video);
 3. [fuses them](#sharp-on-the-trained-splat) and writes `sharp/fused.ply`.
 
 The fused splat comes back and is exported like the trained one (reduced,

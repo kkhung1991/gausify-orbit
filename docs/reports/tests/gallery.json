@@ -1,5 +1,5 @@
 {
- "made": "2026-12-06 06:02 UTC",
+ "made": "2026-12-06 06:15 UTC",
  "bucket": "hf://buckets/kkshi91/gausify-orbit-runs/",
  "research": "Everything with SHARP in it is for research use only: the licence of SHARP's model allows nothing else.",
  "groups": [
@@ -91,6 +91,22 @@
    "note": "In the grey dragon's folder of the same bucket. Each is a splat trained 4,000 more steps on the video (`host/train_gsplat.py --start`). All look like the trained splat again: SHARP's detail does not survive the training. Kept for the record; L1 and L7 have no SHARP in them.",
    "tests": [
     34
+   ]
+  },
+  {
+   "id": "M",
+   "title": "Trained on sharpened and on upscaled frames (test 35)",
+   "note": "In the grey dragon's folder of the same bucket. Each is a training from scratch, 15,000 steps, on the same frames made differently; no SHARP in any of them. Scored against the video's own frames at their own size (PSNR, fine contrast). M2 is the one to look at: the same splat as M1 with firmer edges. The upscaled ones are M1 again at more than twice the size.",
+   "tests": [
+    35
+   ]
+  },
+  {
+   "id": "N",
+   "title": "Meshes of the grey dragon, and SHARP wrapped on them (test 36)",
+   "note": "In the grey dragon's folder of the same bucket. `mesh36d/` has the meshes (`.ply` with colours per vertex, and `.obj`); N2 is what the host's mesh job now makes. The splats are SHARP wrapped on one mesh or the other: alike for one frame, more SHARP and no better for eight.",
+   "tests": [
+    36
    ]
   }
  ],
@@ -1129,6 +1145,201 @@
    "kind": "splat",
    "format": "ply",
    "name": "trained-longer-plain.ply"
+  },
+  {
+   "id": "M1",
+   "group": "M",
+   "path": "run27-grey/control.ply",
+   "subject": "Grey dragon head",
+   "size": "49 MB",
+   "note": "The control: the frames as they are (25.15 dB, 0.789).",
+   "tests": [
+    35
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "control.ply"
+  },
+  {
+   "id": "M2",
+   "group": "M",
+   "path": "run27-grey/sharpen.ply",
+   "subject": "Grey dragon head",
+   "size": "49 MB",
+   "note": "Frames sharpened first (unsharp mask, one pixel, 100%): 25.12 dB, 0.829.",
+   "tests": [
+    35
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "sharpen.ply"
+  },
+  {
+   "id": "M3",
+   "group": "M",
+   "path": "run27-grey/more-gaussians.ply",
+   "subject": "Grey dragon head",
+   "size": "114 MB",
+   "note": "Frames as they are, room for three times the Gaussians: 24.99 dB, 0.794.",
+   "tests": [
+    35
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "more-gaussians.ply"
+  },
+  {
+   "id": "M4",
+   "group": "M",
+   "path": "run27-grey/lanczos2.ply",
+   "subject": "Grey dragon head",
+   "size": "113 MB",
+   "note": "Frames at twice the size by plain resampling: 25.05 dB, 0.793.",
+   "tests": [
+    35
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "lanczos2.ply"
+  },
+  {
+   "id": "M5",
+   "group": "M",
+   "path": "run27-grey/esrgan2.ply",
+   "subject": "Grey dragon head",
+   "size": "111 MB",
+   "note": "Frames at twice the size by Real-ESRGAN: 25.00 dB, 0.786.",
+   "tests": [
+    35
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "esrgan2.ply"
+  },
+  {
+   "id": "M6",
+   "group": "M",
+   "path": "run27-grey/esrgan2-then-sharpen.ply",
+   "subject": "Grey dragon head",
+   "size": "115 MB",
+   "note": "Real-ESRGAN, then sharpened: 24.92 dB, 0.845.",
+   "tests": [
+    35
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "esrgan2-then-sharpen.ply"
+  },
+  {
+   "id": "N1",
+   "group": "N",
+   "path": "run27-grey/mesh36d/the-first-version.ply",
+   "subject": "Grey dragon head",
+   "size": "5 MB",
+   "note": "The mesh as it was: every view's points as they are. Roughness 17.8°, 9% of it outside the splat's outline.",
+   "tests": [
+    36
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "the-first-version.ply"
+  },
+  {
+   "id": "N2",
+   "group": "N",
+   "path": "run27-grey/mesh36d/calm-2.ply",
+   "subject": "Grey dragon head",
+   "size": "5 MB",
+   "note": "The mesh as it is now: views fused in a grid, the depth of what is shown, calm 2. Roughness 9.2°, 1.2 thousandths behind the splat.",
+   "tests": [
+    36
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "calm-2.ply"
+  },
+  {
+   "id": "N3",
+   "group": "N",
+   "path": "run27-grey/mesh36d/fused.ply`, `calm-1.5.ply`, `calm-3.ply",
+   "subject": "Grey dragon head",
+   "size": "5 MB each",
+   "note": "Not calmed (15.8°), calm 1.5 (10.0°), calm 3 (8.0°).",
+   "tests": [
+    36
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "fused.ply`, `calm-1.5.ply`, `calm-3.ply"
+  },
+  {
+   "id": "N4",
+   "group": "N",
+   "path": "run27-grey/shell-wrap-first.ply",
+   "subject": "Grey dragon head",
+   "size": "69 MB",
+   "note": "One SHARP frame as a shell on N1 (the same as B/J's one-frame fusions).",
+   "tests": [
+    36
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shell-wrap-first.ply"
+  },
+  {
+   "id": "N5",
+   "group": "N",
+   "path": "run27-grey/shell-wrap-calm2.ply",
+   "subject": "Grey dragon head",
+   "size": "69 MB",
+   "note": "The same on N2: the same numbers, the far eye a little cleaner from 40°.",
+   "tests": [
+    36
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shell-wrap-calm2.ply"
+  },
+  {
+   "id": "N6",
+   "group": "N",
+   "path": "run27-grey/shine-wrap-first.ply",
+   "subject": "Grey dragon head",
+   "size": "65 MB",
+   "note": "Eight frames with shine on N1: 146,809 of SHARP's Gaussians.",
+   "tests": [
+    36
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine-wrap-first.ply"
+  },
+  {
+   "id": "N7",
+   "group": "N",
+   "path": "run27-grey/shine-wrap-new.ply",
+   "subject": "Grey dragon head",
+   "size": "72 MB",
+   "note": "The same on N2: 214,782 of SHARP's Gaussians, a little farther from the video, more ragged bits on the ears.",
+   "tests": [
+    36
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine-wrap-new.ply"
   }
  ],
  "picks": [
@@ -3013,7 +3224,96 @@
      "height": 2616
     }
    ],
-   "models": []
+   "models": [
+    "M1",
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M6"
+   ]
+  },
+  {
+   "number": 36,
+   "when": "2026-12-06 06:15",
+   "title": "A smoother mesh that stays tight, and SHARP wrapped on it",
+   "commit": "f4cbe6c",
+   "cost": "about $1.80 (six jobs of 9 to 14 minutes: four for the meshes, two for SHARP on them)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better for the mesh; for SHARP no gain. The host's mesh is now half as rough (9.2° between neighbouring triangles for 17.8°), one closed solid, inside the splat's outline (99% for 91%) and within a thousandth of the subject's size of what the splat shows. One SHARP frame wrapped on it comes out the same as on the old mesh; eight frames come out with half as much SHARP again and a little farther from the video, so SHARP's presets keep the mesh they were tuned on",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run36-grey.log, run36b-grey.log, run36c-grey.log, run36d-grey.log (the meshes' numbers), run36e-grey.log, run36f-grey.log (SHARP on them); run27-grey/mesh36d/ (the meshes of the last run, `.ply` and `.obj`: `calm-2` is what the host now makes); run27-grey/mesh36/, mesh36b/, mesh36c/ (the steps before); run27-grey/shell-wrap-*.ply, shine-wrap-*.ply, shine-even-wrap-*.ply (MODELS.md, N); run27-grey/sheets36-*/, sheets36f-*/",
+   "tested": "The host's mesh of a trained splat (`host/mesh.py`), which is also what SHARP is wrapped onto, was noisy: the user asked for a solid, smooth shape that is also accurate, tight to what the splat visibly shows. On the grey dragon head (220 frames, the trained splat of 306,130 Gaussians), four steps, each a run of `docs/reports/figures/mesh_compare.py` (new): every mesh drawn lit from the same side from four places round, from 30° higher and close, with numbers. **Roughness**: the mean angle between neighbouring triangles. **Outline**: the share of pixels on which the mesh and the splat agree, from 24 cameras (and how much of the mesh lies inside the splat's outline). **Off the splat**: how far the mesh lies from the depth of what the splat shows, in thousandths of the subject's size, with its sign. The steps: (1) **fused**: every view's depth goes into a grid of 320 cells round the subject first (a truncated signed distance, as in KinectFusion), where the cameras' readings of one bit of surface average out and the outlines carve away what lies outside them; the surface is read off the grid and closed by screened Poisson reconstruction as before. The first version took every view's points as they were. (2) **shown depth**: each view's depth is that of what it shows (where the blend along the line of sight passes half its opacity, read off 128 planes), not the blend's mean, which lies behind the surface wherever anything is seen through it. (3) **calm**: the grid's distances are blurred before the surface is read. (4) calm **only within the band** of the surface. Then SHARP's stage with `--wrap fused` (new) against the first mesh: one frame as a shell, and eight frames with shine, with and without even; each measured from 72 of the video's frames where SHARP shows.",
+   "settings": "`V=2yd1dnp F=00001 RUN=run27-grey LOG=run36d-grey REUSE=1 SHEETS=mesh36d MESHES='the first version=method:points|fused=method:fused|calm 1.5=method:fused,calm:1.5|calm 2=method:fused,calm:2.0|calm 3=method:fused,calm:3.0|calm 2, smoothed more=method:fused,calm:2.0,smooth:40' bash docs/reports/figures/subject_run.sh` (at the time calm was 0 unless given). SHARP: `LOG=run36e-grey SHEETS=sheets36 VARIANTS='shell-wrap-first=--preset shell --frames 1 --measure 72|shell-wrap-fused=... --wrap fused|shell-wrap-calm2=... --wrap fused --wrap-calm 2|shell-wrap-calm3=... --wrap fused --wrap-calm 3'`; `LOG=run36f-grey SHEETS=sheets36f VARIANTS='shine-wrap-first=--preset gradient --frames 8 --measure 72|shine-wrap-new=... --wrap fused|shine-even-wrap-first=... --even 36|shine-even-wrap-new=... --even 36 --wrap fused'`. By itself: `python host/mesh.py <project files> --calm 2`.",
+   "result": "**The meshes** (roughness; outline shared with the splat, and how much of the mesh is inside the splat's outline; off the splat, with the side: minus is behind what the splat shows; seconds on the L40S). The first version: 17.8°; 0.881, 91% inside; 4.4 thousandths (+0.3); 5 s. It is a noisy crust, and 9% of it sticks out of the subject's outline. Fused, the blend's mean depth: 14.8°; 5.2 (−2.8). Fused, the depth of what is shown: 15.8°; 0.878, 99% inside; 3.1 (−0.8); 23 s. Now inside the outline and nearer the splat, the face readable (eye rim, nostrils, the neck's ribs), and still cobbled. More smoothing of each view's depth and of the mesh (30 rounds for 10) changed next to nothing: 15.0° for 15.8°. **Why:** what a splat shows is a surface of blobs, bumpy at the blobs' size from every camera alike, so averaging 220 cameras does not take the bumps out. **Calm**, blurring the grid's distances, does: 8.7°, 5.5° and 3.7° at 1.5, 3 and 5 cells. But the mesh shrank: 2.2, 6.2 and 16.8 thousandths behind the splat, the splat's outline covered 82%, 77% and 67% (ears thinned, frills gone). **Why, and the cure:** the blur ran over every known cell; free space goes on outside the surface and nothing known matches it inside, which pulled the surface in by two cells. With only the cells within the band of the surface blurred, among themselves: calm 1.5, 2 and 3 give 10.0°, 9.2° and 8.0°, outline 0.870, 0.868 and 0.862, and all lie 1.2 thousandths behind the splat (0.4 of a cell), each a closed solid. **Calm 2 is now what the host makes** (`host/mesh.py`, `--calm`; 21 s for 5): half the roughness of the first version, inside the outline, and as near the splat as the uncalmed mesh to within half a thousandth. **What is left.** Lumps the size of a tuft of fur: the splat has them. And 12% of the splat's outline is not covered (4% for the first version, which also overshoots it): the tips of fur and frills, thinner than the grid can hold with each view's depth counting only a few pixels in from its outline. Calm 3 is smoother and starts to show the grid's steps on a cheek; 40 rounds of the mesh's own smoothing on calm 2 made it no smoother (10.0° for 9.2°). **SHARP on it, one frame** (the shell; error against the video where SHARP shows, and fine contrast, the frame's taken as 1; at SHARP's own frame, under 10° from it, over 40°). On the first mesh: 0.0135 and 0.84; 0.0179; 0.1064. On the fused mesh: 0.0138 and 0.86; 0.0179; 0.1036. Calm 2: 0.0140 and 0.86; 0.0186; 0.1048. Calm 3: 0.0139 and 0.85; 0.0187; 0.1054. (The trained splat alone: 0.0123 and 0.63; 0.0080; 0.0143.) The same, within what one run can tell; SHARP keeps 6% more of its Gaussians on calm 2 (227,361 for 214,814). In the pictures the four cannot be told apart from the front; from 40° the far eye is a little cleaner on the calmed meshes. The wrapping takes only the large shape from the mesh (SHARP's depth is scaled to reach it, smoothly), so the mesh's bumps never went into SHARP's layer; what spoils a SHARP layer away from its frame is the layer (test 33). **Eight frames** (gradient with shine): on the first mesh 16,640 of 184,652 triangles carry SHARP, 146,809 of its Gaussians stay, error 0.0445 at SHARP's own frames and 0.0554 at 10° to 20°, fine contrast 0.96. On the new mesh 21,362 of 200,000 triangles, 214,782 Gaussians, 0.0480 and 0.0574, 1.00 to 1.02. With even: the same pair of numbers again. Half as much SHARP again, a little farther from the video (and fine contrast over 1, which can only be noise): which frame takes which triangle depends on how straight it looks at it, and a smoother mesh is looked at straight in more places. In the pictures the new one has more ragged bits on the ears from 40°. More of SHARP was not the cure before either (tests 27 to 31). **So:** the host's mesh job makes the new mesh; SHARP's stage keeps the first one for its presets, which were tuned on it, and has `--wrap fused` and `--wrap-calm` for trying. **What it does not say.** One subject; roughness is one number for a look; no mesh was compared with a true shape, only with what the splat shows. **Faults of mine on the way.** The first calm shrank the mesh and I sent that run before measuring it against the splat's own outline (run 36c, about $0.28). My first cure, counting cells behind every camera's surface as inside, made stray surface on a test ball and was dropped before any GPU run. And with calm 2 the default, the host's self-check failed on its small test scene: calm counted in cells blurred a grid of 48 cells away; it is now counted in 320ths of the subject, and the grid is no finer than the pictures.",
+   "id": "T36",
+   "folder": "T36_2026-12-06_0615_a-smoother-mesh-that-stays-tight-and-sharp-wrapped-on-it",
+   "pictures": [
+    {
+     "file": "T36-1_the-meshes.jpg",
+     "name": "the meshes",
+     "note": "Six meshes of the grey dragon, each from four places round, from 30° higher, and close on the eye. From the top: the first version; fused (shown depth, not calmed); calm 1.5; calm 2, which the host now makes; calm 3; calm 2 with more of the last smoothing. The calmed ones keep their size: ears, frills and neck as in the rows above.",
+     "width": 2560,
+     "height": 3232
+    },
+    {
+     "file": "T36-2_step-1-fused.jpg",
+     "name": "step 1, fused",
+     "note": "The first version above, the views fused in a grid below (mean depth). The face, the eye's rim and the neck's ribs can be read; the surface is still cobbled.",
+     "width": 2560,
+     "height": 1644
+    },
+    {
+     "file": "T36-3_step-2-shown-depth.jpg",
+     "name": "step 2, shown depth",
+     "note": "Five meshes: the first version; fused with the blend's mean depth; fused with the depth of what is shown; that with a coarser closing; that with more smoothing of each view's depth and of the mesh. The shown depth is the tightest; none of the smoothing of views or mesh takes the cobbles out.",
+     "width": 2560,
+     "height": 2703
+    },
+    {
+     "file": "T36-4_step-3-calm-shrinking.jpg",
+     "name": "step 3, calm, shrinking",
+     "note": "Calm as first written, blurred over every known cell: 1.5, 3 and 5 cells, and 3 with thin parts kept. Smooth, and smaller with every step: the ears thin, the frills go, the neck narrows (at 3 the surface lies 6 thousandths inside what the splat shows).",
+     "width": 2560,
+     "height": 3232
+    },
+    {
+     "file": "T36-5_sharp-on-each-mesh-close.jpg",
+     "name": "SHARP on each mesh, close",
+     "note": "One SHARP frame as a shell, from its own frame and from 15° higher: the video's frame, SHARP alone, the trained splat, then SHARP wrapped on the first mesh, on the fused one, on calm 2 and on calm 3, and which frame gave which part. The four cannot be told apart from here.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T36-6_sharp-on-each-mesh-turned.jpg",
+     "name": "SHARP on each mesh, turned",
+     "note": "The same splats from 40° and 20° to the left, the frame's own angle, 20° and 40° to the right. Rows: SHARP alone, the trained splat, SHARP on the first mesh, on the fused one, on calm 2, on calm 3. At 40° the far eye is a little cleaner on the calmed meshes; the ragged patches of a layer seen from the side are in all four.",
+     "width": 2560,
+     "height": 4508
+    },
+    {
+     "file": "T36-7_eight-frames-on-each-mesh-turned.jpg",
+     "name": "eight frames on each mesh, turned",
+     "note": "Eight SHARP frames with shine, from 40° left to 40° right. Rows: SHARP alone, the trained splat, eight frames on the first mesh, on the new mesh, with even on the first mesh, with even on the new mesh, and which frame gave which part. On the new mesh there is more of SHARP, and more ragged bits on the ears from 40°.",
+     "width": 2560,
+     "height": 4508
+    },
+    {
+     "file": "T36-8_eight-frames-on-each-mesh-close.jpg",
+     "name": "eight frames on each mesh, close",
+     "note": "The same from the front frame and from 15° higher. The ragged lashes by the near eye are in all four.",
+     "width": 2560,
+     "height": 2616
+    }
+   ],
+   "models": [
+    "N1",
+    "N2",
+    "N3",
+    "N4",
+    "N5",
+    "N6",
+    "N7"
+   ]
   }
  ]
 }

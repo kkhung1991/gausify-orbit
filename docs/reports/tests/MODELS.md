@@ -177,6 +177,23 @@ edges. The upscaled ones are M1 again at more than twice the size.
 | M5 | `run27-grey/esrgan2.ply` | 111 MB | Frames at twice the size by Real-ESRGAN: 25.00 dB, 0.786. |
 | M6 | `run27-grey/esrgan2-then-sharpen.ply` | 115 MB | Real-ESRGAN, then sharpened: 24.92 dB, 0.845. |
 
+## N · Meshes of the grey dragon, and SHARP wrapped on them (test 36)
+
+In the grey dragon's folder of the same bucket. `mesh36d/` has the meshes
+(`.ply` with colours per vertex, and `.obj`); N2 is what the host's mesh
+job now makes. The splats are SHARP wrapped on one mesh or the other:
+alike for one frame, more SHARP and no better for eight.
+
+| | File | Size | |
+| --- | --- | --- | --- |
+| N1 | `run27-grey/mesh36d/the-first-version.ply` | 5 MB | The mesh as it was: every view's points as they are. Roughness 17.8°, 9% of it outside the splat's outline. |
+| N2 | `run27-grey/mesh36d/calm-2.ply` | 5 MB | The mesh as it is now: views fused in a grid, the depth of what is shown, calm 2. Roughness 9.2°, 1.2 thousandths behind the splat. |
+| N3 | `run27-grey/mesh36d/fused.ply`, `calm-1.5.ply`, `calm-3.ply` | 5 MB each | Not calmed (15.8°), calm 1.5 (10.0°), calm 3 (8.0°). |
+| N4 | `run27-grey/shell-wrap-first.ply` | 69 MB | One SHARP frame as a shell on N1 (the same as B/J's one-frame fusions). |
+| N5 | `run27-grey/shell-wrap-calm2.ply` | 69 MB | The same on N2: the same numbers, the far eye a little cleaner from 40°. |
+| N6 | `run27-grey/shine-wrap-first.ply` | 65 MB | Eight frames with shine on N1: 146,809 of SHARP's Gaussians. |
+| N7 | `run27-grey/shine-wrap-new.ply` | 72 MB | The same on N2: 214,782 of SHARP's Gaussians, a little farther from the video, more ragged bits on the ears. |
+
 `run21/` (the cross-fade and the full middle) and `run23/` (the second tone
 match, four widths) hold the cures that did not work; `run23/pred/` has
 SHARP's own splats of the eight frames. `run24/`'s fused files are broken (a
