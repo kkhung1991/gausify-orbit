@@ -550,6 +550,7 @@ SETTINGS = {
         ("--blend", "blend", float, "A gradient instead of edges; its width. 0: hard edges. 0.1 (kept): edges fade over a fortieth of the picture's shorter side."),
         ("--facing", "facing", float, "A frame has only what it looks at from the front: the least cosine between its line of sight and the line from the middle of the subject out through the surface. 0: no limit. Tested: 0.5, 0.7 (pale patches and flecks from pieces seen too far from the side), 0.9 (kept: clean, but SHARP only in a belt at the cameras' height; test 20)."),
         ("--claim", "claim", bool, "The frames take turns in the order given instead of sharing."),
+        ("--around", "around", bool, "--facing measured round the turntable's axis only: a frame has the strip of the subject in front of it, top to bottom, instead of a patch at its own height. The plain rule left SHARP on 5% and 9% of two busts' surfaces, as scattered patches (tests 27, 28). In no preset yet."),
     ],
     "Lining up: rarely worth touching": [
         ("--smooth", "smooth", float, "Over what share of the picture's width SHARP's depth is fitted to the surface: the surface's shape in the large, SHARP's in the small. 0.03."),
@@ -641,7 +642,7 @@ def frames_round(cameras, count, front=None):
     return [stems[i] for i in taken]
 
 
-def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, tone=0.0, shine=False, even=0, even_width=0.01, more=(), progress=None):
+def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasterize=None, device="cuda", smooth=0.03, edge=4, front=0.03, outside=0.1, reach=6, layers=12, side_on=0.25, beyond=0.04, lift=0.0, hidden=0.01, spill=0.10, blend=0.0, claim=False, facing=0.0, around=False, tone=0.0, shine=False, even=0, even_width=0.01, more=(), progress=None):
     import torch
     from PIL import Image
 
@@ -956,7 +957,17 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
             # triangle, so where SHARP as a whole ends it thins out into the
             # trained splat instead of stopping.
             middle, faces_to = (torch.from_numpy(a).to(device) for a in triangles_of(mesh))
-            outwards = torch.nn.functional.normalize(middle - (middle.min(0).values + middle.max(0).values) / 2, dim=-1)
+            # --around: both lines flattened into the plane the cameras go
+            # round in, so only the angle round the turntable's axis counts.
+            # The axis is that plane's normal, fitted to the cameras of the
+            # frames given (three at least). On the axis itself (the top of
+            # a head) nothing is in front of any frame, and no frame holds it.
+            flat = lambda v: v
+            if around and len(parts) >= 3:
+                eyes = torch.stack([-(part["R"].T @ part["t"]) for part in parts])
+                axis = torch.linalg.svd(eyes - eyes.mean(0)).Vh[-1]
+                flat = lambda v: v - (v @ axis)[:, None] * axis
+            outwards = torch.nn.functional.normalize(flat(middle - (middle.min(0).values + middle.max(0).values) / 2), dim=-1)
             fade = max(2, round(blend * min(width, height) / 4)) if blend > 0 else 0
             hold = torch.zeros(len(parts), len(middle), device=device)
             straight = torch.zeros(len(parts), len(middle), device=device)
@@ -975,7 +986,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                 else:
                     inside = filled
                 has = p_inside & (cam[:, 2] <= reach_to[pv, pu] + 0.01 * extent) & ((faces_to * to_camera).sum(-1) > 0.1)
-                straight[i] = (outwards * to_camera).sum(-1)
+                straight[i] = (outwards * torch.nn.functional.normalize(flat(eye - middle), dim=-1)).sum(-1)
                 hold[i, has] = inside[pv, pu][has]
                 if facing > 0:
                     # Only what the frame looks at from the front: scraps of a frame far to the side, filling
@@ -993,7 +1004,7 @@ def fuse(sharp_ply, mask_path, folder, out, data, masks=None, mesh=None, rasteri
                 share = torch.softmax(torch.where(hold > 0, straight * (math.log(9) / max(blend, 1e-3)) + torch.log(hold.clamp_min(1e-6)), torch.full_like(hold, -1e9)), 0) * (hold > 0)
                 share = share * hold.amax(0)
             total = share.sum(0)
-            note(f"fuse: {int((hold > 0).any(0).sum()):,} of the mesh's {len(middle):,} triangles carry SHARP ({'the frames claim them in turn' if claim else 'shared by how straight each frame looks at them'}; edges fade over {fade} pixels); on {int(((share > 0.1).sum(0) > 1).sum()):,} two frames or more blend, and on {int(((total > 0.02) & (total < 0.98)).sum()):,} SHARP thins out into the trained splat")
+            note(f"fuse: {int((hold > 0).any(0).sum()):,} of the mesh's {len(middle):,} triangles carry SHARP ({'the frames claim them in turn' if claim else 'shared by how straight each frame looks at them'}{', measured round the axis' if around and len(parts) >= 3 else ''}; edges fade over {fade} pixels); on {int(((share > 0.1).sum(0) > 1).sum()):,} two frames or more blend, and on {int(((total > 0.02) & (total < 0.98)).sum()):,} SHARP thins out into the trained splat")
             for i, part in enumerate(parts):
                 on_mesh = part["triangle"] >= 0
                 tri = part["triangle"].clamp_min(0)
