@@ -2,11 +2,11 @@
 // where training runs, stored in this browser only, and the HTTP client the
 // app talks to the host with.
 
-import { GSPLAT_STRATEGIES, TRAIN_BACKENDS, type GsplatStrategy, type TrainHost } from "./api.ts";
+import { GSPLAT_SHARPEN, GSPLAT_STRATEGIES, TRAIN_BACKENDS, type GsplatStrategy, type TrainHost } from "./api.ts";
 
 const STORE_KEY = "splatforge.trainHost.v1";
 
-export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false };
+export const DEFAULT_TRAIN_HOST: TrainHost = { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, gsplatSharpen: 0, hostStages: false };
 
 export function parseTrainHost(raw: unknown): TrainHost {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<TrainHost>;
@@ -17,6 +17,7 @@ export function parseTrainHost(raw: unknown): TrainHost {
     gpu: typeof r.gpu === "number" && Number.isInteger(r.gpu) && r.gpu >= 0 ? r.gpu : "auto",
     gsplatStrategy: GSPLAT_STRATEGIES.includes(r.gsplatStrategy!) ? r.gsplatStrategy! : "mcmc",
     gsplatRefineCameras: r.gsplatRefineCameras !== false,
+    gsplatSharpen: GSPLAT_SHARPEN.includes(r.gsplatSharpen!) ? r.gsplatSharpen! : 0,
     hostStages: r.hostStages === true,
   };
 }
@@ -176,6 +177,8 @@ export interface NewHostJob {
   gsplatStrategy?: GsplatStrategy;
   /** gsplat only. */
   gsplatRefineCameras?: boolean;
+  /** gsplat only: the training frames sharpened first, in percent; missing or 0 = off. */
+  gsplatSharpen?: number;
 }
 
 export class TrainHostClient {

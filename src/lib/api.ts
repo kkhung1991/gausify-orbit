@@ -249,6 +249,11 @@ export interface TrainHost {
   /** gsplat lets each training camera move a little while it trains, for
    *  poses that are slightly off (generated videos above all). Missing = on. */
   gsplatRefineCameras?: boolean;
+  /** gsplat trains on frames sharpened first (an unsharp mask of one pixel),
+   *  by this many percent: a splat draws a little softer than the pictures it
+   *  learned from, and this leans against it. One of GSPLAT_SHARPEN; missing
+   *  or 0 = off. */
+  gsplatSharpen?: number;
   /** Also run the cutout (RMBG) and the camera poses (COLMAP) on the host,
    *  from frames uploaded once, when the host can. Missing = off. */
   hostStages?: boolean;
@@ -256,6 +261,8 @@ export interface TrainHost {
 
 export type GsplatStrategy = "mcmc" | "classic";
 export const GSPLAT_STRATEGIES: GsplatStrategy[] = ["mcmc", "classic"];
+/** How much the training frames can be sharpened first, in percent (0 = off). */
+export const GSPLAT_SHARPEN = [0, 50, 100, 150];
 
 export interface Settings {
   frames: Omit<FrameOptions, "trimStart" | "trimEnd">;

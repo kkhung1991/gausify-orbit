@@ -92,8 +92,9 @@ const num = (v, def) => (typeof v === "number" && Number.isFinite(v) ? v : def);
  * @param {"mcmc" | "classic"} [strategy] how Gaussians are added: a fixed
  *   budget that MCMC fills and rearranges (default), or 3DGS's densification
  * @param {boolean} [refineCameras] let each training camera move a little
+ * @param {number} [sharpen] sharpen the training frames first, in percent
  */
-export function gsplatArgs(script, dataset, outDir, o, masked, strategy = "mcmc", refineCameras = false) {
+export function gsplatArgs(script, dataset, outDir, o, masked, strategy = "mcmc", refineCameras = false, sharpen = 0) {
   const steps = Math.max(1, Math.round(num(o.totalSteps, 7000)));
   const args = [
     script,
@@ -113,7 +114,7 @@ export function gsplatArgs(script, dataset, outDir, o, masked, strategy = "mcmc"
   if (refineCameras === true) args.push("--pose-opt");
   if (masked) args.push("--masked");
   // The training frames sharpened first, in percent (host/train_gsplat.py --sharpen).
-  if (num(o.sharpen, 0) > 0) args.push("--sharpen", String(Math.min(300, Math.round(num(o.sharpen, 0)))));
+  if (num(sharpen, 0) > 0) args.push("--sharpen", String(Math.min(300, Math.round(num(sharpen, 0)))));
   return args;
 }
 

@@ -121,9 +121,9 @@ test("gsplat gets the options it has, and says which it lacks", () => {
   assert.ok(gsplatArgs("train.py", "/data", "/out", OPTIONS, false, "--oops" as never).join(" ").endsWith("--strategy mcmc"));
   assert.ok(gsplatArgs("train.py", "/data", "/out", OPTIONS, true, "mcmc", true).join(" ").endsWith("--strategy mcmc --pose-opt --masked"));
   assert.ok(!gsplatArgs("train.py", "/data", "/out", OPTIONS, false, "mcmc", "yes" as never).join(" ").includes("--pose-opt"));
-  assert.ok(gsplatArgs("train.py", "/data", "/out", { ...OPTIONS, sharpen: 100 }, true).join(" ").endsWith("--masked --sharpen 100"));
-  assert.ok(!gsplatArgs("train.py", "/data", "/out", { ...OPTIONS, sharpen: 0 }, true).join(" ").includes("--sharpen"));
-  assert.ok(!gsplatArgs("train.py", "/data", "/out", { ...OPTIONS, sharpen: "100" as never }, true).join(" ").includes("--sharpen"));
+  assert.ok(gsplatArgs("train.py", "/data", "/out", OPTIONS, true, "mcmc", false, 100).join(" ").endsWith("--masked --sharpen 100"));
+  assert.ok(!gsplatArgs("train.py", "/data", "/out", OPTIONS, true, "mcmc", false, 0).join(" ").includes("--sharpen"));
+  assert.ok(!gsplatArgs("train.py", "/data", "/out", OPTIONS, true, "mcmc", false, "100" as never).join(" ").includes("--sharpen"));
   assert.deepEqual(gsplatIgnored({ ...OPTIONS, depthDistortionWeight: 10, opacBinaryWeight: 0.01 }), ["Reduce haze (depth distortion)", "opacity (binary) regularization"]);
   assert.deepEqual(gsplatIgnored(OPTIONS), []);
   assert.deepEqual(parseGsplatLine('{"t": "step", "iter": 10, "splats": 5}'), { t: "step", iter: 10, splats: 5 });
@@ -156,9 +156,12 @@ test("the cutout and the poses become command lines over the project's files", (
 });
 
 test("the stored setting survives bad data", () => {
-  assert.deepEqual(parseTrainHost(null), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false });
+  assert.equal(parseTrainHost({ gsplatSharpen: 100 }).gsplatSharpen, 100);
+  assert.equal(parseTrainHost({ gsplatSharpen: 70 }).gsplatSharpen, 0);
+  assert.equal(parseTrainHost({ gsplatSharpen: "100" }).gsplatSharpen, 0);
+  assert.deepEqual(parseTrainHost(null), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, gsplatSharpen: 0, hostStages: false });
   assert.equal(parseTrainHost({ gsplatRefineCameras: false }).gsplatRefineCameras, false);
-  assert.deepEqual(parseTrainHost({ backend: "gsplat", url: "gpu-box:1441", gpu: 1, token: "s3", gsplatStrategy: "classic", gsplatRefineCameras: true }), { backend: "gsplat", url: "gpu-box:1441", token: "s3", gpu: 1, gsplatStrategy: "classic", gsplatRefineCameras: true, hostStages: false });
+  assert.deepEqual(parseTrainHost({ backend: "gsplat", url: "gpu-box:1441", gpu: 1, token: "s3", gsplatStrategy: "classic", gsplatRefineCameras: true }), { backend: "gsplat", url: "gpu-box:1441", token: "s3", gpu: 1, gsplatStrategy: "classic", gsplatRefineCameras: true, gsplatSharpen: 0, hostStages: false });
   assert.equal(parseTrainHost({ gsplatStrategy: "fastest" }).gsplatStrategy, "mcmc");
   assert.equal(parseTrainHost({ backend: "metal", gpu: -1 }).backend, "browser");
   assert.equal(parseTrainHost({ gpu: 1.5 }).gpu, "auto");
@@ -748,12 +751,12 @@ test("the app a host serves starts out training on that host", async () => {
     assert.ok(page.includes('<script>window.__GAUSIFY_HOST__={"backend":"brush","gallery":false}</script></head>'));
     assert.equal(await (await fetch(`${origin}/app.js`)).text(), "1");
     // What that line does in the page, and what an ordinary page gets.
-    assert.deepEqual(defaultTrainHost(), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false });
+    assert.deepEqual(defaultTrainHost(), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, gsplatSharpen: 0, hostStages: false });
     const g = globalThis as { __GAUSIFY_HOST__?: unknown; location?: unknown };
     g.__GAUSIFY_HOST__ = { backend: "brush" };
     g.location = { origin };
     try {
-      assert.deepEqual(defaultTrainHost(), { backend: "brush", url: origin, token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false });
+      assert.deepEqual(defaultTrainHost(), { backend: "brush", url: origin, token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, gsplatSharpen: 0, hostStages: false });
       // A gsplat host's page also hands it the cutout and the poses: the recipe of the tests behind the default preset.
       g.__GAUSIFY_HOST__ = { backend: "gsplat" };
       assert.deepEqual([defaultTrainHost().backend, defaultTrainHost().hostStages], ["gsplat", true]);

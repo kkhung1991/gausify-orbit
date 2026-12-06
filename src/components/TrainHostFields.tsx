@@ -95,6 +95,20 @@ export function TrainHostFields({ value, onChange }: { value: TrainHost; onChang
       {value.backend === "gsplat" && (
         <Toggle label={ts.gsplatRefineCameras} hint={ts.gsplatRefineCamerasHint} checked={value.gsplatRefineCameras !== false} onChange={(gsplatRefineCameras) => onChange({ ...value, gsplatRefineCameras })} />
       )}
+      {value.backend === "gsplat" && (
+        <Field label={ts.gsplatSharpen} hint={(value.gsplatSharpen ?? 0) > 0 ? ts.gsplatSharpenHint : ts.gsplatSharpenOffHint}>
+          <Segmented<string>
+            value={String(value.gsplatSharpen ?? 0)}
+            options={[
+              { value: "0", label: ts.gsplatSharpenOff },
+              { value: "50", label: ts.gsplatSharpenLight },
+              { value: "100", label: ts.gsplatSharpenNormal },
+              { value: "150", label: ts.gsplatSharpenStrong },
+            ]}
+            onChange={(v) => onChange({ ...value, gsplatSharpen: Number(v) })}
+          />
+        </Field>
+      )}
       {remote && (
         <>
           <Field label={ts.hostUrl} hint={ts.hostUrlHint}>
