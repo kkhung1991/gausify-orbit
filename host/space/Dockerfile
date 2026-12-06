@@ -49,6 +49,12 @@ WORKDIR /app
 COPY --from=web /src/host ./host
 COPY --from=web /src/dist-web ./dist-web
 COPY --from=web /src/package.json ./package.json
+# The gallery (docs/host.md): the tests' pictures and notes as they are at
+# this commit, with small pictures for its lists. The model files, and tests
+# filed since, come from a bucket attached to the Space at /data, if one is.
+COPY --from=web /src/docs/reports/tests ./docs/reports/tests
+RUN python docs/reports/tests/gallery.py --thumbs
+ENV GAUSIFY_GALLERY=/data
 # Spaces run as user 1000.
 RUN (useradd -m -u 1000 user || true) && mkdir -p /tmp/gausify-host /opt/sharp-cache && chown -R 1000 /app /tmp/gausify-host /opt/sharp-cache
 USER 1000

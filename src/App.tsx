@@ -1019,6 +1019,11 @@ function AppView() {
           )}
           {api.retouch && <ComfySettingsButton />}
           <LanguageSelect />
+          {(globalThis as { __GAUSIFY_HOST__?: { gallery?: boolean } }).__GAUSIFY_HOST__?.gallery && (
+            <a className="btn-sm ghost" href="/gallery.html" title={t.gallery.link}>
+              {t.gallery.title}
+            </a>
+          )}
           <GitHubLink />
         </div>
 

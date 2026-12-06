@@ -79,6 +79,8 @@ export interface HostInfo {
    *  cutout, the poses, building a cutout's training images itself, a
    *  polygon mesh of a trained splat, and SHARP's detail on it. */
   stages?: Partial<Record<"cutout" | "poses" | "alpha" | "mesh" | "sharp", { ok: boolean; detail: string }>>;
+  /** The host has a gallery of tests to show at /gallery.html (absent on older hosts). */
+  gallery?: boolean;
   /** Trainers installed on the host; `detail` says what is missing. */
   backends: Record<string, { ok: boolean; detail: string }>;
   queued: number;

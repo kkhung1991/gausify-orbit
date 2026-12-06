@@ -113,6 +113,13 @@ export function TrainHostFields({ value, onChange }: { value: TrainHost; onChang
           </Field>
           {probe.state === "error" && <p className="comfy-test bad">{probe.text}</p>}
           {info && <p className={`comfy-test ${trainer?.ok ? "good" : "bad"}`}>{trainer?.ok ? ts.hostConnected(gpuSummary(info)) : ts.hostTrainerMissing(trainer?.detail ?? value.backend)}</p>}
+          {info?.gallery && (
+            <p className="comfy-test">
+              <a href="/gallery.html" target="_blank" rel="noreferrer">
+                {t.gallery.link}
+              </a>
+            </p>
+          )}
           <Field label={ts.hostGpu} hint={value.gpu === "auto" ? ts.hostGpuAutoHint : undefined}>
             <Select<number | "auto">
               value={value.gpu}

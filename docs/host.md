@@ -800,6 +800,52 @@ the commit).
   the request* with Hugging Face's 404 page: remove the site's stored data
   for the Space's `….hf.space` address once, and open the Space again.
 
+## The gallery
+
+A host can show the research tests as a gallery, at `/gallery.html` of its
+own address (the app links to it from its top bar when the host serves the
+app, and under the host's address in the settings otherwise):
+
+- **Tests:** every test filed under `docs/reports/tests/`, newest first.
+  A test's page has its verdict, what was tested, the settings and the
+  result, and its pictures, each with its note under it. A picture opens
+  large with the note beside it; a click on it shows it at full size, the
+  arrow keys go through the test's pictures.
+- **Models:** every model file of `docs/reports/tests/MODELS.md`, by group
+  and by subject, with *Which one* on top. A model's page has its note, and
+  the pictures of the tests it belongs to. Where the file is on the host, a
+  splat opens in 3D (the shared-link viewer, VR and AR on a headset
+  included) and any file downloads.
+
+`docs/reports/tests/gallery.py` writes the index, `gallery.json`
+(`file_test.py` runs it each time a test is filed); `--thumbs` adds small
+pictures for the lists, `--files <folder>` the sizes of the model files in
+that folder and the view each opens in, from the cameras of its run.
+
+The host finds the tests in this checkout. The model files are too large for
+the repository: `--gallery <folder>` (or `GAUSIFY_GALLERY`) names a folder
+that holds them as `MODELS.md` names them. If that folder has a `gallery/`
+with an index of its own, the tests are read from there instead, so that a
+test filed since the host was built shows without a new build. The host
+sends only what the index names, and asks for its access token as for
+everything else.
+
+**On the private Space** the folder is the private bucket, attached to the
+Space read-only at `/data` (Space settings, or `huggingface_hub`'s
+`set_space_volumes` with `Volume(type="bucket", source="<bucket>",
+mount_path="/data", read_only=True)`); the Space's image sets `GAUSIFY_GALLERY=/data`. Filling the bucket's `gallery/`
+is one small CPU job with the bucket mounted at `/out`:
+
+```
+git clone --depth 1 https://github.com/kkhung1991/gausify-orbit repo
+rm -rf /tmp/g && cp -r repo/docs/reports/tests /tmp/g
+python /tmp/g/gallery.py --files /out --thumbs
+mkdir -p /out/gallery && cp -r /tmp/g/. /out/gallery/
+```
+
+Run it again after filing a test. Everything with SHARP in it stays for
+research use only, in the gallery as anywhere.
+
 ## What has been run, and what hasn't
 
 Developed on a machine without a GPU, on software Vulkan (Mesa's llvmpipe,
@@ -809,6 +855,11 @@ Chrome's SwiftShader), plus two jobs on a rented A10G for the gsplat trainer:
   did frames and poses (40/40 cameras on a synthetic orbit), uploaded the
   dataset, native Brush trained it and the splat came back with its previews
   and PSNR. Native Brush builds from the pinned commit with every patch.
+- **The gallery.** Ran in headless Chrome against the host with a stand-in
+  bucket (the real tests, two small made-up splats): the lists, a test's
+  and a model's page, the large picture with its note, full size, the keys,
+  the 3D viewer on a model and a download. With an access token only the
+  host's side is tested (`host/host.test.ts`), not the page.
 - **Host: gsplat.** Ran on a rented NVIDIA A10G: gsplat's CUDA code compiled
   (about 4.5 minutes, once), `--self-test` passed, and both growth strategies
   trained full-frame and cutout datasets, scored by `host/bench.py`

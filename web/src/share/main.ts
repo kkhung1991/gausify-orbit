@@ -21,6 +21,7 @@ import {
 import { CATALOGS, initialLocale } from "../../../src/i18n/catalogs";
 import { fmtBytes } from "../../../src/lib/format";
 import type { ShareView } from "../../../src/lib/share";
+import { loadTrainHost, normalizeHostUrl } from "../../../src/lib/trainhost";
 import { OrbitCamera } from "./orbit-camera";
 import { XrSession, type XrOptions } from "./xr-session";
 
@@ -34,7 +35,18 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 // /s/<id> in production; in `pnpm web:dev` (no Worker), /share.html?id=<id>
 // with VITE_SHARE_ORIGIN pointing at a `wrangler dev`.
 const id = location.pathname.match(/^\/s\/([0-9A-Za-z]+)/)?.[1] ?? new URLSearchParams(location.search).get("id") ?? "";
-const API = `${import.meta.env.VITE_SHARE_ORIGIN ?? ""}/api/share/${id}`;
+// /share.html?gallery=<model>: a model file of a training host's gallery
+// (web/src/gallery/), which answers as the Worker does for a shared link.
+// The host is this page's own, or with &host=1 the one of the app's
+// settings, with its token: never an address from the link itself.
+const galleryModel = new URLSearchParams(location.search).get("gallery") ?? "";
+const galleryHost = galleryModel ? loadTrainHost() : null;
+const galleryRemote = !!galleryHost && new URLSearchParams(location.search).get("host") === "1";
+const galleryToken = galleryHost && (galleryRemote || normalizeHostUrl(galleryHost.url) === location.origin) ? galleryHost.token : "";
+const AUTH: RequestInit = galleryToken ? { headers: { Authorization: `Bearer ${galleryToken}` } } : {};
+const API = galleryModel
+  ? `${galleryRemote ? normalizeHostUrl(galleryHost!.url) : ""}/api/gallery/model/${encodeURIComponent(galleryModel)}`
+  : `${import.meta.env.VITE_SHARE_ORIGIN ?? ""}/api/share/${id}`;
 
 // XR settings, overridable from the URL to compare on the headset itself
 // (e.g. /s/<id>?crop=0&foveation=0):
@@ -145,7 +157,7 @@ function showExpiry(expiresAt: number) {
 }
 
 async function download(url: string, size: number, onProgress: (f: number) => void): Promise<Blob> {
-  const res = await fetch(url);
+  const res = await fetch(url, AUTH);
   if (res.status === 404) throw new Gone();
   if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
   const reader = res.body.getReader();
@@ -342,12 +354,13 @@ function wireTools(v: Awaited<ReturnType<typeof createViewer>>) {
 }
 
 async function main() {
-  if (!id) return showGone();
+  if (!id && !galleryModel) return showGone();
   setStatus(t.opening);
-  const res = await fetch(API);
+  const res = await fetch(API, AUTH);
   if (res.status === 404) return showGone();
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const meta = (await res.json()) as Meta;
+  if (galleryModel) document.title = `${galleryModel} · ${meta.name} · Gausify Orbit`;
   if (meta.expiresAt !== null) showExpiry(meta.expiresAt);
 
   const viewer = await createViewer(meta.view);

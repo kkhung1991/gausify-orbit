@@ -1,0 +1,2774 @@
+{
+ "made": "2026-12-06 01:30 UTC",
+ "bucket": "hf://buckets/kkshi91/gausify-orbit-runs/",
+ "research": "Everything with SHARP in it is for research use only: the licence of SHARP's model allows nothing else.",
+ "groups": [
+  {
+   "id": "A",
+   "title": "The 360° splat alone (no SHARP)",
+   "note": "",
+   "tests": []
+  },
+  {
+   "id": "B",
+   "title": "One SHARP frame on the 360° splat",
+   "note": "",
+   "tests": []
+  },
+  {
+   "id": "C",
+   "title": "Eight SHARP frames on the 360° splat",
+   "note": "",
+   "tests": []
+  },
+  {
+   "id": "D",
+   "title": "Mesh of the 360° splat",
+   "note": "",
+   "tests": []
+  },
+  {
+   "id": "E",
+   "title": "Diagnostics",
+   "note": "",
+   "tests": []
+  },
+  {
+   "id": "F",
+   "title": "Made by the app's host job (test 19)",
+   "note": "Not copied to `models/`: they are in `run19/` of the same bucket. The same recipes as B1, C1 and C2, the frames chosen by the host.",
+   "tests": [
+    19
+   ]
+  },
+  {
+   "id": "G",
+   "title": "The sixteen-frame test (test 20)",
+   "note": "In `run20/` of the same bucket, not copied to `models/`.",
+   "tests": [
+    20
+   ]
+  },
+  {
+   "id": "H",
+   "title": "Shine (test 25)",
+   "note": "In `run25/` of the same bucket, not copied to `models/`.",
+   "tests": [
+    25
+   ]
+  },
+  {
+   "id": "I",
+   "title": "Even (test 26)",
+   "note": "In `run26/` of the same bucket, not copied to `models/`.",
+   "tests": [
+    26
+   ]
+  },
+  {
+   "id": "J",
+   "title": "Other subjects (tests 27 to 31)",
+   "note": "One folder a subject in the same bucket, not copied to `models/`. Each holds the same files: `train/splat_15000.ply` (the trained splat alone), `shell-one-frame.ply` (preset `shell`, the front frame), `shine.ply` (preset `gradient`, eight frames), `shine-even.ply` (the same with `--even 36`), `which-frame.ply` (the SHARP layer of `shine.ply`, one flat colour a frame), `mesh.ply`, `pred/` (SHARP's own splats of the eight frames), `sparse/0` (the cameras) and `sheets-*/` (the pictures).",
+   "tests": [
+    27,
+    28,
+    29,
+    30,
+    31
+   ]
+  },
+  {
+   "id": "K",
+   "title": "Keep the winner (test 32)",
+   "note": "In the two subjects' folders of the same bucket. `--winner 36` takes away nearly all of SHARP, so these are the trained splat again, give or take a few hundred Gaussians: kept for the record.",
+   "tests": [
+    32
+   ]
+  }
+ ],
+ "models": [
+  {
+   "id": "A1",
+   "group": "A",
+   "path": "models/A_360-splat/A1_360-splat_trained-from-whole-video_T07.ply",
+   "subject": "Fox bust",
+   "size": "52 MB",
+   "note": "Trained from the whole video, 342,407 Gaussians. The base of every fusion.",
+   "tests": [
+    7
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "A1_360-splat_trained-from-whole-video_T07.ply"
+  },
+  {
+   "id": "A2",
+   "group": "A",
+   "path": "models/A_360-splat/A2_360-splat_three-times-the-gaussians_T06.ply",
+   "subject": "Fox bust",
+   "size": "128 MB",
+   "note": "The same video with three times the Gaussians.",
+   "tests": [
+    6
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "A2_360-splat_three-times-the-gaussians_T06.ply"
+  },
+  {
+   "id": "B1",
+   "group": "B",
+   "path": "models/B_one-sharp-frame/B1_BEST-FACE_one-frame_shell-0.4pct_T11.ply",
+   "subject": "Fox bust",
+   "size": "72 MB",
+   "note": "**Best face.** The front frame, shell 0.4%. Preset `shell`.",
+   "tests": [
+    11
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "B1_BEST-FACE_one-frame_shell-0.4pct_T11.ply"
+  },
+  {
+   "id": "B2",
+   "group": "B",
+   "path": "models/B_one-sharp-frame/B2_one-frame_shell-1pct_T11.ply",
+   "subject": "Fox bust",
+   "size": "73 MB",
+   "note": "Shell 1%.",
+   "tests": [
+    11
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "B2_one-frame_shell-1pct_T11.ply"
+  },
+  {
+   "id": "B3",
+   "group": "B",
+   "path": "models/B_one-sharp-frame/B3_one-frame_cleaned-no-shell_T08.ply",
+   "subject": "Fox bust",
+   "size": "68 MB",
+   "note": "Cleaned, no shell: before the shell.",
+   "tests": [
+    8
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "B3_one-frame_cleaned-no-shell_T08.ply"
+  },
+  {
+   "id": "B4",
+   "group": "B",
+   "path": "models/B_one-sharp-frame/B4_one-frame_no-clean-up_T07.ply",
+   "subject": "Fox bust",
+   "size": "82 MB",
+   "note": "The first fusion, no clean-up: smears when turned. For comparison.",
+   "tests": [
+    7
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "B4_one-frame_no-clean-up_T07.ply"
+  },
+  {
+   "id": "C1",
+   "group": "C",
+   "path": "models/C_eight-sharp-frames/C1_BEST-ALL-ROUND_gradient_front-facing-0.7_T17.ply",
+   "subject": "Fox bust",
+   "size": "131 MB",
+   "note": "The best all round until test 20 (see G1). Preset `gradient` with `--facing 0.7`.",
+   "tests": [
+    17
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "C1_BEST-ALL-ROUND_gradient_front-facing-0.7_T17.ply"
+  },
+  {
+   "id": "C2",
+   "group": "C",
+   "path": "models/C_eight-sharp-frames/C2_claim-in-turn_front-facing-0.7_T17.ply",
+   "subject": "Fox bust",
+   "size": "127 MB",
+   "note": "Preset `claim` with `--facing 0.7`. Close to C1.",
+   "tests": [
+    17
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "C2_claim-in-turn_front-facing-0.7_T17.ply"
+  },
+  {
+   "id": "C3",
+   "group": "C",
+   "path": "models/C_eight-sharp-frames/C3_gradient_front-facing-0.5_T17.ply",
+   "subject": "Fox bust",
+   "size": "154 MB",
+   "note": "A looser front-facing rule: a little more SHARP, a few more flecks.",
+   "tests": [
+    17
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "C3_gradient_front-facing-0.5_T17.ply"
+  },
+  {
+   "id": "C4",
+   "group": "C",
+   "path": "models/C_eight-sharp-frames/C4_gradient_T16.ply",
+   "subject": "Fox bust",
+   "size": "179 MB",
+   "note": "Gradient without the front-facing rule: flecks.",
+   "tests": [
+    16
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "C4_gradient_T16.ply"
+  },
+  {
+   "id": "C5",
+   "group": "C",
+   "path": "models/C_eight-sharp-frames/C5_claim-in-turn-faded_T16.ply",
+   "subject": "Fox bust",
+   "size": "195 MB",
+   "note": "Claim in turn without the rule: flecks.",
+   "tests": [
+    16
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "C5_claim-in-turn-faded_T16.ply"
+  },
+  {
+   "id": "C6",
+   "group": "C",
+   "path": "models/C_eight-sharp-frames/C6_hard-pieces_T14.ply",
+   "subject": "Fox bust",
+   "size": "143 MB",
+   "note": "Hard pieces: a clean face, flecks at the joins.",
+   "tests": [
+    14
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "C6_hard-pieces_T14.ply"
+  },
+  {
+   "id": "C7",
+   "group": "C",
+   "path": "models/C_eight-sharp-frames/C7_first-try-patchwork_T12.ply",
+   "subject": "Fox bust",
+   "size": "166 MB",
+   "note": "The first try: a patchwork. For comparison.",
+   "tests": [
+    12
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "C7_first-try-patchwork_T12.ply"
+  },
+  {
+   "id": "D1",
+   "group": "D",
+   "path": "models/D_mesh/D1_mesh_200k-triangles_T13.ply",
+   "subject": "Fox bust",
+   "size": "5 MB",
+   "note": "200,000 triangles, a colour a vertex (`host/mesh.py`).",
+   "tests": [
+    13
+   ],
+   "research": false,
+   "kind": "mesh",
+   "format": "ply",
+   "name": "D1_mesh_200k-triangles_T13.ply"
+  },
+  {
+   "id": "D1-glb",
+   "group": "D",
+   "path": "models/D_mesh/D1_mesh_200k-triangles_T13.glb",
+   "subject": "Fox bust",
+   "size": "5 MB",
+   "note": "The same as glTF. As trained, not turned upright.",
+   "tests": [
+    13
+   ],
+   "research": false,
+   "kind": "mesh",
+   "format": "glb",
+   "name": "D1_mesh_200k-triangles_T13.glb"
+  },
+  {
+   "id": "D1-obj",
+   "group": "D",
+   "path": "models/D_mesh/D1_mesh_200k-triangles_T12.obj",
+   "subject": "Fox bust",
+   "size": "15 MB",
+   "note": "The same surface from the test before, as OBJ.",
+   "tests": [
+    12
+   ],
+   "research": false,
+   "kind": "mesh",
+   "format": "obj",
+   "name": "D1_mesh_200k-triangles_T12.obj"
+  },
+  {
+   "id": "E1",
+   "group": "E",
+   "path": "models/E_diagnostics/E1_sharp-layer-alone_of-C1_T17.ply",
+   "subject": "Fox bust",
+   "size": "91 MB",
+   "note": "The SHARP layer of C1 alone, without the 360° splat.",
+   "tests": [
+    17
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "E1_sharp-layer-alone_of-C1_T17.ply"
+  },
+  {
+   "id": "E2",
+   "group": "E",
+   "path": "models/E_diagnostics/E2_which-frame-colours_of-C1_T17.ply",
+   "subject": "Fox bust",
+   "size": "91 MB",
+   "note": "The same with one flat colour a frame: which frame gave which part.",
+   "tests": [
+    17
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "E2_which-frame-colours_of-C1_T17.ply"
+  },
+  {
+   "id": "E3",
+   "group": "E",
+   "path": "models/E_diagnostics/E3_raw-sharp_front-frame-00004_T12.ply",
+   "subject": "Fox bust",
+   "size": "66 MB",
+   "note": "SHARP's raw splat of the front frame.",
+   "tests": [
+    12
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "E3_raw-sharp_front-frame-00004_T12.ply"
+  },
+  {
+   "id": "E4",
+   "group": "E",
+   "path": "models/E_diagnostics/E4_raw-sharp_back-frame-00114_T12.ply",
+   "subject": "Fox bust",
+   "size": "66 MB",
+   "note": "SHARP's raw splat of the back frame.",
+   "tests": [
+    12
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "E4_raw-sharp_back-frame-00114_T12.ply"
+  },
+  {
+   "id": "F1",
+   "group": "F",
+   "path": "run19/host-all-round-8.ply",
+   "subject": "Fox bust",
+   "size": "123 MB",
+   "note": "All round, 8 frames (preset `gradient` as it was, front-facing 0.7). As C1.",
+   "tests": [
+    19
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "host-all-round-8.ply"
+  },
+  {
+   "id": "F2",
+   "group": "F",
+   "path": "run19/host-front-first-8.ply",
+   "subject": "Fox bust",
+   "size": "121 MB",
+   "note": "Front first, 8 frames (preset `claim` as it was, 0.7). As C2.",
+   "tests": [
+    19
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "host-front-first-8.ply"
+  },
+  {
+   "id": "F3",
+   "group": "F",
+   "path": "run19/host-front-1.ply",
+   "subject": "Fox bust",
+   "size": "72 MB",
+   "note": "Front, 1 frame (preset `shell`). As B1.",
+   "tests": [
+    19
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "host-front-1.ply"
+  },
+  {
+   "id": "G1",
+   "group": "G",
+   "path": "run20/8-frames-facing-0.9.ply",
+   "subject": "Fox bust",
+   "size": "81 MB",
+   "note": "8 frames, gradient, front-facing 0.9: preset `gradient` as it is now. **No pale patches**; a darker band on the helmet.",
+   "tests": [
+    20
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "8-frames-facing-0.9.ply"
+  },
+  {
+   "id": "G2",
+   "group": "G",
+   "path": "run20/16-frames-facing-0.9.ply",
+   "subject": "Fox bust",
+   "size": "107 MB",
+   "note": "16 frames, 0.9. As G1 on the helmet; both eyes' highlights break.",
+   "tests": [
+    20
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "16-frames-facing-0.9.ply"
+  },
+  {
+   "id": "G3",
+   "group": "G",
+   "path": "run20/16-frames-facing-0.9-front-first.ply",
+   "subject": "Fox bust",
+   "size": "107 MB",
+   "note": "The same as `claim`. As G2.",
+   "tests": [
+    20
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "16-frames-facing-0.9-front-first.ply"
+  },
+  {
+   "id": "G4",
+   "group": "G",
+   "path": "run20/16-frames-facing-0.7.ply",
+   "subject": "Fox bust",
+   "size": "205 MB",
+   "note": "16 frames, 0.7: more flecks than eight. For comparison.",
+   "tests": [
+    20
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "16-frames-facing-0.7.ply"
+  },
+  {
+   "id": "G5",
+   "group": "G",
+   "path": "run20/16-frames-facing-0.9-which-frame.ply",
+   "subject": "Fox bust",
+   "size": "61 MB",
+   "note": "The SHARP layer of G2 alone, one flat colour a frame.",
+   "tests": [
+    20
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "16-frames-facing-0.9-which-frame.ply"
+  },
+  {
+   "id": "H1",
+   "group": "H",
+   "path": "run25/shine-facing-0.9.ply",
+   "subject": "Fox bust",
+   "size": "80 MB",
+   "note": "8 frames, gradient, front-facing 0.9, shine: preset `gradient` as it is now. **The best all round.**",
+   "tests": [
+    25
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine-facing-0.9.ply"
+  },
+  {
+   "id": "H2",
+   "group": "H",
+   "path": "run25/shine-facing-0.7.ply",
+   "subject": "Fox bust",
+   "size": "122 MB",
+   "note": "The same at 0.7: SHARP on twice the surface, no dark mottling, pale scuffs on the helmet and flecks beside the eye.",
+   "tests": [
+    25
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine-facing-0.7.ply"
+  },
+  {
+   "id": "H3",
+   "group": "H",
+   "path": "run25/shine-facing-0.5.ply",
+   "subject": "Fox bust",
+   "size": "143 MB",
+   "note": "At 0.5: more of both. For comparison.",
+   "tests": [
+    25
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine-facing-0.5.ply"
+  },
+  {
+   "id": "H4",
+   "group": "H",
+   "path": "run25/shine-facing-0.7-which-frame.ply",
+   "subject": "Fox bust",
+   "size": "79 MB",
+   "note": "The SHARP layer of H2 alone, one flat colour a frame.",
+   "tests": [
+    25
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine-facing-0.7-which-frame.ply"
+  },
+  {
+   "id": "I1",
+   "group": "I",
+   "path": "run26/even-36.ply",
+   "subject": "Fox bust",
+   "size": "80 MB",
+   "note": "H1's settings with `--even 36`: the tone matched to the trained splat from 36 cameras round. The dark band's tone and edge gone; pale mottling where SHARP thins out.",
+   "tests": [
+    26
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "even-36.ply"
+  },
+  {
+   "id": "I2",
+   "group": "I",
+   "path": "run26/even-36-wide.ply",
+   "subject": "Fox bust",
+   "size": "80 MB",
+   "note": "The same, measured over twice the width (`--even-width 0.02`): a little smoother.",
+   "tests": [
+    26
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "even-36-wide.ply"
+  },
+  {
+   "id": "I3",
+   "group": "I",
+   "path": "run26/even-36-fine.ply",
+   "subject": "Fox bust",
+   "size": "80 MB",
+   "note": "Over half the width (0.005). For comparison.",
+   "tests": [
+    26
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "even-36-fine.ply"
+  },
+  {
+   "id": "I4",
+   "group": "I",
+   "path": "run26/even-36-no-shine.ply",
+   "subject": "Fox bust",
+   "size": "80 MB",
+   "note": "Without shine: a little worse. For comparison.",
+   "tests": [
+    26
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "even-36-no-shine.ply"
+  },
+  {
+   "id": "I5",
+   "group": "I",
+   "path": "run26/even-36-facing-0.7.ply",
+   "subject": "Fox bust",
+   "size": "122 MB",
+   "note": "At front-facing 0.7: SHARP on twice the surface, the pale scuffs stay.",
+   "tests": [
+    26
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "even-36-facing-0.7.ply"
+  },
+  {
+   "id": "I6",
+   "group": "I",
+   "path": "run26/which-frame.ply",
+   "subject": "Fox bust",
+   "size": "34 MB",
+   "note": "The SHARP layer of I1 alone, one flat colour a frame.",
+   "tests": [
+    26
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "which-frame.ply"
+  },
+  {
+   "id": "J1-trained",
+   "group": "J",
+   "path": "run28-brown/train/splat_15000.ply",
+   "subject": "Brown dragon bust",
+   "size": "",
+   "note": "The trained splat alone (no SHARP). Of this subject's files, the one to look at: `train/splat_15000.ply`: the trained splat is the cleanest.",
+   "tests": [
+    28
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "splat_15000.ply"
+  },
+  {
+   "id": "J1-one-frame",
+   "group": "J",
+   "path": "run28-brown/shell-one-frame.ply",
+   "subject": "Brown dragon bust",
+   "size": "",
+   "note": "One SHARP frame on the trained splat, preset `shell`. Of this subject's files, the one to look at: `train/splat_15000.ply`: the trained splat is the cleanest.",
+   "tests": [
+    28
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shell-one-frame.ply"
+  },
+  {
+   "id": "J1-eight-frames",
+   "group": "J",
+   "path": "run28-brown/shine.ply",
+   "subject": "Brown dragon bust",
+   "size": "",
+   "note": "Eight SHARP frames on the trained splat, preset `gradient` (shine). Of this subject's files, the one to look at: `train/splat_15000.ply`: the trained splat is the cleanest.",
+   "tests": [
+    28
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine.ply"
+  },
+  {
+   "id": "J1-mesh",
+   "group": "J",
+   "path": "run28-brown/mesh.ply",
+   "subject": "Brown dragon bust",
+   "size": "",
+   "note": "The mesh of the trained splat (`host/mesh.py`). Of this subject's files, the one to look at: `train/splat_15000.ply`: the trained splat is the cleanest.",
+   "tests": [
+    28
+   ],
+   "research": false,
+   "kind": "mesh",
+   "format": "ply",
+   "name": "mesh.ply"
+  },
+  {
+   "id": "J2-trained",
+   "group": "J",
+   "path": "run27-grey/train/splat_15000.ply",
+   "subject": "Grey dragon head",
+   "size": "",
+   "note": "The trained splat alone (no SHARP). Of this subject's files, the one to look at: `shell-one-frame.ply` (69 MB): the fur and the eyes are back on the face; the trained splat (47 MB) is soft.",
+   "tests": [
+    27
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "splat_15000.ply"
+  },
+  {
+   "id": "J2-one-frame",
+   "group": "J",
+   "path": "run27-grey/shell-one-frame.ply",
+   "subject": "Grey dragon head",
+   "size": "",
+   "note": "One SHARP frame on the trained splat, preset `shell`. Of this subject's files, the one to look at: `shell-one-frame.ply` (69 MB): the fur and the eyes are back on the face; the trained splat (47 MB) is soft.",
+   "tests": [
+    27
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shell-one-frame.ply"
+  },
+  {
+   "id": "J2-eight-frames",
+   "group": "J",
+   "path": "run27-grey/shine.ply",
+   "subject": "Grey dragon head",
+   "size": "",
+   "note": "Eight SHARP frames on the trained splat, preset `gradient` (shine). Of this subject's files, the one to look at: `shell-one-frame.ply` (69 MB): the fur and the eyes are back on the face; the trained splat (47 MB) is soft.",
+   "tests": [
+    27
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine.ply"
+  },
+  {
+   "id": "J2-mesh",
+   "group": "J",
+   "path": "run27-grey/mesh.ply",
+   "subject": "Grey dragon head",
+   "size": "",
+   "note": "The mesh of the trained splat (`host/mesh.py`). Of this subject's files, the one to look at: `shell-one-frame.ply` (69 MB): the fur and the eyes are back on the face; the trained splat (47 MB) is soft.",
+   "tests": [
+    27
+   ],
+   "research": false,
+   "kind": "mesh",
+   "format": "ply",
+   "name": "mesh.ply"
+  },
+  {
+   "id": "J3-trained",
+   "group": "J",
+   "path": "run29-blue/train/splat_15000.ply",
+   "subject": "Blue character",
+   "size": "",
+   "note": "The trained splat alone (no SHARP). Of this subject's files, the one to look at: `shell-one-frame.ply` (71 MB): cloth, skin and face sharper from the front; the trained splat is 48 MB.",
+   "tests": [
+    29
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "splat_15000.ply"
+  },
+  {
+   "id": "J3-one-frame",
+   "group": "J",
+   "path": "run29-blue/shell-one-frame.ply",
+   "subject": "Blue character",
+   "size": "",
+   "note": "One SHARP frame on the trained splat, preset `shell`. Of this subject's files, the one to look at: `shell-one-frame.ply` (71 MB): cloth, skin and face sharper from the front; the trained splat is 48 MB.",
+   "tests": [
+    29
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shell-one-frame.ply"
+  },
+  {
+   "id": "J3-eight-frames",
+   "group": "J",
+   "path": "run29-blue/shine.ply",
+   "subject": "Blue character",
+   "size": "",
+   "note": "Eight SHARP frames on the trained splat, preset `gradient` (shine). Of this subject's files, the one to look at: `shell-one-frame.ply` (71 MB): cloth, skin and face sharper from the front; the trained splat is 48 MB.",
+   "tests": [
+    29
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine.ply"
+  },
+  {
+   "id": "J3-mesh",
+   "group": "J",
+   "path": "run29-blue/mesh.ply",
+   "subject": "Blue character",
+   "size": "",
+   "note": "The mesh of the trained splat (`host/mesh.py`). Of this subject's files, the one to look at: `shell-one-frame.ply` (71 MB): cloth, skin and face sharper from the front; the trained splat is 48 MB.",
+   "tests": [
+    29
+   ],
+   "research": false,
+   "kind": "mesh",
+   "format": "ply",
+   "name": "mesh.ply"
+  },
+  {
+   "id": "J4-trained",
+   "group": "J",
+   "path": "run30-fish/train/splat_15000.ply",
+   "subject": "Fish character",
+   "size": "",
+   "note": "The trained splat alone (no SHARP). Of this subject's files, the one to look at: `train/splat_15000.ply` (51 MB): already sharp; one frame smears 20° round.",
+   "tests": [
+    30
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "splat_15000.ply"
+  },
+  {
+   "id": "J4-one-frame",
+   "group": "J",
+   "path": "run30-fish/shell-one-frame.ply",
+   "subject": "Fish character",
+   "size": "",
+   "note": "One SHARP frame on the trained splat, preset `shell`. Of this subject's files, the one to look at: `train/splat_15000.ply` (51 MB): already sharp; one frame smears 20° round.",
+   "tests": [
+    30
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shell-one-frame.ply"
+  },
+  {
+   "id": "J4-eight-frames",
+   "group": "J",
+   "path": "run30-fish/shine.ply",
+   "subject": "Fish character",
+   "size": "",
+   "note": "Eight SHARP frames on the trained splat, preset `gradient` (shine). Of this subject's files, the one to look at: `train/splat_15000.ply` (51 MB): already sharp; one frame smears 20° round.",
+   "tests": [
+    30
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine.ply"
+  },
+  {
+   "id": "J4-mesh",
+   "group": "J",
+   "path": "run30-fish/mesh.ply",
+   "subject": "Fish character",
+   "size": "",
+   "note": "The mesh of the trained splat (`host/mesh.py`). Of this subject's files, the one to look at: `train/splat_15000.ply` (51 MB): already sharp; one frame smears 20° round.",
+   "tests": [
+    30
+   ],
+   "research": false,
+   "kind": "mesh",
+   "format": "ply",
+   "name": "mesh.ply"
+  },
+  {
+   "id": "J5-trained",
+   "group": "J",
+   "path": "run31-green/train/splat_15000.ply",
+   "subject": "Green creature",
+   "size": "",
+   "note": "The trained splat alone (no SHARP). Of this subject's files, the one to look at: `train/splat_15000.ply`: the cleanest; a smooth figure gives SHARP little to add. Also here: `shine-around.ply` (40 MB), the first run of `--around`: four times the coverage, as ragged speckle.",
+   "tests": [
+    31
+   ],
+   "research": false,
+   "kind": "splat",
+   "format": "ply",
+   "name": "splat_15000.ply"
+  },
+  {
+   "id": "J5-one-frame",
+   "group": "J",
+   "path": "run31-green/shell-one-frame.ply",
+   "subject": "Green creature",
+   "size": "",
+   "note": "One SHARP frame on the trained splat, preset `shell`. Of this subject's files, the one to look at: `train/splat_15000.ply`: the cleanest; a smooth figure gives SHARP little to add. Also here: `shine-around.ply` (40 MB), the first run of `--around`: four times the coverage, as ragged speckle.",
+   "tests": [
+    31
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shell-one-frame.ply"
+  },
+  {
+   "id": "J5-eight-frames",
+   "group": "J",
+   "path": "run31-green/shine.ply",
+   "subject": "Green creature",
+   "size": "",
+   "note": "Eight SHARP frames on the trained splat, preset `gradient` (shine). Of this subject's files, the one to look at: `train/splat_15000.ply`: the cleanest; a smooth figure gives SHARP little to add. Also here: `shine-around.ply` (40 MB), the first run of `--around`: four times the coverage, as ragged speckle.",
+   "tests": [
+    31
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine.ply"
+  },
+  {
+   "id": "J5-mesh",
+   "group": "J",
+   "path": "run31-green/mesh.ply",
+   "subject": "Green creature",
+   "size": "",
+   "note": "The mesh of the trained splat (`host/mesh.py`). Of this subject's files, the one to look at: `train/splat_15000.ply`: the cleanest; a smooth figure gives SHARP little to add. Also here: `shine-around.ply` (40 MB), the first run of `--around`: four times the coverage, as ragged speckle.",
+   "tests": [
+    31
+   ],
+   "research": false,
+   "kind": "mesh",
+   "format": "ply",
+   "name": "mesh.ply"
+  },
+  {
+   "id": "K1",
+   "group": "K",
+   "path": "run27-grey/shine-winner.ply",
+   "subject": "Grey dragon head",
+   "size": "43 MB",
+   "note": "Grey dragon, eight frames with shine, then keep the winner: 358 of SHARP's 146,778 Gaussians stay.",
+   "tests": [
+    32
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine-winner.ply"
+  },
+  {
+   "id": "K2",
+   "group": "K",
+   "path": "run27-grey/one-frame-winner.ply",
+   "subject": "Grey dragon head",
+   "size": "43 MB",
+   "note": "Grey dragon, one frame, then keep the winner: 238 of 214,796 stay.",
+   "tests": [
+    32
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "one-frame-winner.ply"
+  },
+  {
+   "id": "K3",
+   "group": "K",
+   "path": "run29-blue/shine-winner.ply",
+   "subject": "Blue character",
+   "size": "48 MB",
+   "note": "Blue character, eight frames with shine, then keep the winner: 569 of 56,525 stay.",
+   "tests": [
+    32
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "shine-winner.ply"
+  },
+  {
+   "id": "K4",
+   "group": "K",
+   "path": "run29-blue/one-frame-winner.ply",
+   "subject": "Blue character",
+   "size": "48 MB",
+   "note": "Blue character, one frame, then keep the winner: 879 of 203,958 stay.",
+   "tests": [
+    32
+   ],
+   "research": true,
+   "kind": "splat",
+   "format": "ply",
+   "name": "one-frame-winner.ply"
+  }
+ ],
+ "picks": [
+  {
+   "for": "Showing the piece from its front",
+   "models": [
+    "B1"
+   ],
+   "which": "**B1**",
+   "why": "One SHARP frame on the 360° splat. The sharpest face, no joins, holds to about 40° either way; the back is the plain 360° splat. The cleanest result so far."
+  },
+  {
+   "for": "Walking all round it",
+   "models": [
+    "C1"
+   ],
+   "which": "**C1**",
+   "why": "Eight SHARP frames, gradient, front-facing only. SHARP's detail all round the head. Two known flaws: pale patches on the back of the helmet, and the far eye."
+  },
+  {
+   "for": "Walking all round it, the cleanest",
+   "models": [
+    "H1"
+   ],
+   "which": "**H1**",
+   "why": "Eight frames, front-facing 0.9, shine (test 25): the app's All round as it is now. No pale patches, the face clean, and SHARP's detail changes with the view like the splat under it, so the dark band of G1 is nearly gone. SHARP only in a belt at the camera's height; the far eye's highlight is broken."
+  },
+  {
+   "for": "The same with the back of the helmet evened out",
+   "models": [
+    "I1",
+    "I2"
+   ],
+   "which": "**I1** or **I2**",
+   "why": "H1 with `--even 36` (test 26): the dark band on the back is gone in tone, turned and tilted it is the most even; close up, pale mottling where SHARP's layer ends. Try both beside H1."
+  },
+  {
+   "for": "The same without shine",
+   "models": [
+    "G1"
+   ],
+   "which": "**G1**",
+   "why": "Eight frames, front-facing 0.9 (test 20). As H1, with a darker band on the back of the helmet."
+  },
+  {
+   "for": "Nothing wrong anywhere",
+   "models": [
+    "A1"
+   ],
+   "which": "**A1**",
+   "why": "The 360° splat alone: softer, and no flaw of the fusion."
+  },
+  {
+   "for": "A subject other than the fox",
+   "models": [
+    "J"
+   ],
+   "which": "**J**: its trained splat, or its `shell-one-frame.ply`",
+   "why": "On five more subjects (tests 27 to 31) eight frames all round were worse than the trained splat alone. One frame helped where the trained splat was soft and the subject has fine texture (the grey dragon, the blue character), and not where it was sharp already (the brown dragon, the fish character) or the subject is smooth (the green creature)."
+  }
+ ],
+ "tests": [
+  {
+   "number": 4,
+   "when": "2026-12-05 00:23",
+   "title": "the splat against the video's frames",
+   "commit": "b068b6a",
+   "cost": "about $0.41",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "baseline",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run4…",
+   "tested": "The splat trained from the whole video, looked at from the video's own cameras (frames the training never saw) and from above and below the orbit.",
+   "result": "From the front it matches the frame closely (31.9 dB); from the side less (27.6 dB); the worst frame is at the back (21.0 dB). Off the orbit it holds its shape 15° up or down and starts to come apart at 30°.",
+   "id": "T04",
+   "folder": "T04_2026-12-05_0023_the-splat-against-the-video-s-frames",
+   "pictures": [
+    {
+     "file": "T04-1_front-frame-and-splat.jpg",
+     "name": "front, frame and splat",
+     "note": "The video's frame on the left, the splat from the same camera on the right: 31.9 dB.",
+     "width": 2560,
+     "height": 1101
+    },
+    {
+     "file": "T04-2_side-frame-and-splat.jpg",
+     "name": "side, frame and splat",
+     "note": "The same from the side: 27.6 dB.",
+     "width": 2560,
+     "height": 1101
+    },
+    {
+     "file": "T04-3_worst-frame-the-back.jpg",
+     "name": "worst frame, the back",
+     "note": "The worst frame of the test set, at the back: 21.0 dB.",
+     "width": 2560,
+     "height": 1101
+    },
+    {
+     "file": "T04-4_off-the-orbit-up-and-down.jpg",
+     "name": "off the orbit, up and down",
+     "note": "Four angles, a row each: the frame, then the splat from 30° and 15° lower, the same angle, and 15° and 30° higher.",
+     "width": 2560,
+     "height": 1451
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 5,
+   "when": "2026-12-05 02:33",
+   "title": "five trainings, tilted",
+   "commit": "bd2b594",
+   "cost": "about $1.05",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "baseline",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run5…",
+   "tested": "Five ways of training the same video (the trainer's options on the weak spots), each looked at tilted 30° down and up, front and back; and where the splat and the frames disagree.",
+   "result": "The disagreement is at the ears. None of the five trainings fixes the tilted views by itself.",
+   "id": "T05",
+   "folder": "T05_2026-12-05_0233_five-trainings-tilted",
+   "pictures": [
+    {
+     "file": "T05-1_where-splat-and-frames-disagree.jpg",
+     "name": "where splat and frames disagree",
+     "note": "Frame, splat, and in red where they differ: the ears.",
+     "width": 1800,
+     "height": 1510
+    },
+    {
+     "file": "T05-2_five-trainings-tilted-30-degrees.jpg",
+     "name": "five trainings tilted 30 degrees",
+     "note": "A row for each training (named at the bottom left of the row), tilted 30° down and up, front and back.",
+     "width": 2560,
+     "height": 2671
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 6,
+   "when": "2026-12-05 02:40",
+   "title": "SHARP alone against the 360 splat",
+   "commit": "bbedf05",
+   "cost": "about $1.09",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "baseline",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run6…",
+   "tested": "Apple's SHARP, one photo to a splat, against the splat trained from the whole video: close up at the photo's own angle, and tilted. SHARP's model is licensed for research use only.",
+   "result": "At its own angle SHARP is crisper than the trained splat. Tilted, it falls apart: it knows one side only. That is the reason to try putting the two together.",
+   "id": "T06",
+   "folder": "T06_2026-12-05_0240_sharp-alone-against-the-360-splat",
+   "pictures": [
+    {
+     "file": "T06-1_close-up-frame-sharp-and-ours.jpg",
+     "name": "close-up, frame, SHARP and ours",
+     "note": "Top row the same angle, bottom row 15° higher.",
+     "width": 2560,
+     "height": 1336
+    },
+    {
+     "file": "T06-2_front-tilts.jpg",
+     "name": "front tilts",
+     "note": "Top row raw SHARP, then the trained splat, then the trained splat with three times the Gaussians.",
+     "width": 2560,
+     "height": 1102
+    },
+    {
+     "file": "T06-3_back-tilts.jpg",
+     "name": "back tilts",
+     "note": "The same from the back.",
+     "width": 2560,
+     "height": 1102
+    }
+   ],
+   "models": [
+    "A2"
+   ]
+  },
+  {
+   "number": 7,
+   "when": "2026-12-05 02:56",
+   "title": "first fusion, before clean-up",
+   "commit": "c2db1c8",
+   "cost": "about $0.30",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "worse",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run7/",
+   "tested": "The first fusion: SHARP's splat of one frame scaled along the lines of sight onto the trained splat, nothing thrown away. SHARP's model is licensed for research use only.",
+   "result": "At the frame's own angle it is as crisp as SHARP. Tilted or turned: smears, grey streaks, broken goggles. The training of this run (`run7/train`) is the trained splat every later test uses.",
+   "id": "T07",
+   "folder": "T07_2026-12-05_0256_first-fusion-before-clean-up",
+   "pictures": [
+    {
+     "file": "T07-1_tilts.jpg",
+     "name": "tilts",
+     "note": "Rows: raw SHARP, the trained splat, SHARP wrapped alone, the two fused.",
+     "width": 2560,
+     "height": 1451
+    },
+    {
+     "file": "T07-2_turns.jpg",
+     "name": "turns",
+     "note": "The same rows, turned left and right.",
+     "width": 2560,
+     "height": 1730
+    },
+    {
+     "file": "T07-3_close-up.jpg",
+     "name": "close-up",
+     "note": "The same, close up.",
+     "width": 2560,
+     "height": 1080
+    }
+   ],
+   "models": [
+    "A1",
+    "B4"
+   ]
+  },
+  {
+   "number": 8,
+   "when": "2026-12-05 03:11",
+   "title": "clean-up and the first mesh",
+   "commit": "8dbf7b7",
+   "cost": "about $0.14",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run8/",
+   "tested": "Throwing away what is not the subject's visible surface (backdrop, streaks, surfaces seen from the side: `--side-on`), laying the Gaussians flat, and wrapping onto a mesh of the trained splat instead of its blurred depth.",
+   "result": "The streaks and the backdrop are gone. The first mesh has the right shape and a crumpled surface.",
+   "id": "T08",
+   "folder": "T08_2026-12-05_0311_clean-up-and-the-first-mesh",
+   "pictures": [
+    {
+     "file": "T08-1_tilts.jpg",
+     "name": "tilts",
+     "note": "Rows: raw SHARP, the trained splat, before clean-up, cleaned and laid flat, guided by the mesh, mesh and face-on parts only.",
+     "width": 2560,
+     "height": 2148
+    },
+    {
+     "file": "T08-2_turns.jpg",
+     "name": "turns",
+     "note": "The same rows, turned.",
+     "width": 2560,
+     "height": 2566
+    },
+    {
+     "file": "T08-3_close-up.jpg",
+     "name": "close-up",
+     "note": "The same, close up.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T08-4_the-first-mesh.jpg",
+     "name": "the first mesh",
+     "note": "The mesh of the trained splat: right shape, crumpled surface.",
+     "width": 1920,
+     "height": 826
+    }
+   ],
+   "models": [
+    "B3"
+   ]
+  },
+  {
+   "number": 9,
+   "when": "2026-12-05 03:19",
+   "title": "the shell",
+   "commit": "6032fc4",
+   "cost": "about $0.12",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run9/",
+   "tested": "The user's shell idea: SHARP's Gaussians on a shell a little off the surface (`--lift`: 0.2%, 0.4% and 1% of the subject's size), the trained splat kept underneath. And a smoothed mesh of 200,000 triangles.",
+   "settings": "`--lift 0.002`, `0.004`, `0.01`",
+   "result": "The shell rows hold together much better at 40° turns and 30° tilts: the eyes stay whole. 0.4% is the one kept.",
+   "id": "T09",
+   "folder": "T09_2026-12-05_0319_the-shell",
+   "pictures": [
+    {
+     "file": "T09-1_tilts.jpg",
+     "name": "tilts",
+     "note": "Rows: raw SHARP, the trained splat, the last test, new without a gap, shell 0.2%, shell 0.4%, shell 1%.",
+     "width": 2560,
+     "height": 2497
+    },
+    {
+     "file": "T09-2_turns.jpg",
+     "name": "turns",
+     "note": "The same rows, turned.",
+     "width": 2560,
+     "height": 2985
+    },
+    {
+     "file": "T09-3_close-up.jpg",
+     "name": "close-up",
+     "note": "The same, close up.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T09-4_the-smoothed-mesh.jpg",
+     "name": "the smoothed mesh",
+     "note": "The mesh after smoothing, 200,000 triangles.",
+     "width": 1920,
+     "height": 826
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 11,
+   "when": "2026-12-05 04:24",
+   "title": "hidden layer and backdrop colour removed",
+   "commit": "ceb01fb",
+   "cost": "about $0.11",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better (the best one-frame result)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run11/",
+   "tested": "SHARP makes two Gaussians a pixel, one behind the visible one and often backdrop-coloured. This test drops that second layer and the backdrop-coloured Gaussians where the trained splat has none.",
+   "settings": "`--side-on 0.4 --lift 0.004` (and 0.01)",
+   "result": "Cleaner edges. `run11/fused-lift-0.004.ply` is the one-frame result every later test is compared with, and still the cleanest.",
+   "id": "T11",
+   "folder": "T11_2026-12-05_0424_hidden-layer-and-backdrop-colour-removed",
+   "pictures": [
+    {
+     "file": "T11-1_tilts.jpg",
+     "name": "tilts",
+     "note": "Rows: raw SHARP, the trained splat, the last test's shell 0.4%, new shell 0.4%, new shell 1%, the SHARP shell alone.",
+     "width": 2560,
+     "height": 2148
+    },
+    {
+     "file": "T11-2_turns.jpg",
+     "name": "turns",
+     "note": "The same rows, turned.",
+     "width": 2560,
+     "height": 2566
+    },
+    {
+     "file": "T11-3_close-up.jpg",
+     "name": "close-up",
+     "note": "The same, close up.",
+     "width": 2560,
+     "height": 2616
+    }
+   ],
+   "models": [
+    "B1",
+    "B2"
+   ]
+  },
+  {
+   "number": 12,
+   "when": "2026-12-05 05:06",
+   "title": "eight SHARP frames, first try",
+   "commit": "3efb8d6",
+   "cost": "about $0.27",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "worse",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run12/",
+   "tested": "SHARP from eight frames around the head (00004 00031 00059 00086 00114 00141 00169 00196) instead of one. Where two frames have the same surface, each Gaussian goes to the frame that sees its own bit of surface more face-on.",
+   "settings": "`--side-on 0.4 --lift 0.004`",
+   "result": "Worse than one frame: patchy, like torn paper. Which way a crease of the mesh faces changes from one triangle to the next, and so did the frame. The eight SHARP splats of this test (`run12/sharp/`) are the ones every later test uses.",
+   "id": "T12",
+   "folder": "T12_2026-12-05_0506_eight-sharp-frames-first-try",
+   "pictures": [
+    {
+     "file": "T12-1_close-up.jpg",
+     "name": "close-up",
+     "note": "Columns: the frame, raw SHARP, the trained splat, one frame of SHARP, eight frames, the eight shells alone.",
+     "width": 2560,
+     "height": 909
+    },
+    {
+     "file": "T12-2_turns-front.jpg",
+     "name": "turns, front",
+     "note": "Rows: raw SHARP, the trained splat, one frame of SHARP, eight frames, the eight shells alone.",
+     "width": 2560,
+     "height": 2148
+    },
+    {
+     "file": "T12-3_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same rows from the back.",
+     "width": 2560,
+     "height": 2148
+    },
+    {
+     "file": "T12-4_tilts-front.jpg",
+     "name": "tilts, front",
+     "note": "The same rows, tilted.",
+     "width": 2560,
+     "height": 1799
+    }
+   ],
+   "models": [
+    "C7",
+    "D1-obj",
+    "E3",
+    "E4"
+   ]
+  },
+  {
+   "number": 13,
+   "when": "2026-12-05 05:27",
+   "title": "eight frames, triangles decide",
+   "commit": "795f02e",
+   "cost": "about $0.17",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "about the same",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run13/",
+   "tested": "Each triangle of the mesh goes to one frame: the one a smoothed copy of the mesh faces most there. Also the first run of the host's mesh step (`host/mesh.py`) on a real GPU: 14 seconds.",
+   "settings": "`--side-on 0.4` and `0.25`, `--lift 0.004`",
+   "result": "Only a little better: still patchy. The first guess at the cause was not the whole of it.",
+   "id": "T13",
+   "folder": "T13_2026-12-05_0527_eight-frames-triangles-decide",
+   "pictures": [
+    {
+     "file": "T13-1_close-up.jpg",
+     "name": "close-up",
+     "note": "Columns: the frame, raw SHARP, the trained splat, one frame of SHARP, then the eight-frame variants.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T13-2_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The same as rows, turned.",
+     "width": 2560,
+     "height": 2985
+    },
+    {
+     "file": "T13-3_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same rows from the back.",
+     "width": 2560,
+     "height": 2985
+    }
+   ],
+   "models": [
+    "D1",
+    "D1-glb"
+   ]
+  },
+  {
+   "number": 14,
+   "when": "2026-12-05 05:36",
+   "title": "eight frames, one wide piece a frame",
+   "commit": "bc93d5d",
+   "cost": "about $0.13",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better (the best eight-frame result before the gradient)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run14/",
+   "tested": "Each triangle goes to the frame that looks at it most nearly along the line from the middle of the subject, among those that see it: wide sectors instead of a patchwork. New row: which frame each bit came from, a colour a frame.",
+   "settings": "`--side-on 0.4 --lift 0.004`",
+   "result": "Much better: the face is clean. Still wrong: small pale flecks on the back of the helmet, dark bits on the edges of the ears, and the far eye is broken where two frames meet.",
+   "id": "T14",
+   "folder": "T14_2026-12-05_0536_eight-frames-one-wide-piece-a-frame",
+   "pictures": [
+    {
+     "file": "T14-1_close-up.jpg",
+     "name": "close-up",
+     "note": "Columns: the frame, raw SHARP, the trained splat, one frame of SHARP, eight frames, the eight shells alone, which frame.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T14-2_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The same as rows, turned.",
+     "width": 2560,
+     "height": 2566
+    },
+    {
+     "file": "T14-3_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same rows from the back.",
+     "width": 2560,
+     "height": 2566
+    }
+   ],
+   "models": [
+    "C6"
+   ]
+  },
+  {
+   "number": 15,
+   "when": "2026-12-05 05:48",
+   "title": "eight frames, solid pieces (a bug)",
+   "commit": "dcf08ad",
+   "cost": "about $0.15",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "worse (a mistake in the code)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run15/",
+   "tested": "A frame may have a triangle only where the triangle faces it and the frame's Gaussians cover it solidly.",
+   "settings": "`--side-on 0.4 --lift 0.004`",
+   "result": "Worse, and by a mistake: the test for solid cover assumed a Gaussian a pixel, and SHARP has one every few pixels. Only 12,606 of the mesh's 200,000 triangles got a frame, nothing was cut, and all eight frames stayed on top of each other: the which-frame map is confetti. Corrected in `c3bb5c3`.",
+   "id": "T15",
+   "folder": "T15_2026-12-05_0548_eight-frames-solid-pieces-a-bug",
+   "pictures": [
+    {
+     "file": "T15-1_close-up.jpg",
+     "name": "close-up",
+     "note": "Columns: the frame, raw SHARP, the trained splat, one frame of SHARP, eight frames of test 14, eight frames of this test, the shells alone, which frame.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T15-2_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The same as rows, turned.",
+     "width": 2560,
+     "height": 2985
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 16,
+   "when": "2026-12-05 05:55",
+   "title": "gradient and claim in turn",
+   "commit": "c3bb5c3",
+   "cost": "about $0.20 (and a few cents for a run cancelled before its pictures)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better (the gradient is the best eight-frame result so far; one frame is still cleaner)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run16/",
+   "tested": "Two ideas of the user's, on the same eight frames. **Gradient** (`--blend`): where two frames have the same triangle each gives its Gaussians a share of their opacity, and SHARP thins out into the trained splat at its edges instead of stopping. **Claim in turn** (`--claim`): the frames take turns (front 00004, back 00114, the sides 00059 and 00169, then the four between); a frame takes all it holds and no later frame touches it. With hard edges and with faded ones. And the hard pieces of test 15 with its mistake corrected.",
+   "settings": "`--side-on 0.4 --lift 0.004`, then nothing more (hard pieces) · `--blend 0.1` (edges fade over 32 pixels) · `--claim` · `--claim --blend 0.1`",
+   "result": "The gradient is the smoothest of the four and fading helps the claim too: fewer flecks, softer joins. Claimed in turn, the face is all the front frame's, as meant, but the pieces of the later frames are ragged, because what each frame kept is ragged. In all four the back of the helmet still has pale flecks, even from the back frame's own angle, and the far eye is broken. The which-frame map shows scraps of other frames scattered over the piece of the frame that looks straight at it: the flecks are those scraps, bits of frames that see the surface from far to the side, filling small holes the trained splat would have filled better. The eye is a different matter: the iris sits under a clear dome, so each frame sees it at a different place on the surface, and two frames' eyes do not fit together. One frame of SHARP (test 11) is still the cleanest. SHARP's model is licensed for research use only.",
+   "id": "T16",
+   "folder": "T16_2026-12-05_0555_gradient-and-claim-in-turn",
+   "pictures": [
+    {
+     "file": "T16-1_close-up.jpg",
+     "name": "close-up",
+     "note": "Columns: the frame, raw SHARP, the trained splat, one frame of SHARP, hard pieces, gradient, claimed in turn, claimed with faded edges, which frame (of the last).",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T16-2_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The same as rows, turned.",
+     "width": 2560,
+     "height": 3403
+    },
+    {
+     "file": "T16-3_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same rows from the back.",
+     "width": 2560,
+     "height": 3403
+    }
+   ],
+   "models": [
+    "C4",
+    "C5"
+   ]
+  },
+  {
+   "number": 17,
+   "when": "2026-12-05 06:05",
+   "title": "front-facing only",
+   "commit": "0838bcc",
+   "cost": "about $0.17",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better (the best eight-frame result so far; one frame is still a little cleaner on the face)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run17/",
+   "tested": "The user's rule that only front-facing parts claim (`--facing`): a frame holds a triangle only where the line from the middle of the subject out through it points at the frame's camera within the given cosine. With the gradient and with the claim in turn, both with faded edges, at 0.5 (within 60°) and 0.7 (within 45°).",
+   "settings": "`--side-on 0.4 --lift 0.004 --blend 0.1` with `--facing 0.5` or `0.7`, and the same with `--claim`",
+   "result": "The which-frame map is wide clean pieces at last, a frame each, and the scraps are gone. Far fewer flecks; the ears are clean, because no frame looks at an ear's flat sides from the front by this measure, so they are the trained splat's. 0.7 is cleaner than 0.5; gradient and claim are close, the gradient a little smoother on the fur. With 0.7 SHARP covers 67,952 of the mesh's 200,000 triangles (116,390 without the rule). Not fixed: some pale patches on the back of the helmet, which are in the SHARP shell itself (they show in the shells alone, test 14) and so are not holes; a guess, not checked: the shine of the leather as a neighbouring frame saw it. And the far eye, where two frames' irises do not fit together. Best file: `run17/fused-8-frames-gradient-facing-0.7.ply`. SHARP's model is licensed for research use only.",
+   "id": "T17",
+   "folder": "T17_2026-12-05_0605_front-facing-only",
+   "pictures": [
+    {
+     "file": "T17-1_close-up.jpg",
+     "name": "close-up",
+     "note": "Columns: the frame, raw SHARP, the trained splat, one frame of SHARP, the gradient of test 16, gradient with facing 0.5, with 0.7, claimed in turn with facing 0.5, with 0.7, which frame (gradient, 0.7).",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T17-2_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The same as rows, turned.",
+     "width": 2560,
+     "height": 3822
+    },
+    {
+     "file": "T17-3_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same rows from the back.",
+     "width": 2560,
+     "height": 3822
+    }
+   ],
+   "models": [
+    "C1",
+    "C2",
+    "C3",
+    "E1",
+    "E2"
+   ]
+  },
+  {
+   "number": 18,
+   "when": "2026-12-05 08:08",
+   "title": "where the pale patches come from",
+   "commit": "8328623",
+   "cost": "about $0.13",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "baseline (a diagnosis: the cause is found)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run18/",
+   "tested": "Not a new method: a look at the pale patches left on the back of the helmet in test 17. Three fusions of one frame each (preset `shell`), all looked at from the back frame's angle: the back frame 00114 alone, and each of its neighbours alone, 00086 and 00141, which look at the helmet from 45° to either side.",
+   "settings": "`--preset shell` (`--side-on 0.4 --lift 0.004`), one frame at a time",
+   "result": "The back frame alone is clean from its own angle, as clean as the frame. Each neighbour alone, seen from the back, has the pale scuffed patches, on its side of the helmet; and the patches of the eight-frame result are where those neighbours' pieces are. So the patches are not made at the joins or by the blending: they are one frame's SHARP layer seen from 45° off its own angle, which the dark shiny leather does not forgive (the fur of the face holds to about 40°). It follows that eight frames are too few here: with frames 45° apart, some of every piece is seen from too far to the side. More frames, each keeping a narrower piece, is the next thing to try. SHARP's model is licensed for research use only.",
+   "id": "T18",
+   "folder": "T18_2026-12-05_0808_where-the-pale-patches-come-from",
+   "pictures": [
+    {
+     "file": "T18-1_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "Columns: the frame, raw SHARP, the trained splat, the back frame alone, the neighbour 00086 alone, the neighbour 00141 alone, eight frames (C1), the SHARP layer of the back frame alone, the SHARP layer of 00086 alone.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T18-2_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same as rows, turned.",
+     "width": 2560,
+     "height": 3403
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 19,
+   "when": "2026-12-05 11:13",
+   "title": "the app's host job",
+   "commit": "bb1c796",
+   "cost": "about $0.18",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "same as test 17 (it works from the app; not a better picture)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run19/",
+   "tested": "Not a new method: the fusion as the app runs it. `host/setup.sh --sharp` installed SHARP on a fresh machine, the training host was started, and three jobs were sent to it by `host/sharp-client.mjs`, which uses the page's own code (`sharpRemote`): the three choices of Export → Detail from SHARP. The host picks the frames itself, by angle round the orbit from the front frame. What was not run: the Export panel clicked in a browser against a real host with SHARP (the panel is tested with a stand-in host, and the last two pictures here are screenshots of it, not results).",
+   "settings": "All round: preset `gradient`, 8 frames, front frame 00004 (the host chose 00004, 00119, 00162, 00070, 00137, 00189, 00041, 00095). Front first: preset `claim`, the same 8 frames. Front: preset `shell`, 1 frame. 200,000 triangles.",
+   "result": "All three jobs worked. Time on the host: All round 92 s (SHARP on eight frames, the mesh, the fusion; 810,405 Gaussians, 546,230 of them SHARP's), Front first 18 s (nothing sent again, SHARP's splats and the mesh kept from the job before; 795,690 Gaussians), Front 8 s (476,966 Gaussians). The 444 files of the project went up once. The pictures are test 17's, with the same flaws: the far eye broken, pale patches on the back of the helmet, flecks beside the near eye, and a ragged dark fringe at the helmet's edge that is if anything a little stronger than by hand (the host's eight frames are chosen by angle and are not the eight of test 17). Front first is about the same as All round. Front (one frame) is clean from the front and plain from the back, as B1; from the side, beyond the range one frame holds, the ear tuft and cheek streak. So the app makes what the tests made, no better and no worse. SHARP's model is licensed for research use only.",
+   "id": "T19",
+   "folder": "T19_2026-12-05_1113_the-app-s-host-job",
+   "pictures": [
+    {
+     "file": "T19-1_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00004. Columns: the frame, then SHARP alone, the trained splat, test 17 by hand (eight frames, gradient), then the app's host job three times: All round with 8 frames, Front first with 8 frames, Front with 1 frame.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T19-2_tilts-front.jpg",
+     "name": "tilts, front",
+     "note": "The same as rows, tilted up and down from the front frame.",
+     "width": 2560,
+     "height": 2148
+    },
+    {
+     "file": "T19-3_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The same as rows, turned left and right from the front frame.",
+     "width": 2560,
+     "height": 2566
+    },
+    {
+     "file": "T19-4_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "The back frame 00114. The same columns.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T19-5_tilts-back.jpg",
+     "name": "tilts, back",
+     "note": "The same as rows, tilted from the back frame.",
+     "width": 2560,
+     "height": 2148
+    },
+    {
+     "file": "T19-6_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same as rows, turned from the back frame.",
+     "width": 2560,
+     "height": 2566
+    },
+    {
+     "file": "T19-7_close-up-side.jpg",
+     "name": "close-up, side",
+     "note": "The side frame 00059, which none of the three used. The same columns.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T19-8_turns-side.jpg",
+     "name": "turns, side",
+     "note": "The same as rows, turned from the side frame.",
+     "width": 2560,
+     "height": 2566
+    },
+    {
+     "file": "T19-9_screenshot-the-panel.jpg",
+     "name": "screenshot, the panel",
+     "note": "A screenshot of the Export panel with Detail from SHARP set to All round. Not a result: the page with a stand-in host.",
+     "width": 940,
+     "height": 1832
+    },
+    {
+     "file": "T19-10_screenshot-advanced.jpg",
+     "name": "screenshot, advanced",
+     "note": "A screenshot of the panel's Advanced settings in their four groups. Not a result.",
+     "width": 940,
+     "height": 1832
+    }
+   ],
+   "models": [
+    "F1",
+    "F2",
+    "F3"
+   ]
+  },
+  {
+   "number": 20,
+   "when": "2026-12-05 15:54",
+   "title": "sixteen frames",
+   "commit": "0bf2ddf",
+   "cost": "about $0.29",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "mixed (the stricter rule helps; sixteen frames do not)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run20/",
+   "tested": "Test 18's proposal: SHARP on sixteen frames round the orbit and a stricter front-facing rule (`--facing 0.9`), so that no piece is seen from far to the side and the pale patches on the back of the helmet go. Four fusions, to tell the two changes apart: 16 frames with 0.9, 16 frames with 0.7, 8 frames with 0.9, and 16 frames with 0.9 as `claim` (front first). Run with the app's stage (`host/sharp_fuse.py stage`), the frames chosen by the host; the first eight of the sixteen are test 19's eight.",
+   "settings": "`stage --front-frame 00004 --preset gradient --frames 16 --facing 0.9`; the same with `--frames 16` alone (0.7); with `--frames 8 --facing 0.9`; and `--preset claim --frames 16 --facing 0.9`. The sixteen frames: 00004, 00119, 00162, 00070, 00137, 00189, 00041, 00095, 00083, 00056, 00149, 00024, 00205, 00107, 00126, 00175.",
+   "result": "Half of the proposal holds. **The stricter rule helps, with eight frames as much as with sixteen.** At 0.9 the pale patches on the back of the helmet are gone, and so are the flecks beside the near eye and most of the ragged fringe at the helmet's edge. **Sixteen frames do not help.** At 0.7 they are worse than eight: more joins, more flecks and pale scuffs, on the helmet and the ears. At 0.9 the helmet looks the same as with eight, and the face is worse: more frames share the eyes, and the near eye's highlight breaks as well as the far eye's. Front first is the same as the gradient here. **What 0.9 costs:** SHARP is left only in a belt round the head at the camera's height (the orbit is level, so only there does a frame look at the surface from the front): 31,427 of the mesh's 200,000 triangles with eight frames, 40,114 with sixteen, against 82,450 with sixteen at 0.7. Above and below the belt it is the trained splat, softer. And on the helmet the belt is darker and mottled against the trained splat above it, with an edge that shows: a dark band where the pale patches were. Why SHARP's layer is darker there is not known; nearly all of the belt (27,357 of the 31,427 triangles) is where SHARP thins out into the trained splat, which may be it. Times on the host: the first job 155 s (SHARP on sixteen frames, the mesh, the fusion), then 30 s, 18 s and 29 s. So: 8 frames with 0.9 is cleaner than C1 on the face and has no pale patches, and has a dark band on the helmet instead; one frame (B1) is still the cleanest face. SHARP's model is licensed for research use only.",
+   "id": "T20",
+   "folder": "T20_2026-12-05_1554_sixteen-frames",
+   "pictures": [
+    {
+     "file": "T20-1_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "The back frame 00114, close. Left to right (folded: the last three underneath): the video's frame, the trained splat, 8 frames with front-facing 0.7 (test 19), 8 frames with 0.9, 16 frames with 0.7, 16 frames with 0.9.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T20-2_side-by-side-front.jpg",
+     "name": "side by side, front",
+     "note": "The front frame 00004, close. Left to right (folded: the last three underneath): the video's frame, the trained splat, 8 frames with front-facing 0.7 (test 19), 8 frames with 0.9, 16 frames with 0.7, 16 frames with 0.9.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T20-3_side-by-side-back-45.jpg",
+     "name": "side by side, back 45",
+     "note": "Frame 00086, 45° round from the back, close. Left to right (folded: the last three underneath): the video's frame, the trained splat, 8 frames with front-facing 0.7 (test 19), 8 frames with 0.9, 16 frames with 0.7, 16 frames with 0.9.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T20-4_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "The back frame 00114, every column. Columns: the frame, then SHARP alone, the trained splat, test 19's 8 frames with front-facing 0.7, 8 frames with 0.9, 16 frames with 0.7, 16 frames with 0.9, 16 frames with 0.9 front first, and which frame gave which part (16 frames, 0.9; one flat colour a frame).",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T20-5_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same as rows, turned left and right from the back frame.",
+     "width": 2560,
+     "height": 3403
+    },
+    {
+     "file": "T20-6_tilts-back.jpg",
+     "name": "tilts, back",
+     "note": "The same as rows, tilted up and down from the back frame.",
+     "width": 2560,
+     "height": 2845
+    },
+    {
+     "file": "T20-7_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00004, every column.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T20-8_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The same as rows, turned from the front frame.",
+     "width": 2560,
+     "height": 3403
+    },
+    {
+     "file": "T20-9_close-up-back-45.jpg",
+     "name": "close-up, back 45",
+     "note": "Frame 00086, every column.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T20-10_turns-back-45.jpg",
+     "name": "turns, back 45",
+     "note": "The same as rows, turned from frame 00086.",
+     "width": 2560,
+     "height": 3403
+    }
+   ],
+   "models": [
+    "G1",
+    "G2",
+    "G3",
+    "G4",
+    "G5"
+   ]
+  },
+  {
+   "number": 21,
+   "when": "2026-12-05 16:19",
+   "title": "the dark band: a cross-fade and a full middle",
+   "commit": "c2fae59",
+   "cost": "about $0.30",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "did not work (the band is as it was)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run21/",
+   "tested": "A guess at test 20's dark band on the helmet, and two cures for it. The guess: with front-facing 0.9 a piece of SHARP never reaches its whole strength (the fade at its edge is as wide as the piece), and the trained splat's Gaussians under it are taken away whole all the same, so the dark inside of the subject shows through. Fix A (`d6e619e`): under a SHARP that is there in part, the trained Gaussians keep the share of their opacity that SHARP leaves: the two cross-fade. Fix B (`c2fae59`): the fade at a piece's edge is at most half as wide as the piece, so its middle is whole. Four fusions: both fixes with 8 and with 16 frames, fix A alone (8 frames), and both fixes at 0.7.",
+   "settings": "`stage --front-frame 00004 --preset gradient --frames 8` (the preset has front-facing 0.9 since test 20), the same with `--frames 16`, the same with `--frames 8 --facing 0.7`; and fix A alone: the same command with the code at `d6e619e`.",
+   "result": "**The band is as it was.** With the cross-fade alone, with both fixes, with 8 frames and with 16, the belt on the back of the helmet is as dark and as mottled as in test 20, with the same edge. The guess was wrong: this run does not say what the cause is (test 22 measures it). Nothing got worse either: the face is as in test 20 (the far eye's highlight still broken; with 16 frames both eyes'), and 0.7 still has its flecks. The two changes stay in the code: they are right in principle (a trained Gaussian is not taken away from under a SHARP that is half there) and harmless here. Counts and times: both fixes with 8 frames 552,491 Gaussians (319,297 of the trained splat's and 233,194 of SHARP's), 18 s; with 16 frames 737,910, 157 s (SHARP on sixteen frames first); the cross-fade alone 552,499; both fixes at 0.7 842,590. My mistake, and about $0.30: I fixed a cause I had not measured.",
+   "id": "T21",
+   "folder": "T21_2026-12-05_1619_the-dark-band-a-cross-fade-and-a-full-middle",
+   "pictures": [
+    {
+     "file": "T21-1_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "The back frame 00114, close. Left to right: the video's frame, the trained splat, test 20's 8 frames with 0.9 before the fixes, the cross-fade only, both fixes with 8 frames, both fixes with 16 frames. The dark belt is in all four fusions.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T21-2_side-by-side-front.jpg",
+     "name": "side by side, front",
+     "note": "The front frame 00004, close. Left to right: the video's frame, the trained splat, test 20's 8 frames with 0.9 before the fixes, the cross-fade only, both fixes with 8 frames, both fixes with 16 frames.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T21-3_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "The back frame 00114, every column. Columns: the frame, then SHARP alone, the trained splat, test 20's 8 frames with front-facing 0.9 (before the fixes), the cross-fade only (8 frames, 0.9), both fixes (8 frames, 0.9), both fixes with 16 frames, both fixes with 8 frames and 0.7, and which frame gave which part (both fixes, 8 frames, 0.9; one flat colour a frame).",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T21-4_turns-back.jpg",
+     "name": "turns, back",
+     "note": "The same as rows, turned left and right from the back frame.",
+     "width": 2560,
+     "height": 3403
+    },
+    {
+     "file": "T21-5_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00004, every column.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T21-6_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The same as rows, turned from the front frame.",
+     "width": 2560,
+     "height": 3403
+    },
+    {
+     "file": "T21-7_close-up-back-45.jpg",
+     "name": "close-up, back 45",
+     "note": "Frame 00086, 45° round from the back, every column.",
+     "width": 2560,
+     "height": 2104
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 22,
+   "when": "2026-12-05 16:33",
+   "title": "the dark band, measured",
+   "commit": "ddaac84",
+   "cost": "about $0.10",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "measured; its reading was wrong (see tests 23 and 24)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run22/",
+   "tested": "After test 21's wrong guess: what the two layers of a fused splat are by themselves. A fused file has the trained splat's Gaussians first and SHARP's last, so it can be cut in two and each part shown alone from a frame's camera (`docs/reports/figures/sharp_layers.py`): how much of the view SHARP's layer covers, its own colour blended as the fused file blends it (sRGB values) and as SHARP blends (linear light), and what is left of the trained splat under it. Measured on test 21's 8 frames with both fixes at the back frames 00119 (one of the eight) and 00114, the same before the fixes (test 20), and on the face at the front frame 00004, for 8 frames and for test 19's one-frame shell.",
+   "settings": "`sharp_layers.py <fused.ply> <SHARP's Gaussians> <frame> <out> --trained … --data … --box 0.38,0.34,0.62,0.56` (the helmet's belt at 00119; `0.30,0.25,0.75,0.75` for the face at 00004).",
+   "result": "**What is kept of SHARP is itself darker than the frame, on the helmet only.** In the belt on the back of the helmet (frame 00119, 97,117 pixels) SHARP's layer covers 98% of the view, so nothing shows through it; its own brightness is 0.248 where the frame has 0.319 and the trained splat 0.317: **22% darker**. The fused splat shows 0.292 there. Blending in linear light instead makes 0.254: the colour space is not it. Before test 21's fixes the numbers are the same (0.248 against 0.317). At 00114 the same (0.251 against 0.327). **On the face it is right**: SHARP's layer 0.407, the frame 0.403 (8 frames); 0.405 against 0.410 for the one-frame shell. So the three guesses fall: not see-through, not the missing trained splat under it, not the blending. What is left: the clean-up. SHARP's whole splat does show the frame's brightness (that is what its tone is matched on), and the clean-up then takes away its large, faint and floating Gaussians. On matt skin and fur they carry little; on glossy leather they carry the gloss, and what stays is the darker leather under it. The cure to try (test 23): match the tone a second time, on what is kept, shown by itself. **Corrected since:** the numbers stand, this reading does not. Test 23 showed that what is kept of each frame is as bright as the trained splat from its own camera; test 24, that the leather itself is a third brighter from 45° round, and that the dark part of the belt is the pieces of frames farther round, seen from here. It is gloss, but not gloss lost in the clean-up: gloss that SHARP's one colour a Gaussian cannot follow.",
+   "id": "T22",
+   "folder": "T22_2026-12-05_1633_the-dark-band-measured",
+   "pictures": [
+    {
+     "file": "T22-1_the-layers-back.jpg",
+     "name": "the layers, back",
+     "note": "The helmet's belt from frame 00119's camera. Left to right: the video's frame, the trained splat, the fused splat (8 frames, 0.9, both fixes), SHARP's layer alone as the fused file blends it, the same blended in linear light, how much of the view SHARP's layer covers (white: all), and what is left of the trained splat alone. SHARP's layer alone is the dark one, and it is solid.",
+     "width": 2560,
+     "height": 346
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 23,
+   "when": "2026-12-05 16:50",
+   "title": "the dark band: a second tone match",
+   "commit": "d8afa1b",
+   "cost": "about $0.21",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "did not work (and showed where to look)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run23/",
+   "tested": "Test 22's reading was that the clean-up takes gloss away with the Gaussians it drops, so that what is kept is darker on the helmet. The cure tried: `--tone`, a second tone match. After the clean-up, what is kept of each frame is rendered by itself from its frame's camera and its colours are fitted to the trained splat's picture once more, over a share of the picture's width. Four widths: 0.1, 0.03, 0.01 and 0.004 (159, 48, 16 and 6 pixels), all with 8 frames and front-facing 0.9.",
+   "settings": "`stage --front-frame 00004 --preset gradient --frames 8 --tone 0.1` (and 0.03, 0.01, 0.004). Measured with `sharp_layers.py` as in test 22.",
+   "result": "**The band is as it was.** In the helmet's belt at frame 00119 SHARP's layer is 0.252, 0.252, 0.251 and 0.250 bright with the four widths, against 0.248 without and 0.317 for the trained splat. The pictures show no difference between the columns. **And the reading of test 22 was wrong in its mechanism.** The second match had almost nothing to correct: what is kept of each frame, shown by itself from its own camera, is already 0.98 to 1.00 times as bright as the trained splat (00119: 0.986), and the colours moved by 1 to 2%. So each frame's piece is right from its own camera, and the fused layer is still dark from the camera of the measurement. What the pictures show instead: laid over the map of which frame gave which part, the dark part of the belt is on the pieces of the frames farther round (00095, 00070), not on the piece of the nearest frame (00119); and from 00086 the piece of 00095, 15° away, is right and the piece of 00070, 27° away, is dark. A piece is right near its own camera and dark from 30° round: the surface itself changes with the view, and SHARP's colours cannot. Test 24 measures that on the video's own frames. `--tone` stays in the script, off; it is not in the app. SHARP's own splats of the eight frames are kept in `run23/pred/`, so later runs need no SHARP set-up. Each fusion 18 to 20 s.",
+   "id": "T23",
+   "folder": "T23_2026-12-05_1650_the-dark-band-a-second-tone-match",
+   "pictures": [
+    {
+     "file": "T23-1_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "The back frame 00114, close. Left to right: the video's frame, the trained splat, test 21 without the second tone match, with it over 0.03 of the width, over 0.004, and which frame gave which part (one flat colour a frame). The band is the same in all three.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T23-2_which-frame-over-the-band.jpg",
+     "name": "which frame, over the band",
+     "note": "The back frame 00114: the video's frame, the fused splat, the map of which frame gave which part, and the two laid over each other. Orange is frame 00119 (8° from this view), pink 00095 (35° round), green 00070. The dark part of the belt lies on pink and green; red at the top is the front frame's piece, seen through from behind.",
+     "width": 1440,
+     "height": 1472
+    },
+    {
+     "file": "T23-3_the-layers-back.jpg",
+     "name": "the layers, back",
+     "note": "With the second tone match over 0.004, from frame 00119's camera: the frame, the trained splat, the fused splat, SHARP's layer alone (two ways of blending), how much it covers, the trained splat's remainder. As in test 22.",
+     "width": 2560,
+     "height": 346
+    },
+    {
+     "file": "T23-4_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "The back frame 00114, every column: the frame, SHARP alone, the trained splat, test 21 without, the four widths, which frame gave which part. Below: 15° higher.",
+     "width": 2560,
+     "height": 2104
+    }
+   ],
+   "models": []
+  },
+  {
+   "number": 24,
+   "when": "2026-12-05 17:08",
+   "title": "the same leather from two cameras",
+   "commit": "1b98eb2",
+   "cost": "about $0.19",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "the cause measured; this run's fused files are broken (a bug of mine)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run24/ (the fused files there are broken: not to be used)",
+   "tested": "Test 23's pictures said a piece of SHARP is right near its own camera and dark from 30° round. Measured here on the video itself, before any cure (`docs/reports/figures/view_light.py`): the points of the subject that one frame looks at from the front, inside a box on the helmet, are found again in a second frame through the trained splat's depth, and their brightness is read in both frames, in the trained splat from both cameras, and in test 21's fused splats. Seven pairs of frames, six on the helmet and one on the face. Then the cure, `--shine`, at front-facing 0.9, 0.7 and 0.5.",
+   "settings": "`view_light.py <trained> --data … --images … --pairs 00095:00119,00095:00114,00119:00095,00119:00137,00070:00086,00137:00119,00004:00041 --box 0.38,0.34,0.62,0.56 --facing 0.9`, with test 21's two fused splats beside it.",
+   "result": "**The leather itself is a third brighter from 45° round.** What frame 00095 looks at from the front is 0.260 bright in frame 00095 and 0.351 in frame 00119, 46° round: × 1.35, in the video's own frames. The other pairs on the helmet: × 1.27 (35° round), × 1.36, × 1.38 (31° round) in the direction the camera moves, and × 0.78, × 0.80 the other way. On the face, × 1.16 over 46°. The trained splat follows all of it to within a few percent (× 1.34, 1.25, 1.36, 1.38, 0.80, 0.76, 1.16): its colours change with the view, by its spherical harmonics. Test 21's fused splats don't (× 1.26, 1.19, 1.20, 1.15 where the surface does × 1.35, 1.27, 1.36, 1.38): SHARP's Gaussians have one colour each, their own frame's. So a piece of SHARP shows the leather as its own frame saw it, and beside the trained splat, which brightens as the view turns, it is a dark band; at front-facing 0.7, where pieces are also seen from the other side, the same thing made the pale patches of test 18. That is the cause tests 21, 22 and 23 were looking for. **The fused files of this run are broken, by my mistake**: adding `--shine` I moved the line that writes the Gaussians' sizes out of its loop, and every one of SHARP's Gaussians came out at size one (the pictures could not even be rendered: out of memory). The local tests did not check the sizes of what is written; they do now, and fail on that commit. Fixed in `82ddd5d`; the cure is test 25. `view_light` against gsplat's own spherical harmonics on the GPU: the same to 1.4e-6.",
+   "id": "T24",
+   "folder": "T24_2026-12-05_1708_the-same-leather-from-two-cameras",
+   "pictures": [],
+   "models": []
+  },
+  {
+   "number": 25,
+   "when": "2026-12-05 22:19",
+   "title": "shine: SHARP changes with the view",
+   "commit": "82ddd5d",
+   "cost": "about $0.17",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "works (the dark band nearly gone; kept in the presets)",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run25/",
+   "tested": "The cure for what test 24 measured: `--shine`. Each of SHARP's Gaussians takes the trained splat's spherical harmonics above the constant (how its colour changes with the view), blended as the Gaussian's own frame sees them at its pixel; its own colour is then set so that from its frame's camera it shows exactly what it showed. So SHARP's detail stays, and from any other camera it brightens and darkens as the trained splat under and beside it does. Three fusions with 8 frames: front-facing 0.9, 0.7 and 0.5. SHARP's splats of the eight frames came from test 23's run, so SHARP was not set up.",
+   "settings": "`stage --front-frame 00004 --preset gradient --frames 8 --shine`, the same with `--facing 0.7`, and with `--facing 0.5`. Measured with `view_light.py` (test 24's seven pairs) and `sharp_layers.py`.",
+   "result": "**The dark band is nearly gone.** From 45° round the back (frame 00086) the dark piece beside the ear is gone, and in the views turned 20° and 40° and tilted 15° and 30° the helmet is even where test 21 has a dark blotch. From straight behind (00114) a fainter, darker area is still there with a soft edge: in the helmet's belt the fused splat was 12% darker than the trained one (0.283 against 0.323) and is 7% darker (0.299); at 00119 it was 8% and is 3.5% (0.306 against 0.317). **The fused splat now changes with the view as the video does**: what frame 00095 looks at from the front is × 1.36 brighter from 00119 (the video × 1.35, without shine × 1.26); the other pairs × 1.27 (video 1.27), 0.88 (0.78), 1.38 (1.36), 1.31 (1.38), 0.78 (0.80), and on the face 1.15 (1.16). What is left is 5 to 8% either way: the harmonics are the trained splat's as one frame sees them blended, not fitted to the other views. The face is as it was: clean at 0.9, the far eye's highlight still broken (two frames share that eye). **At 0.7** shine takes the dark mottling off the helmet too, and pale scuffs stay, as do the flecks beside the near eye; at 0.5 more of them. 0.9 stays the setting. So `--shine` is in the presets with several frames (gradient, claim) and the app has a switch for it. Counts and times: 0.9: 552,466 Gaussians (233,165 of SHARP's), 28 s with the mesh; 0.7: 842,621, 18 s; 0.5: 984,436, 19 s. Not tested: shine with one frame (the shell preset stays without).",
+   "id": "T25",
+   "folder": "T25_2026-12-05_2219_shine-sharp-changes-with-the-view",
+   "pictures": [
+    {
+     "file": "T25-1_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "The back frame 00114, close. Left to right: the video's frame, the trained splat, test 21 with front-facing 0.9 and no shine, 0.9 with shine, test 21 with 0.7 and no shine, 0.7 with shine. With shine the band at 0.9 is faint; at 0.7 the dark mottling is gone and pale scuffs stay.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T25-2_side-by-side-back-45.jpg",
+     "name": "side by side, back 45",
+     "note": "Frame 00086, 45° round from the back, close. Left to right: the video's frame, the trained splat, test 21 with front-facing 0.9 and no shine, 0.9 with shine, test 21 with 0.7 and no shine, 0.7 with shine. The dark piece beside the ear is gone.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T25-3_side-by-side-front.jpg",
+     "name": "side by side, front",
+     "note": "The front frame 00004, close. Left to right: the video's frame, the trained splat, test 21 with front-facing 0.9 and no shine, 0.9 with shine, test 21 with 0.7 and no shine, 0.7 with shine. The face is unchanged by shine.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T25-4_turns-back-three-rows.jpg",
+     "name": "turns, back, three rows",
+     "note": "Turned 40° and 20° left and right from the back frame. Rows: the trained splat, test 21 with 0.9 and no shine, 0.9 with shine.",
+     "width": 2560,
+     "height": 1311
+    },
+    {
+     "file": "T25-5_tilts-back-three-rows.jpg",
+     "name": "tilts, back, three rows",
+     "note": "Tilted 30° and 15° lower and higher from the back frame; the same three rows.",
+     "width": 2560,
+     "height": 1102
+    },
+    {
+     "file": "T25-6_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "The back frame 00114, every column; below, 15° higher. Columns: the frame, SHARP alone, the trained splat, test 21 with 0.9 (no shine), 0.9 with shine, test 21 with 0.7 (no shine), 0.7 with shine, 0.5 with shine, and which frame gave which part (0.7).",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T25-7_close-up-back-45.jpg",
+     "name": "close-up, back 45",
+     "note": "Frame 00086, every column.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T25-8_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00004, every column.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T25-9_turns-back.jpg",
+     "name": "turns, back",
+     "note": "Every row, turned from the back frame.",
+     "width": 2560,
+     "height": 3403
+    },
+    {
+     "file": "T25-10_tilts-back.jpg",
+     "name": "tilts, back",
+     "note": "Every row, tilted from the back frame.",
+     "width": 2560,
+     "height": 2845
+    },
+    {
+     "file": "T25-11_the-layers-back.jpg",
+     "name": "the layers, back",
+     "note": "With shine at 0.9, from frame 00119's camera: the frame, the trained splat, the fused splat, SHARP's layer alone (two ways of blending), how much it covers, the trained splat's remainder.",
+     "width": 2560,
+     "height": 346
+    }
+   ],
+   "models": [
+    "H1",
+    "H2",
+    "H3",
+    "H4"
+   ]
+  },
+  {
+   "number": 26,
+   "when": "2026-12-05 22:55",
+   "title": "even: the trained splat's tone from cameras all round",
+   "commit": "29f944c",
+   "cost": "about $0.20",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "better (the band's tone and its edge are gone; pale mottling where SHARP thins out). A setting, not in the presets yet",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run26/",
+   "tested": "What test 25 left of the dark band, and a cure that doesn't depend on knowing its cause: `--even N`. After the fused splat is put together it is rendered from N of the video's cameras round the subject, beside the trained splat. The difference, smoothed (over `--even-width` of the picture's width) where SHARP shows, is what SHARP's Gaussians there show too dark or too bright in the large from that side; each Gaussian takes the constant and the harmonics that fit those numbers from every camera that sees it (least squares, two rounds). What is finer than the smoothing stays SHARP's. Before it, a reading of test 25's numbers: SHARP's layer by itself is 18% darker than the trained splat in the helmet's belt even from frame 00119's own camera (0.259 against 0.317), and the fused splat shows 0.306 only because about a third of the light there comes from the trained splat's own Gaussians in front of the shell (its glossy haze). So the layer is not right from its own camera where the trained splat keeps haze in front of it: the tone was matched on SHARP's whole picture, and the fused picture is another. Five fusions: even from 36 cameras (smoothing 0.01 of the width, 16 pixels), finer (0.005), wider (0.02), without shine, and with front-facing 0.7.",
+   "settings": "`stage --front-frame 00004 --preset gradient --frames 8 --even 36`; the same with `--even-width 0.005`, with `--even-width 0.02`, with `--no-shine`, and with `--facing 0.7`. SHARP's splats from test 23's run. Measured with `view_light.py` and `sharp_layers.py`.",
+   "result": "**The tone is right now, the edge is not clean.** In the helmet's belt from straight behind (00114) the fused splat was 7% darker than the trained one (0.299 against 0.323) and is 3% darker (0.314); from 00119, 3.5% and now 1% (0.314 against 0.317); from 00105, a camera the fit did not use, 7.5% and now 4.4% (0.307 against 0.321). Over all that SHARP covers from 00114 it was 4% dark (0.320 against 0.334) and is 0.3% (0.333). The fit's own measure (how far the fused splat is off the trained one in the large, where SHARP shows, on average over the cameras): 0.041 of full brightness before and 0.020 after, and the same from nine cameras between the fit's (0.042 and 0.021): it holds between cameras. **In the pictures** the dark area with its arch-shaped upper edge is gone from straight behind and from 15° higher, and turned and tilted the helmet is more even. What shows instead, where SHARP's layer thins out into the trained splat at its upper edge: paler, mottled patches and a few flecks, and from 45° round (00086) a ragged darker patch at the left. There it is a draw with shine alone. **The width matters little**: finer (8 pixels) and wider (32 pixels) end within 1% of each other in the belt; wider is a little smoother to look at. **Shine still helps**: without it the fit starts from 0.090 off instead of 0.041 and ends at 0.021, and the belt at 0.310 instead of 0.314. **At front-facing 0.7** the belt is 4% dark (0.326 against 0.339, was 11.5%) and the pale scuffs of test 18 stay. The face is unchanged (0.400 against the trained splat's 0.399; it was 0.408). View pairs: the fused splat still follows the video (× 1.40 where the video has 1.35, 1.28 for 1.27, 0.87 for 0.78, 1.46 for 1.36, 1.32 for 1.38, 0.76 for 0.80, 1.15 for 1.16): two pairs are farther off than with shine alone, the absolute brightness nearer in all of them. Each fusion 21 to 23 s (31 s with the mesh), about 5 s of it the evening out. Not in the presets yet: the two new subjects (tests 27 and 28) are run with and without it first. Left to do: the mottling where SHARP is thin (its Gaussians there are few and faint, and take large corrections).",
+   "id": "T26",
+   "folder": "T26_2026-12-05_2255_even-the-trained-splat-s-tone-from-cameras-all-round",
+   "pictures": [
+    {
+     "file": "T26-1_back-15-higher.jpg",
+     "name": "back, 15 higher",
+     "note": "From 15° above the back frame 00114 (no frame of the video), close: the trained splat, shine alone, even; below: even finer, even wider, even with front-facing 0.7. The band and its edge are gone with even.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T26-2_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "The back frame 00114, close. The video's frame, the trained splat, test 25 (shine alone); below: even from 36 cameras, even over a wider scale (0.02), even without shine. The dark area is gone; pale mottling at the layer's upper edge.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T26-3_side-by-side-back-45.jpg",
+     "name": "side by side, back 45",
+     "note": "Frame 00086, 45° round from the back, close. The video's frame, the trained splat, test 25 (shine alone); below: even from 36 cameras, even over a wider scale (0.02), even without shine. A draw: the pale spot in the middle is gone, a ragged darker patch at the left has come.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T26-4_turns-back-three-rows.jpg",
+     "name": "turns, back, three rows",
+     "note": "Turned 40° and 20° left and right from the back frame. Rows: the trained splat, test 25 (shine alone), even from 36 cameras.",
+     "width": 2560,
+     "height": 1311
+    },
+    {
+     "file": "T26-5_tilts-back-three-rows.jpg",
+     "name": "tilts, back, three rows",
+     "note": "Tilted 30° and 15° lower and higher from the back frame. Rows: the trained splat, test 25 (shine alone), even from 36 cameras.",
+     "width": 2560,
+     "height": 1102
+    },
+    {
+     "file": "T26-6_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "The back frame 00114, every column; below, 15° higher. Columns: the frame, SHARP alone, the trained splat, test 25 (shine alone), even from 36 cameras, even finer (0.005), even wider (0.02), even without shine, even with front-facing 0.7.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T26-7_close-up-back-45.jpg",
+     "name": "close-up, back 45",
+     "note": "Frame 00086, every column.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T26-8_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00004, every column. The face is unchanged.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T26-9_close-up-side.jpg",
+     "name": "close-up, side",
+     "note": "Frame 00059, every column.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T26-10_turns-back.jpg",
+     "name": "turns, back",
+     "note": "Every row, turned from the back frame.",
+     "width": 2560,
+     "height": 3403
+    },
+    {
+     "file": "T26-11_tilts-back.jpg",
+     "name": "tilts, back",
+     "note": "Every row, tilted from the back frame.",
+     "width": 2560,
+     "height": 2845
+    }
+   ],
+   "models": [
+    "I1",
+    "I2",
+    "I3",
+    "I4",
+    "I5",
+    "I6"
+   ]
+  },
+  {
+   "number": 27,
+   "when": "2026-12-06 00:04",
+   "title": "a third subject: the grey dragon head",
+   "commit": "d158d9e",
+   "cost": "about $0.46 (and about $0.36 for two tries that stopped at the camera poses)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "one frame on the face is better than the trained splat alone; eight frames all round are worse: ragged pale patches on the back, torn rims of the eyes",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run27-grey/",
+   "tested": "The same recipe on a subject with matt, smooth skin: the grey dragon head (`docs/reports/data/2yd1dnp`, 1292×1604, 242 frames, generated) through everything on one GPU with `docs/reports/figures/subject_run.sh`: 220 frames, cutout, camera poses, training (15,000 steps), mesh, SHARP on eight frames, and three fusions: the `gradient` preset (eight frames, shine), the same with `--even 36`, and the `shell` preset with one frame. It is filed after test 28 although numbered before it: its camera poses took three tries.",
+   "settings": "`V=2yd1dnp F=00001 RUN=run27-grey bash docs/reports/figures/subject_run.sh`. Training: `--steps 15000 --sh-degree 2 --strategy mcmc --masked --pose-opt --eval-split-every 16`. Fusions: `stage --front-frame 00001 --preset gradient --frames 8`, the same with `--even 36`, and `--preset shell --frames 1`.",
+   "result": "**The camera poses were the hard part.** The skin is smooth and the lens very long, so COLMAP's ordinary start placed 0 to 4 of the 220 images in three runs. `host/poses.py` now tries again by itself with the focal length held at 4 × the picture's longer side (6,416 px, 11.5° across) and lets COLMAP start from another pair of images when a start stalls: here it started twice (models of 3 and 220 images) and placed 220 of 220, 15,767 points, 1.00 px. Cutout 44 s. **The trained splat is softer than the other subjects'**: 24.5 dB and SSIM 0.927 on the 14 frames held out (the brown dragon: 27.6 dB), 306,130 Gaussians, 348 s; the fur is smoothed away, and tilted 30° the eye turns into a grey smudge. **Eight frames all round make it worse.** SHARP lands on 16,633 of the mesh's 184,652 triangles, 9% (the fox 16%, the brown dragon 5%), and on 13,061 of those it is thinning out: a belt of patches at the cameras' height. On the face the patches tear the rim of both eyes; on the back they are pale and mottled with ragged edges and dark flecks along the fin. **Even does not help here**: 0.042 of full brightness off the trained splat in the large before, 0.023 after (0.044 and 0.023 from nine cameras between), and to the eye the patches on the back are as plain as before, whiter if anything. **One frame as a shell is the best picture of this subject**: 214,779 of SHARP's Gaussians on the face, the fur back, both eyes whole, and clean when turned 40° and tilted 30°, where the trained splat's eye smudges; behind, it is the trained splat untouched. A few dark specks on the tongue. Fusions: 88 s the first (with the mesh and SHARP on eight frames), 17 s with even, 8 s one frame.",
+   "id": "T27",
+   "folder": "T27_2026-12-06_0004_a-third-subject-the-grey-dragon-head",
+   "pictures": [
+    {
+     "file": "T27-1_side-by-side-front.jpg",
+     "name": "side by side, front",
+     "note": "The front frame 00001, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part. One frame is the cleanest and sharpest; eight frames tear the eyes' rims.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T27-2_front-15-higher.jpg",
+     "name": "front, 15 higher",
+     "note": "From 15° above the frame (no frame of the video): SHARP alone, the trained splat, 8 frames with shine; below: with shine and even, one frame, which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T27-3_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "Frame 00100, from behind, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part. Pale ragged patches with eight frames; one frame leaves the back as trained.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T27-4_back-15-higher.jpg",
+     "name": "back, 15 higher",
+     "note": "From 15° above the frame (no frame of the video): SHARP alone, the trained splat, 8 frames with shine; below: with shine and even, one frame, which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T27-5_side-by-side-three-quarter.jpg",
+     "name": "side by side, three quarter",
+     "note": "Frame 00022, half-way between two frames SHARP was given, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T27-6_side-by-side-back-side.jpg",
+     "name": "side by side, back side",
+     "note": "Frame 00113, half-way between two frames SHARP was given, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T27-7_turns-front.jpg",
+     "name": "turns, front",
+     "note": "Turned 40° and 20° left and right from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3872
+    },
+    {
+     "file": "T27-8_tilts-front.jpg",
+     "name": "tilts, front",
+     "note": "Tilted 30° and 15° lower and higher from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3236
+    },
+    {
+     "file": "T27-9_turns-back.jpg",
+     "name": "turns, back",
+     "note": "Turned from frame 00100. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3872
+    },
+    {
+     "file": "T27-10_tilts-back.jpg",
+     "name": "tilts, back",
+     "note": "Tilted from frame 00100. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3236
+    },
+    {
+     "file": "T27-11_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00001, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T27-12_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "Frame 00100, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T27-13_close-up-three-quarter.jpg",
+     "name": "close-up, three quarter",
+     "note": "Frame 00022, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T27-14_close-up-back-side.jpg",
+     "name": "close-up, back side",
+     "note": "Frame 00113, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    }
+   ],
+   "models": [
+    "J2-trained",
+    "J2-one-frame",
+    "J2-eight-frames",
+    "J2-mesh"
+   ]
+  },
+  {
+   "number": 28,
+   "when": "2026-12-05 23:04",
+   "title": "a second subject: the brown dragon bust",
+   "commit": "7f29165",
+   "cost": "about $0.55",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "the recipe does not carry over cleanly: the trained splat alone is the cleanest; SHARP covers 5% of the surface and its edges are ragged",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run28-brown/",
+   "tested": "Whether the recipe tuned on the fox holds on another subject. A second turnaround video the user gave (`docs/reports/data/2j7gd7h`, a brown dragon bust, 1292×1604, 242 frames, generated) through everything on one GPU with `docs/reports/figures/subject_run.sh`: 220 frames, cutout, camera poses, training (15,000 steps), mesh, SHARP on eight frames, and three fusions: the `gradient` preset (eight frames, shine), the same with `--even 36`, and the `shell` preset with one frame.",
+   "settings": "`V=2j7gd7h F=00051 RUN=run28-brown bash docs/reports/figures/subject_run.sh`. Training: `--steps 15000 --sh-degree 2 --strategy mcmc --masked --pose-opt --eval-split-every 16`. Fusions: `stage --front-frame 00051 --preset gradient --frames 8`, the same with `--even 36`, and `--preset shell --frames 1`.",
+   "result": "**Everything before the fusion went as on the fox.** Cutout 45 s. Poses: 220 of 220 images, 46,224 points, 0.62 px, in 174 s; the lens is longer still (focal length 6,121 px, 12° across). Training 381 s: 27.6 dB and SSIM 0.945 on the 14 frames held out, 325,354 Gaussians. The trained splat is clean from every side, tilted too. **The fusion is not better than it.** With eight frames SHARP lands on 7,370 of the mesh's 158,944 triangles, 5% (the fox: 31,427 of 200,000, 16%), and on 5,453 of those it is thinning out: small patches across the face at the cameras' height, not a layer. The reason is the front-facing rule (`--facing 0.9`): a frame holds what lies within 26° of the line from the middle of the subject's box to its camera, and on a bust that middle is in the neck, so each frame is left a patch of cheek or jaw. In the patches the skin is finer (the scales on the cheek). At their edges it is worse than the trained splat: dark red scraps behind the jaw, flecks on the forehead and pale scraps on the neck. **Even** (0.042 of full brightness off the trained splat in the large before, 0.015 after; 0.040 and 0.016 from nine cameras between) fades the scraps a little and leaves them. **One frame as a shell** (213,034 of SHARP's Gaussians) is sharp from its own camera except for the eye, which is torn, and a dark mottled patch under it; turned 40° it shows pale patches on the neck and chest, as on the fox. Fusions: 88 s the first (with the mesh and SHARP on eight frames), 18 s with even, 7 s one frame. **A mistake of mine**: two of the four sheets (5 frames before the back, and a half-way frame) were not drawn, their frames being among the every-16th held out of the training; the script now takes the frame after. So there are no pictures from behind for this subject yet.",
+   "id": "T28",
+   "folder": "T28_2026-12-05_2304_a-second-subject-the-brown-dragon-bust",
+   "pictures": [
+    {
+     "file": "T28-1_side-by-side-three-quarter.jpg",
+     "name": "side by side, three quarter",
+     "note": "Frame 00065, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part. The trained splat is the cleanest; ragged scraps at the edges of SHARP's patches.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T28-2_side-by-side-front.jpg",
+     "name": "side by side, front",
+     "note": "The front frame 00051, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T28-3_three-quarter-15-higher.jpg",
+     "name": "three quarter, 15 higher",
+     "note": "From 15° above frame 00065 (no frame of the video), close: SHARP alone, the trained splat, 8 frames with shine; below: with shine and even, one frame, which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T28-4_turns-front.jpg",
+     "name": "turns, front",
+     "note": "Turned 40° and 20° left and right from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3872
+    },
+    {
+     "file": "T28-5_tilts-front.jpg",
+     "name": "tilts, front",
+     "note": "Tilted 30° and 15° lower and higher from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3236
+    },
+    {
+     "file": "T28-6_turns-three-quarter.jpg",
+     "name": "turns, three quarter",
+     "note": "Turned from frame 00065. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3872
+    },
+    {
+     "file": "T28-7_tilts-three-quarter.jpg",
+     "name": "tilts, three quarter",
+     "note": "Tilted from frame 00065. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3236
+    },
+    {
+     "file": "T28-8_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00051, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T28-9_close-up-three-quarter.jpg",
+     "name": "close-up, three quarter",
+     "note": "Frame 00065, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    }
+   ],
+   "models": [
+    "J1-trained",
+    "J1-one-frame",
+    "J1-eight-frames",
+    "J1-mesh"
+   ]
+  },
+  {
+   "number": 29,
+   "when": "2026-12-06 00:07",
+   "title": "a fourth subject: the blue character, a whole figure on a dark backdrop",
+   "commit": "e5399a0",
+   "cost": "about $0.54",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "one frame is better than the trained splat alone from the front; eight frames all round are worse: a torn ornament, ragged scraps, on 5% of the surface",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run29-blue/",
+   "tested": "The same recipe on a whole figure with glossy skin, cloth, long hair and a tail, on a near-black backdrop: the blue character (`docs/reports/data/281do1p`, 1180×1756, 289 frames, generated) through everything on one GPU with `docs/reports/figures/subject_run.sh`: 220 frames, cutout, camera poses, training (15,000 steps), mesh, SHARP on eight frames, and three fusions: the `gradient` preset (eight frames, shine), the same with `--even 36`, and the `shell` preset with one frame.",
+   "settings": "`V=281do1p F=00027 RUN=run29-blue bash docs/reports/figures/subject_run.sh`. Training: `--steps 15000 --sh-degree 2 --strategy mcmc --masked --pose-opt --eval-split-every 16`. Fusions: `stage --front-frame 00027 --preset gradient --frames 8`, the same with `--even 36`, and `--preset shell --frames 1`.",
+   "result": "**Everything before the fusion went through at the first try**, dark backdrop and all. Cutout 40 s. Poses: 220 of 220 images at COLMAP's ordinary start, 34,670 points, 0.74 px, in 231 s; the longest lens yet (focal length 9,632 px, 7.0° across). Training 389 s: 24.6 dB and SSIM 0.888 on the 14 frames held out, 317,732 Gaussians; the trained splat is clean from every side, a little soft, and frays at the cap when tilted 30° up. **Eight frames all round make it worse.** SHARP lands on 6,415 of the mesh's 121,338 triangles, 5%, and on 4,592 of those it is thinning out: a few patches at the height of the chest, none on the head, legs or tail. In them the gold ornament on the chest is torn, with pale scraps round it, the ribs' edge is ragged and the arm's outline speckled. **Even** (0.039 of full brightness off the trained splat in the large before, 0.016 after; 0.039 and 0.017 from nine cameras between) changes the tone and leaves the tears. **One frame as a shell is the best from the front**: 203,947 of SHARP's Gaussians over the whole figure, the seams of the cloth, the skin's grain and the face sharper than the trained splat, the ornament whole; turned 40° and tilted 30° it holds, with some speckle on the thigh at 40° left. From behind it is the trained splat, with one dark fleck in the hair. Fusions: 86 s the first (with the mesh and SHARP on eight frames), 17 s with even, 7 s one frame.",
+   "id": "T29",
+   "folder": "T29_2026-12-06_0007_a-fourth-subject-the-blue-character-a-whole-figure-on-a-dark-backdrop",
+   "pictures": [
+    {
+     "file": "T29-1_side-by-side-front.jpg",
+     "name": "side by side, front",
+     "note": "The front frame 00027, close on the middle of the figure. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part. One frame is the sharpest; eight frames tear the ornament on the chest.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T29-2_front-15-higher.jpg",
+     "name": "front, 15 higher",
+     "note": "From 15° above the frame (no frame of the video): SHARP alone, the trained splat, 8 frames with shine; below: with shine and even, one frame, which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T29-3_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "Frame 00125, from behind, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T29-4_side-by-side-three-quarter.jpg",
+     "name": "side by side, three quarter",
+     "note": "Frame 00041, half-way between two frames SHARP was given, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T29-5_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The whole figure turned 40° and 20° left and right from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 4626
+    },
+    {
+     "file": "T29-6_tilts-front.jpg",
+     "name": "tilts, front",
+     "note": "Tilted 30° and 15° lower and higher from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3864
+    },
+    {
+     "file": "T29-7_turns-back.jpg",
+     "name": "turns, back",
+     "note": "Turned from frame 00125. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 4626
+    },
+    {
+     "file": "T29-8_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00027, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T29-9_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "Frame 00125, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T29-10_close-up-three-quarter.jpg",
+     "name": "close-up, three quarter",
+     "note": "Frame 00041, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    }
+   ],
+   "models": [
+    "J3-trained",
+    "J3-one-frame",
+    "J3-eight-frames",
+    "J3-mesh"
+   ]
+  },
+  {
+   "number": 30,
+   "when": "2026-12-06 00:10",
+   "title": "a fifth subject: the fish character, knitted cloth and thin fins",
+   "commit": "e5399a0",
+   "cost": "about $0.54",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "the trained splat alone is the cleanest: it is already sharp. One frame adds a little head-on and smears 20° round; eight frames add small flaws on 5% of the surface",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run30-fish/",
+   "tested": "The same recipe on a whole figure with a lot of fine texture of its own: the fish character in a knitted jumper and dungarees, holding a clear cup (`docs/reports/data/289x7b2`, 1440×1440, 242 frames, generated) through everything on one GPU with `docs/reports/figures/subject_run.sh`: 220 frames, cutout, camera poses, training (15,000 steps), mesh, SHARP on eight frames, and three fusions: the `gradient` preset (eight frames, shine), the same with `--even 36`, and the `shell` preset with one frame.",
+   "settings": "`V=289x7b2 F=00055 RUN=run30-fish bash docs/reports/figures/subject_run.sh`. Training: `--steps 15000 --sh-degree 2 --strategy mcmc --masked --pose-opt --eval-split-every 16`. Fusions: `stage --front-frame 00055 --preset gradient --frames 8`, the same with `--even 36`, and `--preset shell --frames 1`.",
+   "result": "**Everything before the fusion went through at the first try.** Cutout 44 s. Poses: 220 of 220 images at COLMAP's ordinary start, 83,292 points (the most of any subject: scales and knit give it much to hold on to), 0.62 px, in 262 s; focal length 7,521 px, 10.9° across. Training 351 s: 25.7 dB and SSIM 0.909 on the 14 frames held out, 334,510 Gaussians. **The trained splat is already sharp**: the weave of the jumper, the seams of the dungarees and the scales are there from every side, and the clear cup holds. **Eight frames all round add little and a few flaws.** SHARP lands on 7,686 of the mesh's 152,464 triangles, 5%, and on 5,715 of those it is thinning out: the bib, a sleeve, part of the tail. In the pictures: a dark smudge on the shorts, flecks beside the paw and on the fin behind the head. **Even** (0.049 of full brightness off the trained splat in the large before, 0.015 after; 0.051 and 0.016 from nine cameras between) takes some of the flecks away. **One frame as a shell** has fewer of SHARP's Gaussians than on any other subject (85,802: its cleaning drops most of what lies on cloth folds and behind the cup); head-on the knit is a little crisper than the trained splat's, and 12 frames round (about 20°) it already shows brown smears on the sleeve, a ragged patch on the shorts and a speckled hand. Fusions: 89 s the first (with the mesh and SHARP on eight frames), 20 s with even, 8 s one frame.",
+   "id": "T30",
+   "folder": "T30_2026-12-06_0010_a-fifth-subject-the-fish-character-knitted-cloth-and-thin-fins",
+   "pictures": [
+    {
+     "file": "T30-1_side-by-side-front.jpg",
+     "name": "side by side, front",
+     "note": "The front frame 00055, close on the middle of the figure. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part. Hardly a difference: the trained splat is already sharp.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T30-2_front-15-higher.jpg",
+     "name": "front, 15 higher",
+     "note": "From 15° above the frame (no frame of the video): SHARP alone, the trained splat, 8 frames with shine; below: with shine and even, one frame, which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T30-3_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "Frame 00157, from behind, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T30-4_side-by-side-three-quarter.jpg",
+     "name": "side by side, three quarter",
+     "note": "Frame 00067, 12 frames round from the front, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and even, one frame (shell), which frame gave which part. One frame smears the sleeve and the shorts here.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T30-5_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The whole figure turned 40° and 20° left and right from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3128
+    },
+    {
+     "file": "T30-6_tilts-front.jpg",
+     "name": "tilts, front",
+     "note": "Tilted 30° and 15° lower and higher from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T30-7_turns-back.jpg",
+     "name": "turns, back",
+     "note": "Turned from frame 00157. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 3128
+    },
+    {
+     "file": "T30-8_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00055, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T30-9_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "Frame 00157, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T30-10_close-up-three-quarter.jpg",
+     "name": "close-up, three quarter",
+     "note": "Frame 00067, every column; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    }
+   ],
+   "models": [
+    "J4-trained",
+    "J4-one-frame",
+    "J4-eight-frames",
+    "J4-mesh"
+   ]
+  },
+  {
+   "number": 31,
+   "when": "2026-12-06 00:29",
+   "title": "a sixth subject: the green creature, and the first run of --around",
+   "commit": "7e01dac",
+   "cost": "about $0.47",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "the trained splat alone is the cleanest again. `--around` puts SHARP on four times as much of the surface (3% for 0.8%) and what it adds is ragged speckle: more of SHARP is not better. A negative result for the new setting",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run31-green/",
+   "tested": "Two things at once. The recipe on a sixth subject: a green dragon-like creature, a smooth glossy whole figure with large thin ears and a fin of a tail, on a pale grey backdrop (`docs/reports/data/22nbml8`, 1740×1192, 242 frames, generated), through everything on one GPU with `docs/reports/figures/subject_run.sh`. And the first run of `--around` (commit 77c163f): the front-facing rule measured round the turntable's axis only, so that each frame holds a strip of the subject from top to bottom instead of a patch at camera height. Four fusions: the `gradient` preset (eight frames, shine), the same with `--around`, the same with `--even 36`, and the `shell` preset with one frame.",
+   "settings": "`V=22nbml8 F=00049 RUN=run31-green VARIANTS='shine=--preset gradient --frames 8|shine-around=--preset gradient --frames 8 --around|shine-even=--preset gradient --frames 8 --even 36|shell-one-frame=--preset shell --frames 1' bash docs/reports/figures/subject_run.sh`. Training: `--steps 15000 --sh-degree 2 --strategy mcmc --masked --pose-opt --eval-split-every 16`.",
+   "result": "**Everything before the fusion went through at the first try.** Cutout 43 s. Poses: 220 of 220 images at COLMAP's ordinary start, 19,353 points, 0.957 px, in 119 s; focal length 13,394 px, 7.4° across, the longest lens of the six. Training 314 s: 22.9 dB and SSIM 0.9125 on the 14 frames held out, the lowest of the six subjects, 269,000 Gaussians: the body is clean, the thin ears and the tail fin are soft at their edges. Mesh 152,236 triangles. **Eight frames with the plain rule add next to nothing**: SHARP lands on 1,192 triangles, 0.8% of the surface, the least of any subject (4,816 of its Gaussians), as two small patches and specks. The picture is the trained splat's with a few flecks. **`--around` does what it was written for and it does not help**: 4,540 triangles (3%), 17,461 of SHARP's Gaussians, and on 3,564 of those triangles SHARP is thinning out. In the pictures the extra is ragged speckle: on the hip and under the wing from behind, beside the arm and on the flank from the front and the three-quarter view. Nothing became sharper for it. The strips are there in the numbers; what fills them is SHARP's surface seen at a slant, which is its weak side. **Even** (0.066 of full brightness off the trained splat in the large before, 0.017 after; 0.061 and 0.017 from nine cameras between) changes nothing one can see on 0.8% of the surface. **One frame as a shell** keeps 15,512 of SHARP's 220,670 Gaussians on the subject (188,755 lie on a surface seen from the side: a rounded figure through a long lens); head-on the face is a touch crisper, and 13 frames round (about 21°) there are pale flecks on the forehead and a rough patch on the thigh, from behind dark specks and a pink fleck on the head. On a smooth figure there is little fine detail for SHARP to add, so its flaws are all that shows. Fusions: 90 s the first (with the mesh and SHARP on eight frames), 18 s with `--around`, 20 s with even, 8 s one frame.",
+   "id": "T31",
+   "folder": "T31_2026-12-06_0029_a-sixth-subject-the-green-creature-and-the-first-run-of-around",
+   "pictures": [
+    {
+     "file": "T31-1_side-by-side-front.jpg",
+     "name": "side by side, front",
+     "note": "The front frame 00049, close on the head and chest. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and `--around`, with shine and even, one frame (shell).",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T31-2_front-15-higher.jpg",
+     "name": "front, 15 higher",
+     "note": "From 15° above the frame (no frame of the video): SHARP alone, the trained splat, 8 frames with shine; below: with shine and `--around`, with shine and even, one frame.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T31-3_side-by-side-back.jpg",
+     "name": "side by side, back",
+     "note": "Frame 00145, from behind, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and `--around`, with shine and even, one frame (shell). `--around` leaves speckle on the hip and under the wing.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T31-4_side-by-side-three-quarter.jpg",
+     "name": "side by side, three quarter",
+     "note": "Frame 00062, 13 frames round from the front, close. The video's frame, the trained splat, 8 frames with shine; below: 8 frames with shine and `--around`, with shine and even, one frame (shell). `--around` leaves a ragged patch on the flank; one frame flecks the forehead and the thigh.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T31-5_turns-front.jpg",
+     "name": "turns, front",
+     "note": "The whole figure turned 40° and 20° left and right from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and `--around`, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 2509
+    },
+    {
+     "file": "T31-6_tilts-front.jpg",
+     "name": "tilts, front",
+     "note": "Tilted 30° and 15° lower and higher from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and `--around`, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 2100
+    },
+    {
+     "file": "T31-7_turns-back.jpg",
+     "name": "turns, back",
+     "note": "Turned from frame 00145. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, with shine and `--around`, with shine and even, one frame (shell), which frame gave which part.",
+     "width": 2560,
+     "height": 2509
+    },
+    {
+     "file": "T31-8_close-up-front.jpg",
+     "name": "close-up, front",
+     "note": "The front frame 00049. Columns: the video's frame, SHARP alone, the trained splat, 8 frames with shine, with shine and `--around`, with shine and even, one frame (shell), which frame gave which part; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T31-9_close-up-back.jpg",
+     "name": "close-up, back",
+     "note": "Frame 00145. Columns: the video's frame, SHARP alone, the trained splat, 8 frames with shine, with shine and `--around`, with shine and even, one frame (shell), which frame gave which part; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    },
+    {
+     "file": "T31-10_close-up-three-quarter.jpg",
+     "name": "close-up, three quarter",
+     "note": "Frame 00062. Columns: the video's frame, SHARP alone, the trained splat, 8 frames with shine, with shine and `--around`, with shine and even, one frame (shell), which frame gave which part; below, 15° higher.",
+     "width": 2560,
+     "height": 2616
+    }
+   ],
+   "models": [
+    "J5-trained",
+    "J5-one-frame",
+    "J5-eight-frames",
+    "J5-mesh"
+   ]
+  },
+  {
+   "number": 32,
+   "when": "2026-12-06 01:14",
+   "title": "keep the winner: SHARP only where it is nearer the video than the trained splat",
+   "commit": "6537631",
+   "cost": "about $0.58 (two jobs of about 10 minutes)",
+   "where": "L40S (48 GB), Hugging Face Jobs, $1.80 an hour",
+   "verdict": "as a filter, a negative result: held against the video from other angles, nearly none of SHARP wins, so the rule hands back the trained splat. As a measurement, worth having: wherever SHARP shows, the fused splat is 2 to 5 times farther from the video's frames than the trained splat alone",
+   "files": "hf://buckets/kkshi91/gausify-orbit-runs/run27-grey/ and run29-blue/ (shine-winner.ply, loose-winner.ply, one-frame-winner.ply, winner-*/ sheets; logs run32-grey.log and run29-blue.log)",
+   "tested": "A new setting, `--winner N` (`host/sharp_fuse.py`, commit 6537631), on the two subjects where one SHARP frame had helped most: the grey dragon head (test 27) and the blue character (test 29), their trained splats and SHARP's splats reused. After the fusion both splats, the fused one and the trained one alone, are drawn from N of the video's frames that are not SHARP's own (nor within 5° of the frame a Gaussian came from), and each is compared with the real frame, pixel by pixel, the difference blurred over about 1% of the width. Each of SHARP's Gaussians gets a score from −1 to 1: where it shows, is the fused picture nearer the frame than the trained one? Those that lose go, those that win stay, in between they fade; the trained Gaussians that had made way for the losers come back. Three fusions a subject with `--winner 36`: the `gradient` preset (eight frames, shine), the same with a looser front-facing rule (0.5: five times as much of SHARP to choose from), and the `shell` preset with one frame.",
+   "settings": "`V=2yd1dnp F=00001 RUN=run27-grey REUSE=1 SHEETS=winner VARIANTS='shine=--preset gradient --frames 8|shine-winner=--preset gradient --frames 8 --winner 36|loose-winner=--preset gradient --frames 8 --facing 0.5 --winner 36|shell-one-frame=--preset shell --frames 1|one-frame-winner=--preset shell --frames 1 --winner 36' bash docs/reports/figures/subject_run.sh`, and the same with `V=281do1p F=00027 RUN=run29-blue`. `--winner-margin 0`, `--winner-width 0.01` (12 to 13 pixels).",
+   "result": "**Nearly all of SHARP loses.** Grey dragon, eight frames with shine: where SHARP showed, the trained splat alone was off the 36 frames by 0.0157 of full brightness on average and the fused splat by 0.0526 (3.4 times); of SHARP's 146,778 Gaussians 18 win, 44 stay in part, 146,420 go, 296 no camera judged. Looser rule: 0.0132 against 0.0487 (3.7 times); of 518,684, 32 win and 78 stay in part. One frame: 0.0115 against 0.0623 (5.4 times); of 214,796, 4 win and 7 stay in part. Blue character: shine 0.0269 against 0.0572 (2.1 times), 77 of 56,525 win and 250 stay in part; looser 0.0285 against 0.0604 (2.1 times), 110 of 298,031 win and 1,062 stay in part; one frame 0.0198 against 0.0544 (2.7 times), 1 of 203,958 wins and 14 stay in part. After the rule the fused splats are off by 0.013 to 0.029, a hair above the trained splat alone (what is left of SHARP is the few hundred Gaussians no camera judged), and the files are the trained splat's size (43 to 48 MB). **In the pictures the three keep-the-winner splats are the trained splat**: soft and clean. They do take away what was wrong: the torn eye rims of the grey dragon's eight frames, the torn patch on the blue character's chest. They take the gain of one frame with it: head-on, `shell` with one frame is still the sharpest picture of both subjects (fur and eyes of the dragon, cloth of the character), and it is the one that scores worst. **Why the score and the eye disagree.** The score is the plain difference of brightness to frames the trained splat was itself trained on; it rewards a soft picture in the right place and punishes a sharp one a pixel or two out of place, and SHARP's layer, made from one frame, is a little out of place from every other. So this says how far SHARP is from the video off its own frame (2 to 5 times farther than the trained splat), not that it looks worse from its own side. It cannot say anything about views the video never took, from above or below, where the trained splat has nothing to go by either. The next commit (8713be0) adds what this run lacks: the same error by how far round from SHARP's nearest frame, and a count of fine contrast. Each fusion 13 to 20 s.",
+   "id": "T32",
+   "folder": "T32_2026-12-06_0114_keep-the-winner-sharp-only-where-it-is-nearer-the-video-than-the-trained-splat",
+   "pictures": [
+    {
+     "file": "T32-1_grey-dragon-front.jpg",
+     "name": "grey dragon, front",
+     "note": "Grey dragon, the front frame 00001, close. The video's frame, the trained splat, 8 frames with shine; below: the same after keep-the-winner, one frame (shell), one frame after keep-the-winner. The two keep-the-winner pictures are the trained splat's.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T32-2_grey-dragon-back.jpg",
+     "name": "grey dragon, back",
+     "note": "Grey dragon, frame 00100, from behind, close. The video's frame, the trained splat, 8 frames with shine; below: the same after keep-the-winner, one frame (shell), one frame after keep-the-winner.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T32-3_grey-dragon-close-up-front.jpg",
+     "name": "grey dragon, close-up front",
+     "note": "Grey dragon, the front frame 00001. Columns: the video's frame, SHARP alone, the trained splat, 8 frames with shine, shine after keep-the-winner, front-facing 0.5 after keep-the-winner, one frame (shell), one frame after keep-the-winner, which frame gave which part; below, 15° higher.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T32-4_grey-dragon-close-up-back.jpg",
+     "name": "grey dragon, close-up back",
+     "note": "Grey dragon, frame 00100. Columns: the video's frame, SHARP alone, the trained splat, 8 frames with shine, shine after keep-the-winner, front-facing 0.5 after keep-the-winner, one frame (shell), one frame after keep-the-winner, which frame gave which part; below, 15° higher.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T32-5_grey-dragon-turns.jpg",
+     "name": "grey dragon, turns",
+     "note": "Grey dragon turned 40° and 20° left and right from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, shine after keep-the-winner, front-facing 0.5 after keep-the-winner, one frame (shell), one frame after keep-the-winner, which frame gave which part.",
+     "width": 2560,
+     "height": 5144
+    },
+    {
+     "file": "T32-6_blue-character-front.jpg",
+     "name": "blue character, front",
+     "note": "Blue character, the front frame 00027, close on the body. The video's frame, the trained splat, 8 frames with shine; below: the same after keep-the-winner, one frame (shell), one frame after keep-the-winner. Eight frames with shine tear a patch on the chest; keep-the-winner takes it away, with everything else of SHARP.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T32-7_blue-character-15-higher.jpg",
+     "name": "blue character, 15 higher",
+     "note": "Blue character from 15° above the front frame (no frame of the video): SHARP alone, the trained splat, 8 frames with shine; below: shine after keep-the-winner, one frame (shell), one frame after keep-the-winner.",
+     "width": 2160,
+     "height": 1488
+    },
+    {
+     "file": "T32-8_blue-character-close-up-front.jpg",
+     "name": "blue character, close-up front",
+     "note": "Blue character, the front frame 00027. Columns: the video's frame, SHARP alone, the trained splat, 8 frames with shine, shine after keep-the-winner, front-facing 0.5 after keep-the-winner, one frame (shell), one frame after keep-the-winner, which frame gave which part; below, 15° higher.",
+     "width": 2560,
+     "height": 2104
+    },
+    {
+     "file": "T32-9_blue-character-turns.jpg",
+     "name": "blue character, turns",
+     "note": "Blue character turned 40° and 20° left and right from the front frame. Rows: SHARP alone from this frame, the trained splat, 8 frames with shine, shine after keep-the-winner, front-facing 0.5 after keep-the-winner, one frame (shell), one frame after keep-the-winner, which frame gave which part.",
+     "width": 2560,
+     "height": 6149
+    }
+   ],
+   "models": [
+    "K1",
+    "K2",
+    "K3",
+    "K4"
+   ]
+  }
+ ]
+}

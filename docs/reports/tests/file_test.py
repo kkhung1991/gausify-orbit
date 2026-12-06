@@ -107,7 +107,8 @@ def index():
         "in two, its right half under its left; the full-size sheets are in the bucket. The model",
         "files are listed in [MODELS.md](MODELS.md), and the whole of it is told in",
         "[the research PDF](../gausify-orbit-rs2-sharp-fusion-research.pdf). What is still to do is",
-        "kept in [NEXT.md](NEXT.md).",
+        "kept in [NEXT.md](NEXT.md). A training host shows all of it as a gallery, each picture",
+        "with its note and each model with the pictures of its tests (`gallery.py`, `docs/host.md`).",
         "Tests with SHARP in them are research only: its model's licence allows nothing else.",
         "",
         "| Test | When (UTC) | What | Verdict | Cost | Pictures |",
@@ -117,6 +118,11 @@ def index():
         lines.append(f"| [T{test['number']:02d}]({folder}/notes.md) | {test['when']} | {test['title']} | {test.get('verdict', '')} | {test.get('cost', '')} | {len(test.get('pictures', []))} |")
     with open(os.path.join(HERE, "README.md"), "w") as f:
         f.write("\n".join(lines) + "\n")
+    # The gallery's index (gallery.py): the same tests, for the host to show.
+    sys.path.insert(0, HERE)
+    import gallery
+
+    gallery.build()
 
 
 if __name__ == "__main__":

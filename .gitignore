@@ -40,3 +40,6 @@ __pycache__/
 # Local test and study scripts and their outputs
 scripts/tests/
 host/.sharp/
+
+# The gallery's small pictures (docs/reports/tests/gallery.py --thumbs)
+docs/reports/tests/thumbs/

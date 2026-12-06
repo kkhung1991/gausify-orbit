@@ -739,7 +739,7 @@ test("the app a host serves starts out training on that host", async () => {
   const origin = `http://127.0.0.1:${(serving.server.address() as AddressInfo).port}`;
   try {
     const page = await (await fetch(`${origin}/`)).text();
-    assert.ok(page.includes('<script>window.__GAUSIFY_HOST__={"backend":"brush"}</script></head>'));
+    assert.ok(page.includes('<script>window.__GAUSIFY_HOST__={"backend":"brush","gallery":false}</script></head>'));
     assert.equal(await (await fetch(`${origin}/app.js`)).text(), "1");
     // What that line does in the page, and what an ordinary page gets.
     assert.deepEqual(defaultTrainHost(), { backend: "browser", url: "http://localhost:1441", token: "", gpu: "auto", gsplatStrategy: "mcmc", gsplatRefineCameras: true, hostStages: false });
@@ -803,4 +803,59 @@ test("SHARP's predicted rating follows the preset, the frames and the advanced s
   assert.deepEqual(Object.keys(SHARP_OFF), [...SHARP_CATEGORIES]);
   // One number a choice: the trained splat by itself is what the default preset makes, and the bar.
   assert.deepEqual([SHARP_OFF_OVERALL, sharpOverall({ detail: 5, coverage: 1, clean: 5, turned: 5, tone: 5, speed: 1 })], [4.1, 5]);
+});
+
+test("the gallery sends the tests' pictures and the model files its index names, and nothing else", async () => {
+  // A bucket as the Space mounts it: the model files where MODELS.md says, the tests under gallery/.
+  const bucket = join(work, "bucket");
+  const folder = "T07_2026-12-05_0256_first-fusion";
+  mkdirSync(join(bucket, "gallery", folder), { recursive: true });
+  mkdirSync(join(bucket, "gallery", "thumbs", folder), { recursive: true });
+  mkdirSync(join(bucket, "models"), { recursive: true });
+  writeFileSync(join(bucket, "gallery", folder, "T07-1_tilts.jpg"), "picture");
+  writeFileSync(join(bucket, "gallery", folder, "T07-2_turns.jpg"), "another");
+  writeFileSync(join(bucket, "gallery", "thumbs", folder, "T07-1_tilts.jpg"), "small");
+  writeFileSync(join(bucket, "gallery", folder, "notes.md"), "not in the index");
+  writeFileSync(join(bucket, "models", "A1.ply"), "ply!");
+  writeFileSync(join(bucket, "secret.txt"), "not in the index");
+  const view = { center: [0, 0, 0], up: [0, 1, 0], camera: [0, 0, 2], radius: 2 };
+  const index = {
+    tests: [{ id: "T07", number: 7, folder, title: "first fusion", pictures: [{ file: "T07-1_tilts.jpg", name: "tilts", note: "Rows." }, { file: "T07-2_turns.jpg", name: "turns", note: "Turned." }], models: ["A1"] }],
+    models: [
+      { id: "A1", group: "A", path: "models/A1.ply", name: "A1.ply", format: "ply", kind: "splat", note: "The base.", tests: [7], view },
+      { id: "A2", group: "A", path: "models/A2.ply", name: "A2.ply", format: "ply", kind: "splat", note: "Not copied.", tests: [] },
+      { id: "X1", group: "A", path: "../secret.txt", name: "secret.txt", format: "txt", kind: "splat", note: "A path out of the folder.", tests: [] },
+    ],
+    groups: [{ id: "A", title: "The 360° splat alone" }],
+    picks: [],
+  };
+  writeFileSync(join(bucket, "gallery", "gallery.json"), JSON.stringify(index));
+  const shows = await createHost({ gpus: [], work: join(work, "gallery-work"), token: TOKEN, gallery: bucket, brush: join(work, "no-brush"), python: join(work, "no-python") });
+  await new Promise<void>((r) => shows.server.listen(0, "127.0.0.1", r));
+  const at = `http://127.0.0.1:${(shows.server.address() as AddressInfo).port}`;
+  const get = (path: string, token = TOKEN) => fetch(at + path, { headers: { Authorization: `Bearer ${token}` } });
+  try {
+    assert.equal((await shows.info()).gallery, true);
+    assert.equal((await get("/api/gallery", "wrong")).status, 401);
+    const got = (await (await get("/api/gallery")).json()) as { models: { id: string; here: boolean; bytes?: number }[] };
+    assert.deepEqual(got.models.map((m) => [m.id, m.here, m.bytes]), [["A1", true, 4], ["A2", false, undefined], ["X1", false, undefined]]);
+    // A picture, its small one, and the full one where no small one was made.
+    assert.equal(await (await get(`/api/gallery/picture/${folder}/T07-1_tilts.jpg`)).text(), "picture");
+    assert.equal(await (await get(`/api/gallery/thumb/${folder}/T07-1_tilts.jpg`)).text(), "small");
+    assert.equal(await (await get(`/api/gallery/thumb/${folder}/T07-2_turns.jpg`)).text(), "another");
+    for (const path of [`/api/gallery/picture/${folder}/notes.md`, `/api/gallery/picture/${folder}/..%2F..%2Fsecret.txt`, "/api/gallery/picture/..%2F/secret.txt", `/api/gallery/picture/${folder}/%E0%A4%A`]) {
+      assert.ok([400, 404].includes((await get(path)).status), path);
+    }
+    // A model as the shared-link viewer asks for it; one that isn't here, and one out of the folder, are not sent.
+    assert.deepEqual(await (await get("/api/gallery/model/A1")).json(), { name: "A1.ply", format: "ply", size: 4, expiresAt: null, view });
+    const file = await get("/api/gallery/model/A1/file?download");
+    assert.deepEqual([await file.text(), file.headers.get("content-disposition")], ["ply!", 'attachment; filename="A1.ply"']);
+    assert.equal((await get("/api/gallery/model/A2/file")).status, 404);
+    assert.equal((await get("/api/gallery/model/X1/file")).status, 404);
+  } finally {
+    await shows.close();
+  }
+  // A host with neither folder says so.
+  assert.equal((await host.info()).gallery, false);
+  assert.equal((await fetch(`${url}/api/gallery`, { headers: { Authorization: `Bearer ${TOKEN}` } })).status, 404);
 });

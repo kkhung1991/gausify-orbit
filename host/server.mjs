@@ -14,6 +14,7 @@
 //                        [--brush host/bin/brush] [--python host/.venv/bin/python]
 //                        [--sharp-python host/.sharp/venv/bin/python]
 //                        [--serve dist-web] [--behind-proxy] [--fake]
+//                        [--gallery <folder of the model files>]
 //                        [--abandon-after 600]
 //   node host/server.mjs --check     lists GPUs and trainers, then exits
 //
@@ -31,7 +32,7 @@
 
 import { spawn, execFile } from "node:child_process";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -67,6 +68,10 @@ export async function createHost(o = {}) {
     // SHARP's own environment, which `host/setup.sh --sharp` creates.
     sharpPython: o.sharpPython ?? join(here, ".sharp", "venv", "bin", "python"),
     serve: o.serve ?? null,
+    // The gallery (docs/host.md): the folder of the model files, and the
+    // folder of the tests when the first holds no `gallery/` of its own.
+    gallery: o.gallery ?? null,
+    tests: o.tests ?? null,
     fake: !!o.fake,
     perGpu: o.perGpu ?? 1,
     abandonedMs: o.abandonedMs ?? ABANDONED_MS,
@@ -445,6 +450,61 @@ export async function createHost(o = {}) {
     createReadStream(path).pipe(res);
   }
 
+  /** A file that doesn't change under its name: the browser may keep it. */
+  function sendKept(req, res, path, type, download = null) {
+    const headers = { ...cors(req), "Content-Type": type, "Content-Length": statSync(path).size, "Cache-Control": "private, max-age=3600" };
+    if (download) headers["Content-Disposition"] = `attachment; filename="${download.replace(/[^\w.-]/g, "_")}"`;
+    res.writeHead(200, headers);
+    createReadStream(path).pipe(res);
+  }
+
+  // ---------- gallery ----------
+  // The tests' pictures with their notes, and the model files they belong
+  // to; docs/reports/tests/gallery.py writes the index. The tests are read
+  // from `gallery/` under opts.gallery when that holds an index (a bucket,
+  // mounted: a new test shows without a new build), else from opts.tests
+  // (this checkout's). The model files are under opts.gallery, where
+  // MODELS.md says. Only what the index names is ever sent.
+
+  let galleryCache = null;
+  function gallery() {
+    const dir = [opts.gallery && join(opts.gallery, "gallery"), opts.tests].find((d) => d && existsSync(join(d, "gallery.json")));
+    if (!dir) return null;
+    const file = join(dir, "gallery.json");
+    const stamp = statSync(file).mtimeMs;
+    if (galleryCache?.file === file && galleryCache.stamp === stamp && Date.now() - galleryCache.at < 60_000) return galleryCache;
+    const index = JSON.parse(readFileSync(file, "utf8"));
+    const pictures = new Set(index.tests.flatMap((t) => t.pictures.map((p) => `${t.folder}/${p.file}`)));
+    const models = new Map();
+    for (const m of index.models) {
+      let path = null;
+      try {
+        path = opts.gallery ? inside(opts.gallery, m.path) : null;
+      } catch {
+        /* a path the index shouldn't hold: not here */
+      }
+      const here = !!path && existsSync(path) && statSync(path).isFile();
+      m.here = here;
+      if (here) m.bytes = statSync(path).size;
+      models.set(m.id, { ...m, file: here ? path : null });
+    }
+    return (galleryCache = { file, stamp, at: Date.now(), dir, index, pictures, models });
+  }
+  const hasGallery = () => {
+    try {
+      return !!gallery();
+    } catch {
+      return false;
+    }
+  };
+  const part = (s) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      throw httpError(400, "invalid path");
+    }
+  };
+
   async function info() {
     await refreshMemory(gpus);
     return {
@@ -455,6 +515,7 @@ export async function createHost(o = {}) {
       abandonAfterS: Math.round(opts.abandonedMs / 1000),
       backends: await backends(),
       stages: await stages(),
+      gallery: hasGallery(),
       queued: pool.waiting.length,
     };
   }
@@ -475,7 +536,8 @@ export async function createHost(o = {}) {
       // told which trainer is ready, and finds the host at its own address.
       const b = await backends();
       const backend = b.gsplat?.ok ? "gsplat" : b.brush?.ok ? "brush" : null;
-      const tag = backend ? `<script>window.__GAUSIFY_HOST__=${JSON.stringify({ backend })}</script>` : "";
+      const shows = hasGallery();
+      const tag = backend || shows ? `<script>window.__GAUSIFY_HOST__=${JSON.stringify({ backend, gallery: shows })}</script>` : "";
       const html = Buffer.from((await readFile(file, "utf8")).replace("</head>", `${tag}</head>`));
       res.writeHead(200, { "Content-Type": type, "Content-Length": html.length, "Cache-Control": "no-cache" });
       res.end(html);
@@ -500,6 +562,29 @@ export async function createHost(o = {}) {
     if (!authorized(req)) throw httpError(401, "this host needs its access token");
 
     if (path === "/api/info" && req.method === "GET") return json(req, res, 200, await info());
+
+    if (path === "/api/gallery" && req.method === "GET") {
+      const g = gallery();
+      if (!g) throw httpError(404, "this host has no gallery (docs/host.md)");
+      return json(req, res, 200, g.index);
+    }
+    const shown = /^\/api\/gallery\/(picture|thumb)\/([^/]+)\/([^/]+)$/.exec(path);
+    if (shown && req.method === "GET") {
+      const g = gallery();
+      const name = `${part(shown[2])}/${part(shown[3])}`;
+      if (!g?.pictures.has(name)) throw httpError(404, "no such picture");
+      const small = join(g.dir, "thumbs", name);
+      return sendKept(req, res, shown[1] === "thumb" && existsSync(small) ? small : join(g.dir, name), "image/jpeg");
+    }
+    // A model as the shared-link viewer asks for a splat (web/src/share/):
+    // what it is, then the file.
+    const model = /^\/api\/gallery\/model\/([^/]+)(\/file)?$/.exec(path);
+    if (model && req.method === "GET") {
+      const m = gallery()?.models.get(part(model[1]));
+      if (!m?.file) throw httpError(404, "no such model on this host");
+      if (!model[2]) return json(req, res, 200, { name: m.name, format: m.format, size: m.bytes, expiresAt: null, view: m.view ?? null });
+      return sendKept(req, res, m.file, "application/octet-stream", url.searchParams.has("download") ? m.name : null);
+    }
 
     if (path === "/api/jobs" && req.method === "POST") {
       const b = JSON.parse((await body(req)).toString("utf8") || "{}");
@@ -661,6 +746,7 @@ export async function createHost(o = {}) {
     backends,
     stages,
     spaces,
+    gallery,
     close() {
       clearInterval(sweep);
       for (const job of [...jobs.values()]) {
@@ -695,6 +781,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     python: opt("python") ?? undefined,
     sharpPython: opt("sharp-python") ?? undefined,
     serve: serveDir,
+    gallery: opt("gallery", process.env.GAUSIFY_GALLERY || null),
+    tests: existsSync(join(here, "..", "docs", "reports", "tests", "gallery.json")) ? join(here, "..", "docs", "reports", "tests") : null,
     fake: flag("fake"),
   });
 
@@ -703,6 +791,13 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const g of host.gpus) console.log(`  GPU ${g.index}: ${g.name}${g.memoryMb ? ` · ${(g.memoryMb / 1024).toFixed(0)} GB` : ""}${g.pci ? ` · ${g.pci}` : ""}`);
   for (const [name, s] of Object.entries(b)) console.log(`  ${s.ok ? "✓" : "✗"} ${name}: ${s.detail}`);
   for (const [name, s] of Object.entries(await host.stages())) if (name !== "alpha") console.log(`  ${s.ok ? "✓" : "✗"} ${name} on the host: ${s.detail}`);
+
+  try {
+    const g = host.gallery();
+    if (g) console.log(`  ✓ gallery: ${g.index.tests.length} tests from ${g.dir}, ${[...g.models.values()].filter((m) => m.file).length} of ${g.models.size} model files here`);
+  } catch (e) {
+    console.log(`  ✗ gallery: ${e.message}`);
+  }
 
   if (flag("check")) {
     const pin = await checkVulkanPin(host.gpus);
