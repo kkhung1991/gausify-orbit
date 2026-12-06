@@ -138,6 +138,9 @@ test("the cutout and the poses become command lines over the project's files", (
   assert.deepEqual(meshArgs("mesh.py", "/w/files", { triangles: 50_000 }), ["mesh.py", "/w/files", "--triangles", "50000"]);
   assert.deepEqual(meshArgs("mesh.py", "/w/files", {}).slice(2), ["--triangles", "200000"]);
   assert.deepEqual(meshArgs("mesh.py", "/w/files", { triangles: 5 }).slice(2), ["--triangles", "1000"]);
+  assert.deepEqual(meshArgs("mesh.py", "/w/files", { calm: 3 }).slice(2), ["--triangles", "200000", "--calm", "3"]);
+  assert.deepEqual(meshArgs("mesh.py", "/w/files", { calm: 40 }).slice(4), ["--calm", "6"]);
+  assert.deepEqual(meshArgs("mesh.py", "/w/files", { calm: "" }).slice(2), ["--triangles", "200000"]);
   // SHARP's detail: the stage's own choices, then the fusion's settings, each within its range.
   assert.deepEqual(sharpArgs("sharp_fuse.py", "/w/files", {}), ["sharp_fuse.py", "stage", "/w/files", "--frames", "8", "--triangles", "200000"]);
   assert.deepEqual(

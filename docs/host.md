@@ -217,11 +217,11 @@ makes a plainer mesh on the host's GPU instead:
 | | In the browser | On the host (`host/mesh.py`) |
 |---|---|---|
 | Splat | fine-tuned 4,000 steps with flatness and normal losses | as trained |
-| Depth | Brush, a quarter of the photo size | gsplat, the photos' size up to 1,600 px, smoothed, inside each frame's mask |
-| Surface | TSDF fusion, marching cubes, hole filling | screened Poisson reconstruction (Open3D), which closes what no frame saw |
+| Depth | Brush, a quarter of the photo size | gsplat, the photos' size up to 1,600 px: the depth of what each view shows (not the mean of its blend), inside each frame's mask |
+| Surface | TSDF fusion, marching cubes, hole filling | the views fused in a grid of 320 cells (a truncated signed distance, carved by the outlines), calmed, then screened Poisson reconstruction (Open3D), which closes what no frame saw into one solid |
 | After | simplification, smoothing, UV atlas | largest piece, Taubin smoothing, simplification |
 | Colour | the photos baked into a texture, or per vertex | the splat's own colour, per vertex |
-| Time | 10–20 minutes | 14 seconds on an L40S: 220 frames, 342,000 Gaussians, 200,000 triangles |
+| Time | 10–20 minutes | 21 seconds on an L40S: 220 frames, 306,000 Gaussians, 200,000 triangles |
 
 The page uploads the trained splat, the cameras and the masks (what the
 host already has from the training stays), the host writes `mesh/mesh.ply`
@@ -239,8 +239,29 @@ missing. By itself:
 
 ```bash
 # <project files>: sparse/0, splat.ply, optionally masks/ and cameras_refined.json
-host/.venv/bin/python host/mesh.py <project files> --triangles 200000
+host/.venv/bin/python host/mesh.py <project files> --triangles 200000 --calm 2
 ```
+
+`--calm` is how far the surface is smoothed, in cells of the grid. What a
+splat shows is a surface of blobs, bumpy at the blobs' size from every
+camera alike, so averaging the cameras does not take the bumps out; calming
+the grid does. On the grey dragon head (test 36; roughness is the mean
+angle between neighbouring triangles, the outline is the share of pixels
+on which the mesh and the splat agree from 24 cameras, the last column how
+far the mesh lies behind what the splat shows, in thousandths of the
+subject's size):
+
+| | Roughness | Outline | Behind the splat |
+|---|---|---|---|
+| `--method points` (the first version: every camera's points as they are) | 17.8° | 0.881 (and 9% of the mesh outside the splat's outline) | −0.3 |
+| `--calm 0` | 15.8° | 0.878 | 0.8 |
+| `--calm 2` (the default) | 9.2° | 0.868 | 1.2 |
+| `--calm 3` | 8.0° | 0.862 | 1.2 |
+
+Only the cells within four of the surface are calmed, among themselves:
+blurred with the free space beyond, which has nothing to match it inside,
+the surface moved in by two cells (6 thousandths at `--calm 3`) and thin
+parts went. Fur stays lumpy at any setting: the splat is.
 
 ### Detail from SHARP on the host
 

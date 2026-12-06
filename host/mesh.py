@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """A polygon mesh of the subject from a trained splat, on this machine's GPU.
 
-    python host/mesh.py <project files> [--splat splat.ply] [--out mesh] [--triangles 200000]
+    python host/mesh.py <project files> [--splat splat.ply] [--out mesh] [--triangles 200000] [--calm 2]
 
 The project's files as the training host keeps them: `sparse/0` (the
 cameras), optionally `masks/` (the subject's outline in each frame) and
 `cameras_refined.json` (what training with --pose-opt wrote), and the
 trained splat in the dataset's frame, as train_gsplat.py and Brush write it.
 
-The splat's depth from every camera, inside that frame's mask, becomes
-points with normals and the splat's colour; screened Poisson reconstruction
-(Open3D) closes them into one surface, the top of a head that no frame saw
+The depth of what the splat shows from every camera, inside that frame's
+mask, goes into a grid of cells round the subject, where the cameras'
+readings of one bit of surface average out and the outlines carve away
+what lies outside them (fused_points). The grid is calmed (`--calm`, in
+cells: 0 keeps every bump of the splat's blobs, 2 is the default, 3 is
+smoother and loses the thinnest parts), the surface read off it as points
+with normals and the splat's colour, and screened Poisson reconstruction
+(Open3D) closes them into one solid, the top of a head that no frame saw
 included. It is then smoothed without shrinking and brought down to the
-triangle count asked for. Written to `<out>/mesh.ply` (binary: position,
+triangle count asked for. `--method points` is the first version: every
+camera's points as they are, quicker and much rougher. Written to `<out>/mesh.ply` (binary: position,
 normal and colour per vertex, then triangles) and `<out>/mesh.obj`.
 
 The app's own Export → Mesh (docs/mesh.md) fine-tunes the splat for
@@ -215,7 +221,7 @@ def view_points(splat, views, rasterize, stride=4, soft=2.0, progress=None):
     return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
 
 
-def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None, shown=True, slices=128, calm=0.0, rim=None, carve=0.015):
+def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progress=None, shown=True, slices=128, calm=2.0, rim=None, carve=0.015):
     """Points on the one surface all the views agree on, with normals and
     colours (numpy [N, 3] each).
 
@@ -235,8 +241,8 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
     far from a view's surface, in cells, its depth still counts. `shown`:
     each view's depth is that of what it shows (shown_depth, on `slices`
     planes) and not the blend's mean (depth_map). `calm`: the grid's
-    distances are blurred by this many cells before the surface is read off
-    them. What a splat shows is a surface of blobs, cobbled at the blobs'
+    distances are blurred by this many 320ths of the subject's longest side
+    (cells, with the usual 320) before the surface is read off them. What a splat shows is a surface of blobs, cobbled at the blobs'
     size from every view alike, which no averaging over views takes out;
     this does, with anything else that small. Only the cells within the
     band of the surface are blurred, among themselves: the band is as deep
@@ -332,7 +338,8 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
             field = torch.where(carved, torch.ones_like(field), field)
             known = known | carved
         field, known = field.reshape(dims), known.reshape(dims)
-        if calm > 0:
+        calm = calm * cells / 320
+        if calm >= 0.25:
             # Over the cells in the band only: what no camera saw says
             # nothing, and the free space beyond the band has no match inside.
             near = known & (field < 0.999)
@@ -412,6 +419,9 @@ def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=
 
     views = list(views)
     if method == "fused":
+        # No finer than the pictures: cells much smaller than a pixel of
+        # the depth have nothing of their own in them.
+        cells = max(32, min(int(cells), max(max(width, height) for _, _, width, height, _ in views) // 2))
         points, normals, colours = fused_points(splat, views, rasterize, cells=cells, soft=1.0 if soft is None else soft, progress=progress, shown=bool(shown), **fusing)
         depth = depth or (9 if cells >= 256 else 8 if cells >= 128 else 6)
     else:
@@ -523,6 +533,8 @@ def main(argv=None):
     parser.add_argument("--splat", default=None, help="the trained splat (default: <data>/splat.ply)")
     parser.add_argument("--out", default=None, help="where mesh.ply and mesh.obj go (default: <data>/mesh)")
     parser.add_argument("--triangles", type=int, default=200_000)
+    parser.add_argument("--calm", type=float, default=2.0, help="how far, in cells of the grid (320 along the subject), the surface is calmed: 0 keeps the splat's bumps, 3 loses the thinnest parts")
+    parser.add_argument("--method", choices=["fused", "points"], default="fused", help="fused: the views reconciled in a grid; points: the first version, every view's points as they are")
     args = parser.parse_args(argv)
     import open3d as o3d
     import torch
@@ -539,7 +551,7 @@ def main(argv=None):
             step[0] = i
             tg.say(t="progress", phase="depth", i=i, n=n)
 
-    mesh, points, frames = surface(splat, project_views(args.data, device), rasterization, triangles=max(1000, args.triangles), progress=progress)
+    mesh, points, frames = surface(splat, project_views(args.data, device), rasterization, triangles=max(1000, args.triangles), progress=progress, method=args.method, **({"calm": max(0.0, args.calm)} if args.method == "fused" else {}))
     tg.say(t="progress", phase="writing", i=1, n=1)
     os.makedirs(out, exist_ok=True)
     write_mesh_ply(os.path.join(out, "mesh.ply"), mesh)
