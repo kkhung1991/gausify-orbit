@@ -5,7 +5,8 @@
 The project's files as host/mesh.py takes them (sparse/0, masks/, splat.ply).
 Each `name=settings` is one mesh, the settings as `key:value` with commas
 between, for host/mesh.py's `surface` (method:points, cells:320, smooth:10,
-depth:9, triangles:200000). The default: the first version, and the fused
+depth:9, triangles:200000), and `splat:<file>` for the mesh of another splat
+than the project's (a fine-tune of it). The default: the first version, and the fused
 one. For each: `<name>.ply` and `<name>.obj` in the out folder, and a line
 of numbers: how long it took; whether it is closed; its roughness (the mean
 angle between neighbouring triangles); how well its outline matches the
@@ -75,16 +76,27 @@ def main(argv):
     light /= np.linalg.norm(light)
     sheet = Image.new("RGB", (len(looks) * tile, len(variants) * th), (128, 128, 128))
     draw = ImageDraw.Draw(sheet)
+    # Where each mesh's outline and the splat's differ, from six of the cameras.
+    shown_at = list(range(0, len(some), max(1, len(some) // 6)))[:6]
+    small = 480
+    sh = round(small * some[0][3] / some[0][2])
+    outlines = Image.new("RGB", (len(shown_at) * small, len(variants) * sh), (128, 128, 128))
+    outline_draw = ImageDraw.Draw(outlines)
     for row, variant in enumerate(variants):
         name, _, settings = variant.partition("=")
         kw = {}
         for pair in filter(None, settings.split(",")):
             key, value = pair.split(":")
-            kw[key] = value if key == "method" else float(value) if "." in value else int(value)
+            kw[key] = value if key in ("method", "splat") else float(value) if "." in value else int(value)
         if "shown" in kw:
             kw["shown"] = bool(kw["shown"])
         started = time.time()
-        mesh, points, frames = host_mesh.surface(splat, views, rasterization, **kw)
+        notes = {}
+        # "splat:<file>": the mesh of another splat (a fine-tune of this one),
+        # judged against what the trained one shows all the same.
+        of = host_mesh.load_splat(kw.pop("splat"), device) if "splat" in kw else splat
+        mesh, points, frames = host_mesh.surface(of, views, rasterization, notes=notes, **kw)
+        del of
         seconds = time.time() - started
         stem = name.replace(" ", "-").replace(",", "")
         host_mesh.write_mesh_ply(os.path.join(out, stem + ".ply"), mesh)
@@ -93,9 +105,16 @@ def main(argv):
         scene, size, _ = sf.mesh_scene(os.path.join(out, stem + ".ply"))
         agree, apart, inside_mask, covered, off = [], [], [], [], []
         agree_splat, inside_splat, covered_splat = [], [], []
-        for (w2c, K, width, height, mask), (z, solid) in zip(some, own):
+        for at, ((w2c, K, width, height, mask), (z, solid)) in enumerate(zip(some, own)):
             depth, _ = sf.mesh_view(scene, np.asarray(w2c), np.asarray(K), width, height)
             there = depth > 0
+            if at in shown_at:
+                shows = solid & (mask.cpu().numpy() if mask is not None else True)
+                picture = np.full((height, width, 3), 128, np.uint8)
+                picture[shows & there] = (225, 225, 225)
+                picture[shows & ~there] = (230, 60, 40)  # the splat shows it, the mesh has nothing there
+                picture[there & ~shows] = (40, 110, 235)  # the mesh has something the splat does not show
+                outlines.paste(Image.fromarray(picture).resize((small, sh), Image.BILINEAR), (shown_at.index(at) * small, row * sh))
             if mask is not None:
                 m = mask.cpu().numpy()
                 agree.append(float((there & m).sum() / max(1, (there | m).sum())))
@@ -108,7 +127,7 @@ def main(argv):
             apart.append(float(np.median(np.abs(depth - z)[both])) / size if both.any() else float("nan"))
             off.append(float(np.median((z - depth)[both])) / size if both.any() else float("nan"))
         open_edges = len(mesh.get_non_manifold_edges(allow_boundary_edges=False))
-        numbers = dict(name=name, settings=settings, seconds=round(seconds, 1), points=points, vertices=len(mesh.vertices), triangles=len(mesh.triangles), openEdges=open_edges, roughness=round(host_mesh.roughness(mesh), 2), outline=round(float(np.mean(agree)), 4) if agree else None, fromSplatDepth=round(1000 * float(np.nanmedian(apart)), 2), outsideSplat=round(1000 * float(np.nanmedian(off)), 2), insideMask=round(float(np.mean(inside_mask)), 4) if inside_mask else None, maskCovered=round(float(np.mean(covered)), 4) if covered else None, splatOutline=round(float(np.mean(agree_splat)), 4), insideSplat=round(float(np.mean(inside_splat)), 4), splatCovered=round(float(np.mean(covered_splat)), 4))
+        numbers = dict(name=name, settings=settings, seconds=round(seconds, 1), points=points, **notes, vertices=len(mesh.vertices), triangles=len(mesh.triangles), openEdges=open_edges, roughness=round(host_mesh.roughness(mesh), 2), outline=round(float(np.mean(agree)), 4) if agree else None, fromSplatDepth=round(1000 * float(np.nanmedian(apart)), 2), outsideSplat=round(1000 * float(np.nanmedian(off)), 2), insideMask=round(float(np.mean(inside_mask)), 4) if inside_mask else None, maskCovered=round(float(np.mean(covered)), 4) if covered else None, splatOutline=round(float(np.mean(agree_splat)), 4), insideSplat=round(float(np.mean(inside_splat)), 4), splatCovered=round(float(np.mean(covered_splat)), 4))
         print(json.dumps(numbers), flush=True)
         for column, (w2c, K, label) in enumerate(looks):
             depth, normal = sf.mesh_view(scene, w2c, K, tile, th)
@@ -117,7 +136,9 @@ def main(argv):
             if label:
                 draw.text((column * tile + 10, row * th + th - 40), label, fill=(255, 255, 255), font=font)
         draw.text((10, row * th + 8), f"{name}: roughness {numbers['roughness']}°, outline {numbers['splatOutline']} of the splat's, off it by {numbers['outsideSplat']:+.1f}‰, {numbers['triangles']:,} triangles, {numbers['seconds']} s", fill=(255, 255, 255), font=font)
+        outline_draw.text((10, row * sh + 8), f"{name}: covers {numbers['splatCovered']} of what the splat shows (red: missed), {numbers['insideSplat']} of it inside (blue: outside)", fill=(255, 255, 255), font=font)
     sheet.save(os.path.join(out, "meshes.jpg"), quality=92)
+    outlines.save(os.path.join(out, "outlines.jpg"), quality=92)
 
 
 if __name__ == "__main__":

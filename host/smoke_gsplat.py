@@ -390,6 +390,23 @@ def main():
         check(abs(evals[0]["psnr"] - first[1]["psnr"]) < 0.3, f"read back, the splat scores what it did when it was written ({first[1]['psnr']:.2f} dB then, {evals[0]['psnr']:.2f} now)")
         check(steps[0]["splats"] >= first[2] and steps[-1]["splats"] == 1800, f"its {first[2]} Gaussians are all there from the first step")
         check(all(0 < e["fine"] < 3 for e in evals), f"fine contrast against the frames' own: {evals[0]['fine']:.2f} at the start, {evals[-1]['fine']:.2f} after")
+
+        print("training, flat Gaussians for a mesh (--flatten, --normal-weight)")
+        out = os.path.join(tmp, "flat")
+        argv = ["--data", data, "--out", out, "--steps", "40", "--export-every", "40", "--sh-degree", "1", "--max-resolution", "48", "--max-splats", "4000", "--strategy", "default", "--growth-stop-iter", "1", "--start", first[0], "--flatten", "100", "--normal-weight", "0.05"]
+        say = tg.say
+        tg.say = lambda **e: None
+        try:
+            tg.train(tg.parse_args(argv + (["--masked"] if masked else [])), rasterize=fake_rasterization, device="cpu")
+        finally:
+            tg.say = say
+
+        def thinnest(path):
+            names, rows = read_ply(path)
+            return float(np.exp(rows[:, [names.index(f"scale_{i}") for i in range(3)]]).min(1).mean())
+
+        before, after = thinnest(first[0]), thinnest(os.path.join(out, "splat_40.ply"))
+        check(after < 0.95 * before, f"the Gaussians' thinnest axis shrinks ({before:.4f} to {after:.4f})")
         check(any(e["t"] == "log" and "going on from" in e["line"] and "1.6e-05" in e["line"] for e in events), "positions move at a tenth of the usual rate")
         names, rows = tg.read_splat(os.path.join(out, "splat_40.ply"))
         check(np.isfinite(rows).all() and len(names) == 3 + 3 + 9 + 1 + 3 + 4, f"and the splat written after: {rows.shape[0]} Gaussians, all finite")

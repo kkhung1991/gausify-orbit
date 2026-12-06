@@ -401,7 +401,7 @@ def fused_points(splat, views, rasterize, cells=320, soft=1.0, band=4.0, progres
     return np.concatenate(points), np.concatenate(normals), np.concatenate(colours)
 
 
-def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=200_000, progress=None, method="fused", cells=320, smooth=10, shown=True, **fusing):
+def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=200_000, progress=None, method="fused", cells=320, smooth=10, shown=True, notes=None, **fusing):
     """An Open3D mesh of what a splat shows.
 
     `views`: an iterable of (world→camera 4×4, K 3×3, width, height, mask)
@@ -412,8 +412,10 @@ def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=
     host/sharp_fuse.py's presets were tuned on. `smooth`: rounds of
     smoothing that does not shrink. `shown` (fused only): the depth of what
     each view shows, not the mean of its blend; `fusing`: more of
-    fused_points' settings (calm, rim, carve, band). Returns (mesh, points
-    used, views used).
+    fused_points' settings (calm, rim, carve, band). `notes`: a dict that
+    gets `pieces`, how many separate pieces the closed surface came in, and
+    `dropped`, the share of its triangles in the ones not kept. Returns
+    (mesh, points used, views used).
     """
     import open3d as o3d
 
@@ -442,6 +444,8 @@ def surface(splat, views, rasterize, stride=4, depth=None, soft=None, triangles=
     # The one piece that is the subject, smoothed without shrinking it, and
     # no more triangles than asked for.
     piece, sizes, _ = mesh.cluster_connected_triangles()
+    if notes is not None:
+        notes.update(pieces=len(sizes), dropped=round(1 - float(np.max(sizes)) / max(1, int(np.sum(sizes))), 4))
     mesh.remove_triangles_by_mask(np.asarray(piece) != int(np.argmax(np.asarray(sizes))))
     mesh.remove_unreferenced_vertices()
     if smooth > 0:

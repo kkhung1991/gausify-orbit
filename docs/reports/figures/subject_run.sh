@@ -26,7 +26,8 @@
 # size and at twice it. TRAIN_STEPS: their length (15000); TRAIN_KEEP: a
 # training whose splat is already in the run's folder is not made again. MESHES: instead of
 # all that, the mesh of the trained splat made several ways,
-# "name=settings" with | between (docs/reports/figures/mesh_compare.py). LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
+# "name=settings" with | between (docs/reports/figures/mesh_compare.py);
+# MESH_TUNES: fine-tunes of the trained splat to mesh instead of it (see there). LOG: the log's name in /out other than $RUN. Wants git, ffmpeg and the libraries
 # Open3D loads (libegl1 libgl1 libgomp1 libusb-1.0-0 libsm6 libice6 libx11-6 libxext6), a
 # CUDA GPU and PyTorch 2.5.1. SHARP's model is licensed for research only.
 : "${V:?the video's folder}" "${F:?the front frame}" "${RUN:?the run's name}"
@@ -85,6 +86,16 @@ python docs/reports/figures/refined_model.py /work/v/sparse/0 $TR/cameras_refine
 cp $TR/splat_15000.ply $P/splat.ply; cp -r /work/v/sparse/0 /work/d/sparse/0
 if [ -n "${MESHES:-}" ]; then
 # The mesh of the trained splat, made several ways (mesh_compare.py), and nothing else.
+if [ -n "${MESH_TUNES:-}" ]; then
+# Fine-tunes of the trained splat for the mesh first, "name=settings" with |
+# between (host/train_gsplat.py --start; MESH_TUNE_STEPS, 3000): each is left
+# as /out/$RUN/<name>.ply, for a mesh's "splat:" setting.
+python host/cutout.py --alpha /work/v/images /work/v/masks /work/c/as-they-are/images --rename $P/sparse/0 /work/c/as-they-are/sparse/0 | tail -1 | cut -c1-200
+IFS='|' read -ra TUNES <<< "$MESH_TUNES"
+for entry in "${TUNES[@]}"; do name=${entry%%=*}; settings=${entry#*=}; T0=$(date +%s); N=${MESH_TUNE_STEPS:-3000}
+echo "--- $name: $N steps on from the trained splat, $settings"
+python host/train_gsplat.py --data /work/c/as-they-are --out /work/tune-$name --start $P/splat.ply --steps $N --sh-degree 2 --max-splats 3000000 --max-resolution 1920 --ssim-weight 0.2 --export-every $N --eval-split-every 16 --strategy default --growth-stop-iter 1 --masked --eval-fit $settings 2>&1 | grep --line-buffered '"eval"\|"done"\|going on from\|left out\|strategy:\|Traceback\|Error' | stdbuf -oL cut -c1-400
+cp /work/tune-$name/splat_$N.ply /out/$RUN/$name.ply && echo "    $name took $(( $(date +%s) - T0 )) s"; done; fi
 IFS='|' read -ra LIST <<< "$MESHES"
 python docs/reports/figures/mesh_compare.py $P /out/$RUN/${SHEETS:-meshes} "${LIST[@]}" 2>&1 | grep -v -i 'warn' | cut -c1-600
 ls -la /out/$RUN/${SHEETS:-meshes} | cut -c1-120; echo '=== END'; date -u; return 0

@@ -856,6 +856,7 @@ def train(args, rasterize=None, device="cuda"):
     extras = [name for name, on in (
         ("error-guided placement", guided is not None), ("absolute gradients", args.absgrad and not mcmc), ("revised opacity", args.revised_opacity and not mcmc),
         (f"camera refinement at {args.pose_opt_lr:g}", args.pose_opt), ("held-out cameras fitted before scoring", (args.pose_opt or args.eval_fit) and bool(eval_views)), ("exposure compensation", args.exposure_opt), (f"opacity loss {alpha_weight:g}", alpha_weight > 0), (f"needle penalty {args.erank_reg:g}", args.erank_reg > 0),
+        (f"flat Gaussians {args.flatten:g}", args.flatten > 0), (f"normals along the depth's slope {args.normal_weight:g}", args.normal_weight > 0),
     ) if on]
     say(t="log", line=f"strategy: {'MCMC, budget ' + format(cap, ',') if mcmc else 'classic densification, up to ' + format(cap, ',')} Gaussians; growth until step {stop}; SSIM: {ssim_name}{'; ' + ', '.join(extras) if extras else ''}")
 
@@ -889,6 +890,41 @@ def train(args, rasterize=None, device="cuda"):
             packed=False,
             absgrad=training and args.absgrad and not mcmc,
         )
+
+    def normal_agreement(view):
+        """How far the Gaussians' own normals (their thinnest axis) are from
+        the slope of the depth they render together, at half the frame's
+        size: 0 when every one of them lies along the surface they all make
+        (the normal consistency of 2D Gaussian Splatting)."""
+        height, width = view["image"].shape[0] // 2, view["image"].shape[1] // 2
+        w2c = apply_pose(view["w2c"], view["index"]).detach() if apply_pose else view["w2c"]
+        K = view["K"].clone()
+        K[:2] = K[:2] * 0.5
+        scales = torch.exp(params["scales"])
+        w, x, y, z = torch.nn.functional.normalize(params["quats"], dim=-1).unbind(-1)
+        axes = torch.stack([1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), 2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), 2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)], -1).reshape(-1, 3, 3)
+        thin = scales.argmin(-1)
+        normal = axes[torch.arange(len(thin), device=device), :, thin] @ w2c[:3, :3].T
+        cam = params["means"] @ w2c[:3, :3].T + w2c[:3, 3]
+        normal = normal * -torch.sign((normal * cam).sum(-1, keepdim=True)).detach()  # towards the camera
+        image, alpha, _ = rasterize(
+            means=params["means"], quats=params["quats"], scales=scales, opacities=torch.sigmoid(params["opacities"]), colors=torch.cat([normal, cam[:, 2:3]], -1),
+            viewmats=w2c[None], Ks=K[None], width=width, height=height, sh_degree=None, packed=False,
+        )
+        shown = alpha[0, ..., 0]
+        depth = image[0, ..., 3] / shown.clamp_min(1e-6)
+        ys, xs = torch.meshgrid(torch.arange(height, device=device, dtype=torch.float32), torch.arange(width, device=device, dtype=torch.float32), indexing="ij")
+        points = torch.stack([(xs + 0.5 - K[0, 2]) / K[0, 0] * depth, (ys + 0.5 - K[1, 2]) / K[1, 1] * depth, depth], -1)
+        du, dv = torch.zeros_like(points), torch.zeros_like(points)
+        du[:, 1:-1] = points[:, 2:] - points[:, :-2]
+        dv[1:-1] = points[2:] - points[:-2]
+        slope = torch.nn.functional.normalize(torch.linalg.cross(du, dv), dim=-1)
+        slope = slope * -torch.sign((slope * points).sum(-1, keepdim=True)).detach()
+        # Away from the outline, where the depth is a blend with nothing.
+        inner = -torch.nn.functional.max_pool2d(-(shown.detach() > 0.5).float()[None, None], 5, stride=1, padding=2)[0, 0] > 0.5
+        if not bool(inner.any()):
+            return shown.sum() * 0
+        return ((shown - (image[0, ..., :3] * slope).sum(-1)) * inner).sum() / inner.sum()
 
     def drift():
         """Where refining left the cameras, as the similarity that takes that
@@ -1089,6 +1125,12 @@ def train(args, rasterize=None, device="cuda"):
             # Grows without bound as a Gaussian nears a line (rank 1) and is
             # zero from a disc (rank 2) on.
             loss = loss + args.erank_reg * torch.clamp(-torch.log(effective_rank(params["scales"]) - 1 + 1e-5), min=0).mean()
+        if args.flatten > 0:
+            # A Gaussian on a surface is a disc: its thinnest axis towards
+            # nothing, so that its centre is on the surface and not under it.
+            loss = loss + args.flatten * torch.exp(params["scales"]).min(dim=-1).values.mean()
+        if args.normal_weight > 0 and step % 2 == 0:
+            loss = loss + args.normal_weight * normal_agreement(view)
         loss.backward()
         if probe is not None:
             guided.accumulate(probe.grad)
@@ -1173,6 +1215,8 @@ def parse_args(argv=None):
     # a one-height orbit). Weight of the effective-rank penalty of Hyung et
     # al. 2024 (arXiv 2406.11672), from a quarter of the run on; 0 = off.
     p.add_argument("--erank-reg", type=float, default=0.0)
+    p.add_argument("--flatten", type=float, default=0.0, help="for a mesh: pull every Gaussian's thinnest axis towards nothing, by this weight (100 is a start); the splat becomes discs on the surface, and a little less like the frames")
+    p.add_argument("--normal-weight", type=float, default=0.0, help="for a mesh: make the discs' normals agree with the slope of the depth they render, by this weight (0.05 is a start); every other step, at half size")
     # Opacity at or below which a Gaussian is left out of the .ply; gsplat's
     # strategies treat those as dead.
     p.add_argument("--min-opacity", type=float, default=0.005)
