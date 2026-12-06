@@ -249,10 +249,10 @@ the mesh fills.
 | Q1 | `run27-grey/flat-normals.ply` | 38 MB | Pressed flat and turned to the surface (`--flatten 100 --normal-weight 0.05`): 24.57 dB, 0.774. What the host's mesh job now makes first, and throws away. |
 | Q2 | `run27-grey/flat.ply` | 44 MB | Pressed flat only (`--flatten 100`): 25.11 dB, 0.791. Its mesh is hardly smoother than the trained splat's (9.0°). |
 | Q3 | `run27-grey/flat-normals-moving.ply` | 37 MB | As Q1 with the Gaussians' places moving at the training's full rate (`--lr-mean 1.6e-4`): 24.19 dB, 0.759. Its mesh is no better than Q1's. |
-| Q4 | `run27-grey/mesh38c/flat-with-normals-carve-0.15.ply` (and `.obj`) | 5 MB | **The mesh as the host makes it now**: Q1, a place cut away when 15% of the cameras see backdrop there. Roughness 5.6°, covered 0.958. |
-| Q5 | `run27-grey/mesh38c/trained-splat.ply` (and `.obj`) | 5 MB | The mesh as it was (N2 again): 9.2°, covered 0.874. |
+| Q4 | `run27-grey/mesh38c/flat-with-normals-carve-0.15.ply` | 5 MB | **The mesh as the host makes it now**: Q1, a place cut away when 15% of the cameras see backdrop there. Roughness 5.6°, covered 0.958. Also as `.obj` beside it. |
+| Q5 | `run27-grey/mesh38c/trained-splat.ply` | 5 MB | The mesh as it was (N2 again): 9.2°, covered 0.874. Also as `.obj` beside it. |
 | Q6 | `run27-grey/mesh38c/flat-with-normals.ply`, `flat-with-normals-carve-0.05.ply`, `flat-with-normals-carve-0.4.ply`, `flat-with-normals-carving-off.ply`, `trained-splat-carving-off.ply` | 5 MB each | The carving by 3 cameras (6.9°, 0.898), by 11 (6.3°, 0.924), by 88 (5.3°, 0.956), off (5.3°, 0.955), and off on the trained splat (8.6°, 0.930). |
-| Q7 | `run27-grey/mesh38c/host/mesh.ply` (and `.obj`) | 5 MB | The host's own mesh job end to end, pressing flat first, in 120 seconds; made while the carving was still by 3 cameras. |
+| Q7 | `run27-grey/mesh38c/host/mesh.ply` | 5 MB | The host's own mesh job end to end, pressing flat first, in 120 seconds; made while the carving was still by 3 cameras. Also as `.obj` beside it. |
 | Q8 | `run27-grey/mesh38/`, `run27-grey/mesh38b/` | 5 MB each | What did not matter: a grid of 480 cells, a rim of 1 pixel, Poisson's depth 10, 256 depth planes, the mean depth, calm 3, 40 rounds of smoothing, and only the refined cameras. |
 
 ## R · SHARP wrapped on the new mesh (test 40)
@@ -278,10 +278,10 @@ Roughness, and how much of the splat's outline the mesh fills.
 
 | | File | Size | |
 | --- | --- | --- | --- |
-| S1 | `run30-fish/mesh41/now.ply` (and `.obj`) | 5 MB | The fish character: 5.1°, 0.980. `before.ply`: 9.2°, 0.927. |
-| S2 | `run29-blue/mesh41/now.ply` (and `.obj`) | 5 MB | The blue character: 4.8°, 0.984. `before.ply`: 9.1°, 0.932. |
-| S3 | `run31-green/mesh41/now.ply` (and `.obj`) | 5 MB | The green creature: 5.7°, 0.951. `before.ply`: 10.6°, 0.356, a lump of its middle. |
-| S4 | `run28-brown/mesh41/now.ply` (and `.obj`) | 5 MB | The brown dragon: 4.4°, 0.977. `before.ply`: 8.3°, 0.956. |
+| S1 | `run30-fish/mesh41/now.ply` | 5 MB | The fish character: 5.1°, 0.980. `before.ply`: 9.2°, 0.927. Also as `.obj` beside it. |
+| S2 | `run29-blue/mesh41/now.ply` | 5 MB | The blue character: 4.8°, 0.984. `before.ply`: 9.1°, 0.932. Also as `.obj` beside it. |
+| S3 | `run31-green/mesh41/now.ply` | 5 MB | The green creature: 5.7°, 0.951. `before.ply`: 10.6°, 0.356, a lump of its middle. Also as `.obj` beside it. |
+| S4 | `run28-brown/mesh41/now.ply` | 5 MB | The brown dragon: 4.4°, 0.977. `before.ply`: 8.3°, 0.956. Also as `.obj` beside it. |
 | S5 | `run30-fish/flat-normals.ply`, `run29-blue/flat-normals.ply`, `run31-green/flat-normals.ply`, `run28-brown/flat-normals.ply` | 34 to 45 MB | The splats pressed flat, for the meshes only. |
 
 ## T · Finer settings of the mesh (test 42)
@@ -291,11 +291,11 @@ The grey dragon's pressed-flat splat (Q1) meshed eight ways, in
 
 | | File | Size | |
 | --- | --- | --- | --- |
-| T1 | `run27-grey/mesh42/now.ply` (and `.obj`) | 5 MB | Smooth, the default (calm 2): 5.6°. |
-| T2 | `run27-grey/mesh42/calm-1.ply` (and `.obj`) | 5 MB | Detailed (calm 1): 6.5°, crisper frills, neck ribs and eye. |
-| T3 | `run27-grey/mesh42/calm-0.ply` (and `.obj`) | 5 MB | As the splat (calm 0): 8.2°, faceted. |
+| T1 | `run27-grey/mesh42/now.ply` | 5 MB | Smooth, the default (calm 2): 5.6°. Also as `.obj` beside it. |
+| T2 | `run27-grey/mesh42/calm-1.ply` | 5 MB | Detailed (calm 1): 6.5°, crisper frills, neck ribs and eye. Also as `.obj` beside it. |
+| T3 | `run27-grey/mesh42/calm-0.ply` | 5 MB | As the splat (calm 0): 8.2°, faceted. Also as `.obj` beside it. |
 | T4 | `run27-grey/mesh42/rim-1-calm-1.ply`, `cells-480-calm-1.ply`, `cells-480-calm-1-poisson-10.ply`, `all-four.ply` | 5 MB each | A rim of one pixel (6.9°), a grid of 480 cells (7.0°), with Poisson's depth 10 (7.4°), all of them (8.4°): no finer to look at than T2. |
-| T5 | `run27-grey/mesh42/all-four-400k-triangles.ply` (and `.obj`) | 11 MB | All of them with 400,000 triangles: 6.4°, the same shape. |
+| T5 | `run27-grey/mesh42/all-four-400k-triangles.ply` | 11 MB | All of them with 400,000 triangles: 6.4°, the same shape. Also as `.obj` beside it. |
 
 ## U · Smooth and Detailed on the other subjects (test 43)
 
@@ -306,8 +306,8 @@ mesh fills.
 
 | | File | Size | |
 | --- | --- | --- | --- |
-| U1 | `run30-fish/mesh43/detailed.ply` (and `.obj`) | 5 MB | The fish character, Detailed: 5.5°, 0.982. `smooth.ply`: 5.1°, 0.980. |
-| U2 | `run29-blue/mesh43/detailed.ply` (and `.obj`) | 5 MB | The blue character, Detailed: 5.6°, 0.985. `smooth.ply`: 4.8°, 0.984. |
-| U3 | `run31-green/mesh43/detailed.ply` (and `.obj`) | 5 MB | The green creature, Detailed: 5.9°, 0.949. `smooth.ply`: 5.6°, 0.950. |
-| U4 | `run28-brown/mesh43/detailed.ply` (and `.obj`) | 5 MB | The brown dragon, Detailed: 4.9°, 0.979. `smooth.ply`: 4.4°, 0.977. |
+| U1 | `run30-fish/mesh43/detailed.ply` | 5 MB | The fish character, Detailed: 5.5°, 0.982. `smooth.ply`: 5.1°, 0.980. Also as `.obj` beside it. |
+| U2 | `run29-blue/mesh43/detailed.ply` | 5 MB | The blue character, Detailed: 5.6°, 0.985. `smooth.ply`: 4.8°, 0.984. Also as `.obj` beside it. |
+| U3 | `run31-green/mesh43/detailed.ply` | 5 MB | The green creature, Detailed: 5.9°, 0.949. `smooth.ply`: 5.6°, 0.950. Also as `.obj` beside it. |
+| U4 | `run28-brown/mesh43/detailed.ply` | 5 MB | The brown dragon, Detailed: 4.9°, 0.979. `smooth.ply`: 4.4°, 0.977. Also as `.obj` beside it. |
 | U5 | `run30-fish/mesh43/detailed-50k-triangles.ply`, `run29-blue/mesh43/detailed-50k-triangles.ply`, `run31-green/mesh43/detailed-50k-triangles.ply`, `run28-brown/mesh43/detailed-50k-triangles.ply` | 1 MB each | Detailed at 50,000 triangles: the same shape and outline, facets from close. |

@@ -1,5 +1,5 @@
 {
- "made": "2026-12-06 10:47 UTC",
+ "made": "2026-12-06 11:12 UTC",
  "bucket": "hf://buckets/kkshi91/gausify-orbit-runs/",
  "research": "Everything with SHARP in it is for research use only: the licence of SHARP's model allows nothing else.",
  "groups": [
@@ -1640,32 +1640,32 @@
   {
    "id": "Q4",
    "group": "Q",
-   "path": "run27-grey/mesh38c/flat-with-normals-carve-0.15.ply` (and `.obj`)",
+   "path": "run27-grey/mesh38c/flat-with-normals-carve-0.15.ply",
    "subject": "Grey dragon head",
    "size": "5 MB",
-   "note": "**The mesh as the host makes it now**: Q1, a place cut away when 15% of the cameras see backdrop there. Roughness 5.6°, covered 0.958.",
+   "note": "**The mesh as the host makes it now**: Q1, a place cut away when 15% of the cameras see backdrop there. Roughness 5.6°, covered 0.958. Also as `.obj` beside it.",
    "tests": [
     38
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "flat-with-normals-carve-0.15.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "flat-with-normals-carve-0.15.ply"
   },
   {
    "id": "Q5",
    "group": "Q",
-   "path": "run27-grey/mesh38c/trained-splat.ply` (and `.obj`)",
+   "path": "run27-grey/mesh38c/trained-splat.ply",
    "subject": "Grey dragon head",
    "size": "5 MB",
-   "note": "The mesh as it was (N2 again): 9.2°, covered 0.874.",
+   "note": "The mesh as it was (N2 again): 9.2°, covered 0.874. Also as `.obj` beside it.",
    "tests": [
     38
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "trained-splat.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "trained-splat.ply"
   },
   {
    "id": "Q6",
@@ -1685,17 +1685,17 @@
   {
    "id": "Q7",
    "group": "Q",
-   "path": "run27-grey/mesh38c/host/mesh.ply` (and `.obj`)",
+   "path": "run27-grey/mesh38c/host/mesh.ply",
    "subject": "Grey dragon head",
    "size": "5 MB",
-   "note": "The host's own mesh job end to end, pressing flat first, in 120 seconds; made while the carving was still by 3 cameras.",
+   "note": "The host's own mesh job end to end, pressing flat first, in 120 seconds; made while the carving was still by 3 cameras. Also as `.obj` beside it.",
    "tests": [
     38
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "mesh.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "mesh.ply"
   },
   {
    "id": "Q8-trained",
@@ -1820,62 +1820,62 @@
   {
    "id": "S1",
    "group": "S",
-   "path": "run30-fish/mesh41/now.ply` (and `.obj`)",
+   "path": "run30-fish/mesh41/now.ply",
    "subject": "Fish character",
    "size": "5 MB",
-   "note": "The fish character: 5.1°, 0.980. `before.ply`: 9.2°, 0.927.",
+   "note": "The fish character: 5.1°, 0.980. `before.ply`: 9.2°, 0.927. Also as `.obj` beside it.",
    "tests": [
     41
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "now.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "now.ply"
   },
   {
    "id": "S2",
    "group": "S",
-   "path": "run29-blue/mesh41/now.ply` (and `.obj`)",
+   "path": "run29-blue/mesh41/now.ply",
    "subject": "Blue character",
    "size": "5 MB",
-   "note": "The blue character: 4.8°, 0.984. `before.ply`: 9.1°, 0.932.",
+   "note": "The blue character: 4.8°, 0.984. `before.ply`: 9.1°, 0.932. Also as `.obj` beside it.",
    "tests": [
     41
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "now.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "now.ply"
   },
   {
    "id": "S3",
    "group": "S",
-   "path": "run31-green/mesh41/now.ply` (and `.obj`)",
+   "path": "run31-green/mesh41/now.ply",
    "subject": "Green creature",
    "size": "5 MB",
-   "note": "The green creature: 5.7°, 0.951. `before.ply`: 10.6°, 0.356, a lump of its middle.",
+   "note": "The green creature: 5.7°, 0.951. `before.ply`: 10.6°, 0.356, a lump of its middle. Also as `.obj` beside it.",
    "tests": [
     41
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "now.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "now.ply"
   },
   {
    "id": "S4",
    "group": "S",
-   "path": "run28-brown/mesh41/now.ply` (and `.obj`)",
+   "path": "run28-brown/mesh41/now.ply",
    "subject": "Brown dragon bust",
    "size": "5 MB",
-   "note": "The brown dragon: 4.4°, 0.977. `before.ply`: 8.3°, 0.956.",
+   "note": "The brown dragon: 4.4°, 0.977. `before.ply`: 8.3°, 0.956. Also as `.obj` beside it.",
    "tests": [
     41
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "now.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "now.ply"
   },
   {
    "id": "S5",
@@ -1895,47 +1895,47 @@
   {
    "id": "T1",
    "group": "T",
-   "path": "run27-grey/mesh42/now.ply` (and `.obj`)",
+   "path": "run27-grey/mesh42/now.ply",
    "subject": "Grey dragon head",
    "size": "5 MB",
-   "note": "Smooth, the default (calm 2): 5.6°.",
+   "note": "Smooth, the default (calm 2): 5.6°. Also as `.obj` beside it.",
    "tests": [
     42
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "now.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "now.ply"
   },
   {
    "id": "T2",
    "group": "T",
-   "path": "run27-grey/mesh42/calm-1.ply` (and `.obj`)",
+   "path": "run27-grey/mesh42/calm-1.ply",
    "subject": "Grey dragon head",
    "size": "5 MB",
-   "note": "Detailed (calm 1): 6.5°, crisper frills, neck ribs and eye.",
+   "note": "Detailed (calm 1): 6.5°, crisper frills, neck ribs and eye. Also as `.obj` beside it.",
    "tests": [
     42
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "calm-1.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "calm-1.ply"
   },
   {
    "id": "T3",
    "group": "T",
-   "path": "run27-grey/mesh42/calm-0.ply` (and `.obj`)",
+   "path": "run27-grey/mesh42/calm-0.ply",
    "subject": "Grey dragon head",
    "size": "5 MB",
-   "note": "As the splat (calm 0): 8.2°, faceted.",
+   "note": "As the splat (calm 0): 8.2°, faceted. Also as `.obj` beside it.",
    "tests": [
     42
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "calm-0.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "calm-0.ply"
   },
   {
    "id": "T4",
@@ -1955,77 +1955,77 @@
   {
    "id": "T5",
    "group": "T",
-   "path": "run27-grey/mesh42/all-four-400k-triangles.ply` (and `.obj`)",
+   "path": "run27-grey/mesh42/all-four-400k-triangles.ply",
    "subject": "Grey dragon head",
    "size": "11 MB",
-   "note": "All of them with 400,000 triangles: 6.4°, the same shape.",
+   "note": "All of them with 400,000 triangles: 6.4°, the same shape. Also as `.obj` beside it.",
    "tests": [
     42
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "all-four-400k-triangles.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "all-four-400k-triangles.ply"
   },
   {
    "id": "U1",
    "group": "U",
-   "path": "run30-fish/mesh43/detailed.ply` (and `.obj`)",
+   "path": "run30-fish/mesh43/detailed.ply",
    "subject": "Fish character",
    "size": "5 MB",
-   "note": "The fish character, Detailed: 5.5°, 0.982. `smooth.ply`: 5.1°, 0.980.",
+   "note": "The fish character, Detailed: 5.5°, 0.982. `smooth.ply`: 5.1°, 0.980. Also as `.obj` beside it.",
    "tests": [
     43
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "detailed.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "detailed.ply"
   },
   {
    "id": "U2",
    "group": "U",
-   "path": "run29-blue/mesh43/detailed.ply` (and `.obj`)",
+   "path": "run29-blue/mesh43/detailed.ply",
    "subject": "Blue character",
    "size": "5 MB",
-   "note": "The blue character, Detailed: 5.6°, 0.985. `smooth.ply`: 4.8°, 0.984.",
+   "note": "The blue character, Detailed: 5.6°, 0.985. `smooth.ply`: 4.8°, 0.984. Also as `.obj` beside it.",
    "tests": [
     43
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "detailed.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "detailed.ply"
   },
   {
    "id": "U3",
    "group": "U",
-   "path": "run31-green/mesh43/detailed.ply` (and `.obj`)",
+   "path": "run31-green/mesh43/detailed.ply",
    "subject": "Green creature",
    "size": "5 MB",
-   "note": "The green creature, Detailed: 5.9°, 0.949. `smooth.ply`: 5.6°, 0.950.",
+   "note": "The green creature, Detailed: 5.9°, 0.949. `smooth.ply`: 5.6°, 0.950. Also as `.obj` beside it.",
    "tests": [
     43
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "detailed.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "detailed.ply"
   },
   {
    "id": "U4",
    "group": "U",
-   "path": "run28-brown/mesh43/detailed.ply` (and `.obj`)",
+   "path": "run28-brown/mesh43/detailed.ply",
    "subject": "Brown dragon bust",
    "size": "5 MB",
-   "note": "The brown dragon, Detailed: 4.9°, 0.979. `smooth.ply`: 4.4°, 0.977.",
+   "note": "The brown dragon, Detailed: 4.9°, 0.979. `smooth.ply`: 4.4°, 0.977. Also as `.obj` beside it.",
    "tests": [
     43
    ],
    "research": false,
    "kind": "splat",
-   "format": "obj`)",
-   "name": "detailed.ply` (and `.obj`)"
+   "format": "ply",
+   "name": "detailed.ply"
   },
   {
    "id": "U5",
